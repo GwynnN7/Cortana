@@ -100,26 +100,74 @@ public sealed class RaspberryHost : IHostMachine
 	{
 		if (string.IsNullOrWhiteSpace(macAddress)) return Result.Fail<string>("No desktop MAC address is configured");
 
-		// A magic packet needs no privileges, the wakeonlan/etherwake tools are a fallback
+		string normalizedMac;
 		try
 		{
-			byte[] mac = [.. macAddress.Split(':', '-').Select(part => Convert.ToByte(part, 16))];
+			byte[] mac = [.. macAddress.Trim().Split(':', '-').Select(part => Convert.ToByte(part, 16))];
 			if (mac.Length != 6) return Result.Fail<string>($"'{macAddress}' is not a MAC address");
+			normalizedMac = string.Join(':', mac.Select(b => $"{b:X2}"));
+		}
+		catch (Exception)
+		{
+			return Result.Fail<string>($"'{macAddress}' is not a MAC address");
+		}
 
-			byte[] packet = new byte[102];
-			for (var index = 0; index < 6; index++) packet[index] = 0xFF;
-			for (var repeat = 1; repeat <= 16; repeat++) mac.CopyTo(packet, repeat * 6);
+		// Use Layer 2 etherwake on the direct Ethernet interface (UDP broadcast routes out Wi-Fi)
+		string iface = ResolveEthernetInterface();
+		try
+		{
+			using var process = new System.Diagnostics.Process
+			{
+				StartInfo = Shell.StartInfo($"{Sudo()} etherwake -b -i {iface} {normalizedMac}", redirectStdout: true)
+			};
+			process.Start();
+			process.StandardInput.Close();
 
-			using var client = new UdpClient { EnableBroadcast = true };
-			client.Send(packet, packet.Length, new System.Net.IPEndPoint(System.Net.IPAddress.Broadcast, 9));
+			Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+			Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+
+			if (!process.WaitForExit(5000))
+			{
+				try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
+				return Result.Fail<string>($"etherwake timed out on {iface}");
+			}
+
+			string error = stderrTask.GetAwaiter().GetResult().Trim();
+			string output = stdoutTask.GetAwaiter().GetResult().Trim();
+			if (process.ExitCode != 0)
+			{
+				string details = string.IsNullOrEmpty(error) ? output : error;
+				Log.Write("Raspberry", $"etherwake failed on {iface} (exit {process.ExitCode}): {details}");
+				return Result.Fail<string>(string.IsNullOrEmpty(details)
+					? $"etherwake failed on {iface} (exit {process.ExitCode})"
+					: $"etherwake failed on {iface}: {details}");
+			}
+
+			return Result.Ok($"Wake packet sent via {iface}");
 		}
 		catch (Exception ex)
 		{
-			Log.Write("Raspberry", $"The magic packet failed: {ex.Message}");
+			Log.Write("Raspberry", $"etherwake failed on {iface}: {ex.Message}");
+			return Result.Fail<string>($"etherwake failed: {ex.Message}");
 		}
+	}
 
-		Shell.StartDetached($"{Sudo()} etherwake {macAddress}", TimeSpan.Zero);
-		return Result.Ok("Magic packet sent");
+	private static string ResolveEthernetInterface()
+	{
+		NetworkInterface[] ethernet =
+		[
+			.. NetworkInterface.GetAllNetworkInterfaces()
+				.Where(adapter =>
+					adapter.NetworkInterfaceType == NetworkInterfaceType.Ethernet &&
+					!adapter.Name.StartsWith("docker", StringComparison.OrdinalIgnoreCase) &&
+					!adapter.Name.StartsWith("veth", StringComparison.OrdinalIgnoreCase) &&
+					!adapter.Name.StartsWith("br-", StringComparison.OrdinalIgnoreCase))
+		];
+
+		NetworkInterface? chosen = ethernet.FirstOrDefault(adapter => adapter.OperationalStatus == OperationalStatus.Up)
+			?? ethernet.FirstOrDefault();
+
+		return chosen?.Name ?? "eth0";
 	}
 
 	public static bool Ping(string address)
