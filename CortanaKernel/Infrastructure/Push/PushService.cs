@@ -84,8 +84,9 @@ public sealed class PushService
 
 	internal static string DesktopActivityLabel(bool connected, DesktopActivity? activity) => (connected, activity) switch
 	{
-		(false, _) or (_, null) => nameof(ActivityCategory.Idle),
+		(false, _) => "Idle",
 		(_, { Locked: true }) => nameof(ActivityCategory.Locked),
+		(_, null or { Category: ActivityCategory.Idle }) => "Home",
 		(_, { Category: ActivityCategory.Media }) => "Watching",
 		(_, { Category: var category }) => category.ToString()
 	};
