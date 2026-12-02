@@ -10,6 +10,27 @@
         <span class="badge @(Connected ? "badge-ok" : "badge-bad")">@(Connected ? "Connected" : "Not connected")</span>
     </header>
 
+    @if (Source is { } source && Link is { } link)
+    {
+        <dl>
+            <dt>Connected since</dt><dd>@At(link.ConnectedSince)</dd>
+            <dt>Last metrics</dt><dd>@At(link.LastReadingAt)</dd>
+            <dt>Last facts</dt><dd>@At(link.LastFactsAt)</dd>
+            @foreach (SourceFact fact in source.Facts)
+            {
+                <dt>@fact.Key</dt><dd>@fact.Value</dd>
+            }
+            @foreach (var reading in link.LastReadings)
+            {
+                <dt>@reading.Key</dt><dd>@reading.Value</dd>
+            }
+            @if (link.LastCommand is { } command)
+            {
+                <dt>Last command</dt><dd>@command.Command · @command.Status · @At(command.At) · @command.Detail</dd>
+            }
+        </dl>
+    }
+
     <div class="btn-row wrap">
         <button class="btn btn-off" disabled="@Busy" @onclick="() => Run(ComputerCommand.Shutdown)">Shutdown</button>
         <button class="btn" disabled="@Busy" @onclick="() => Run(ComputerCommand.Reboot)">Reboot</button>
@@ -17,11 +38,15 @@
         <button class="btn" disabled="@Busy" @onclick="() => Run(ComputerCommand.BootIntoOtherOperatingSystem)">Other OS</button>
     </div>
 
+    <MediaControls Link="Link" Disabled="Busy"/>
+
     <div class="stack">
         <div class="field-row">
             <input type="text" placeholder="Notification text" @bind="_notification" @bind:event="oninput"
                    disabled="@Busy" @onkeydown="@(args => OnEnter(args, Notify))"/>
             <button class="btn" disabled="@(Busy || string.IsNullOrWhiteSpace(_notification))" @onclick="Notify">Notify</button>
+            <button class="btn" disabled="@(Busy || string.IsNullOrWhiteSpace(_notification))"
+                    title="Ask for a Done acknowledgment within 25 seconds" @onclick="Remind">Remind</button>
         </div>
 
         <div class="field-row">
@@ -57,7 +82,11 @@
     private string? _output;
     private bool _busy;
 
-    private bool Connected => State.IsDeviceOn(DeviceIds.Computer);
+    private SourceView? Source => State.Source(SourceIds.Computer);
+    private DesktopLinkView? Link => Source?.Desktop;
+    private bool Connected => State.Online && (Link?.Connected ?? State.IsDeviceOn(DeviceIds.Computer));
+
+    private static string At(DateTimeOffset? time) => time?.ToString("yyyy-MM-dd HH:mm:ss zzz") ?? "—";
 
     /// Nothing here reaches a desktop that is not listening, so the whole panel goes quiet with it
     private bool Busy => _busy || !Connected;
@@ -82,6 +111,11 @@
     {
         await Run(ComputerCommand.Notify, _notification);
         _notification = "";
+    }
+
+    private async Task Remind()
+    {
+        await Run(ComputerCommand.Remind, _notification);
     }
 
     private async Task Launch()

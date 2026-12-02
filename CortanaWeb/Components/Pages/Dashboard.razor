@@ -11,6 +11,11 @@
 
 <Toast @bind-Message="Message"/>
 
+@if (_layoutError is { } layoutError)
+{
+    <p role="alert">@layoutError <button class="btn btn-small" disabled="@_layoutBusy" @onclick="LoadLayout">Retry</button></p>
+}
+
 <section class="section">
     <header class="section-head">
         <h2>Hi, I'm Cortana</h2>
@@ -40,7 +45,7 @@
 <section class="section">
     <header class="section-head">
         <h2><a class="section-link" href="/sensors">Sensors</a></h2>
-        <button class="btn btn-ghost btn-small" @onclick="() => _editing = !_editing">@(_editing ? "Done" : "Choose")</button>
+        <button class="btn btn-ghost btn-small" disabled="@(!_layoutReady || _layoutBusy)" @onclick="() => _editing = !_editing">@(_editing ? "Done" : "Choose")</button>
     </header>
 
     <SensorGrid Sensors="ChosenSensors"/>
@@ -51,7 +56,7 @@
             @foreach (SensorView view in State.Snapshot?.Sensors ?? [])
             {
                 <label>
-                    <input type="checkbox" checked="@_layout.Sensors.Contains(view.Sensor)"
+                    <input type="checkbox" disabled="@_layoutBusy" checked="@_layout.Sensors.Contains(view.Sensor)"
                            @onchange="args => ToggleSensor(view.Sensor, (bool)(args.Value ?? false))"/>
                     @view.Icon @view.Name
                 </label>
@@ -63,7 +68,7 @@
 <section class="section">
     <header class="section-head">
         <h2><a class="section-link" href="/devices">Quick Devices</a></h2>
-        <button class="btn btn-ghost btn-small" @onclick="() => _editing = !_editing">@(_editing ? "Done" : "Choose")</button>
+        <button class="btn btn-ghost btn-small" disabled="@(!_layoutReady || _layoutBusy)" @onclick="() => _editing = !_editing">@(_editing ? "Done" : "Choose")</button>
     </header>
 
     <div class="quick-grid">
@@ -72,7 +77,7 @@
             <button class="quick @(device.Partial ? "quick-partial" : device.State == PowerState.On ? "quick-active" : "")"
                     disabled="@Busy" @onclick="() => Run(() => State.SwitchDevice(device.Device, SwitchAction.Toggle))">
                 <span class="quick-emoji" aria-hidden="true">@device.Icon</span> @device.Name
-                <small>@(device.Partial ? "Partly on" : device.State.ToString())</small>
+                <small>@(device.Uncertain ? "Output state uncertain" : device.Partial ? "Partly on" : device.State.ToString())</small>
             </button>
         }
     </div>
@@ -83,7 +88,7 @@
             @foreach (DeviceView device in State.Snapshot?.Devices ?? [])
             {
                 <label>
-                    <input type="checkbox" checked="@_layout.Devices.Contains(device.Device)"
+                    <input type="checkbox" disabled="@_layoutBusy" checked="@_layout.Devices.Contains(device.Device)"
                            @onchange="args => ToggleDevice(device.Device, (bool)(args.Value ?? false))"/>
                     @device.Icon @device.Name
                 </label>
@@ -141,6 +146,9 @@
 @code {
     private DashboardLayout _layout = new([], []);
     private bool _editing;
+    private bool _layoutReady;
+    private bool _layoutBusy;
+    private string? _layoutError;
 
     private IReadOnlyList<SensorView> ChosenSensors =>
         [.. (State.Snapshot?.Sensors ?? []).Where(view => _layout.Sensors.Contains(view.Sensor))];
@@ -156,8 +164,7 @@
         List<string> chosen = [.. _layout.Sensors];
         if (wanted) chosen.Add(id); else chosen.Remove(id);
 
-        _layout = _layout with { Sensors = chosen };
-        await State.SaveLayout(_layout);
+        await SaveLayout(_layout with { Sensors = chosen });
     }
 
     private async Task ToggleDevice(string id, bool wanted)
@@ -165,8 +172,7 @@
         List<string> chosen = [.. _layout.Devices];
         if (wanted) chosen.Add(id); else chosen.Remove(id);
 
-        _layout = _layout with { Devices = chosen };
-        await State.SaveLayout(_layout);
+        await SaveLayout(_layout with { Devices = chosen });
     }
 
 
@@ -177,15 +183,44 @@
     protected override async Task OnInitializedAsync()
     {
         _subscription = State.Subscribe(() => InvokeAsync(StateHasChanged));
-        _layout = await State.Layout();
+        await LoadLayout();
+    }
 
-        if (_layout.Sensors.Count > 0 || _layout.Devices.Count > 0) return;
+    private async Task LoadLayout()
+    {
+        if (_layoutBusy) return;
+        _layoutBusy = true;
+        try
+        {
+            Result<DashboardLayout> result = await State.Layout();
+            _layoutError = result.IsOk ? null : result.Error;
+            if (!result.IsOk) return;
+            _layout = result.Value;
+            _layoutReady = true;
+        }
+        finally
+        {
+            _layoutBusy = false;
+        }
+    }
 
-        _layout = new DashboardLayout(
-            [.. (State.Snapshot?.Sensors ?? []).Where(view => view.Source == SourceIds.Station).Select(view => view.Sensor)],
-            [.. (State.Snapshot?.Devices ?? []).Select(view => view.Device)]);
-
-        if (_layout.Sensors.Count > 0 || _layout.Devices.Count > 0) await State.SaveLayout(_layout);
+    private async Task SaveLayout(DashboardLayout next)
+    {
+        if (!_layoutReady || _layoutBusy) return;
+        DashboardLayout previous = _layout;
+        _layoutBusy = true;
+        _layout = next;
+        try
+        {
+            Result<string> result = await State.SaveLayout(next);
+            if (result.IsOk) return;
+            _layout = previous;
+            Message = result.Error;
+        }
+        finally
+        {
+            _layoutBusy = false;
+        }
     }
 
     public void Dispose() => _subscription?.Dispose();

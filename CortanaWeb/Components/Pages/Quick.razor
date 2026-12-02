@@ -2,13 +2,29 @@
 @attribute [Authorize(Policy = WebAuth.Policy)]
 @rendermode InteractiveServer
 @inject CortanaState State
+@implements IDisposable
 
 <PageTitle>@Title</PageTitle>
 
 <div class="quick-run">
     <span class="quick-run-icon" aria-hidden="true">@Icon</span>
     <h1>@Title</h1>
-    <p class="quick-run-result">@(_result ?? "Working...")</p>
+    @if (State.Online && (IsSleep || Target is not null))
+    {
+        <div class="btn-row">
+            <button type="button" class="btn btn-on" disabled="@_busy" @onclick="() => Apply(SwitchAction.On)">Turn on</button>
+            <button type="button" class="btn btn-off" disabled="@_busy" @onclick="() => Apply(SwitchAction.Off)">Turn off</button>
+        </div>
+    }
+    else if (!State.Online)
+    {
+        <p>Waiting for the Kernel.</p>
+    }
+    else
+    {
+        <p>That shortcut does not exist.</p>
+    }
+    <p class="quick-run-result" role="status">@_result</p>
     <a class="btn" href="/">Back to dashboard</a>
 </div>
 
@@ -16,24 +32,38 @@
     [Parameter] public string Action { get; set; } = "";
 
     private string? _result;
+    private bool _busy;
+    private IDisposable? _subscription;
 
-    private const string Sleep = "sleep";
+    private bool IsSleep => Action.Equals("sleep", StringComparison.OrdinalIgnoreCase);
+    private DeviceView? Target => State.Snapshot?.Devices.FirstOrDefault(device =>
+        device.Device.Equals(Action, StringComparison.OrdinalIgnoreCase));
 
-    private DeviceView? Target =>
-        (State.Snapshot?.Devices ?? []).FirstOrDefault(device => device.Device.Equals(Action, StringComparison.OrdinalIgnoreCase));
+    private string Title => IsSleep ? "Sleep mode" : Target?.Name ?? "Device shortcut";
+    private string Icon => IsSleep ? "🛌" : Target?.Icon ?? "❔";
 
-    private string Title => Action.Equals(Sleep, StringComparison.OrdinalIgnoreCase)
-        ? "Sleep mode"
-        : Target is { } device ? $"Toggle {device.Name.ToLowerInvariant()}" : "Unknown shortcut";
+    protected override void OnInitialized() =>
+        _subscription = State.Subscribe(() => InvokeAsync(StateHasChanged));
 
-    private string Icon => Action.Equals(Sleep, StringComparison.OrdinalIgnoreCase)
-        ? "🛌"
-        : Target?.Icon ?? "❔";
+    protected override void OnParametersSet() => _result = null;
 
-    protected override async Task OnInitializedAsync() =>
-        _result = Action.Equals(Sleep, StringComparison.OrdinalIgnoreCase)
-            ? await State.SetSleepMode(SwitchAction.Toggle)
-            : Target is { } device
-                ? await State.SwitchDevice(device.Device, SwitchAction.Toggle)
-                : "That shortcut does not exist.";
+    private async Task Apply(SwitchAction desired)
+    {
+        if (_busy || !State.Online) return;
+        _busy = true;
+        try
+        {
+            _result = IsSleep
+                ? await State.SetSleepMode(desired)
+                : Target is { } device
+                    ? await State.SwitchDevice(device.Device, desired)
+                    : "That shortcut does not exist.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose() => _subscription?.Dispose();
 }

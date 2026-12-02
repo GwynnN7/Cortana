@@ -1,0 +1,45 @@
+@inject CortanaState State
+
+<div class="btn-row wrap">
+    <button class="btn" disabled="@(!CanSend(ComputerCommand.PauseMedia))"
+            @onclick="() => Run(ComputerCommand.PauseMedia)">Pause media</button>
+    <button class="btn" disabled="@(!CanSend(ComputerCommand.PlayMedia))"
+            @onclick="() => Run(ComputerCommand.PlayMedia)">Play media</button>
+</div>
+
+@if (State.Online && Link is { Connected: true } && !Supports(ComputerCommand.PauseMedia))
+{
+    <p class="section-hint">The connected agent does not advertise media controls.</p>
+}
+@if (_message is not null)
+{
+    <p role="status">@_message</p>
+}
+
+@code {
+    [Parameter] public DesktopLinkView? Link { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private bool _busy;
+    private string? _message;
+
+    private bool Supports(ComputerCommand command) =>
+        Link?.Capabilities.Contains(command.ToString(), StringComparer.OrdinalIgnoreCase) == true;
+
+    private bool CanSend(ComputerCommand command) =>
+        State.Online && Link?.Connected == true && !_busy && !Disabled && Supports(command);
+
+    private async Task Run(ComputerCommand command)
+    {
+        if (!CanSend(command)) return;
+        _busy = true;
+        try
+        {
+            _message = await State.ComputerCommand(command);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

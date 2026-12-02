@@ -14,9 +14,10 @@ public sealed class WebAuth
 
 	private readonly byte[]? _password;
 
-	public WebAuth()
+	public WebAuth() : this(Environment.GetEnvironmentVariable("CORTANA_WEB_PASSWORD")) { }
+
+	internal WebAuth(string? configured)
 	{
-		string? configured = Environment.GetEnvironmentVariable("CORTANA_WEB_PASSWORD");
 		_password = string.IsNullOrEmpty(configured) ? null : Encoding.UTF8.GetBytes(configured);
 	}
 

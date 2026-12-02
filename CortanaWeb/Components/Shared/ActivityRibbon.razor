@@ -60,7 +60,8 @@
         _loading = true;
         _segments.Clear();
 
-        HistorySeries? series = await State.History("activity", _hours);
+        var result = await State.History("activity", _hours);
+        HistorySeries? series = result.IsOk ? result.Value : null;
         if (series is { Samples.Count: > 1 })
         {
             List<HistoryPoint> samples = [.. series.Samples];

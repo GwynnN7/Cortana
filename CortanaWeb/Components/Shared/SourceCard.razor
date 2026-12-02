@@ -19,6 +19,18 @@
 
         <MachineFooter Facts="Detail(machine)" Activity="Activity"/>
 
+        @if (machine.Desktop is { } desktop)
+        {
+            <p class="section-hint">
+                Connected since @Time(desktop.ConnectedSince) · Metrics @Time(desktop.LastReadingAt) · Facts @Time(desktop.LastFactsAt)
+            </p>
+            @if (desktop.LastCommand is { } command)
+            {
+                <p class="section-hint">@command.Command · @command.Status · @Time(command.At) · @command.Detail</p>
+            }
+            <MediaControls Link="desktop"/>
+        }
+
         @if (Activity is not null)
         {
             <ActivityRibbon/>
@@ -39,6 +51,8 @@
 
     private static IReadOnlyList<SourceFact> Detail(SourceView source) =>
         [.. source.Facts.Where(fact => fact.Key != "name")];
+
+    private static string Time(DateTimeOffset? at) => at?.ToLocalTime().ToString("dd MMM HH:mm:ss zzz") ?? "—";
 
     private static string Describe(DesktopActivity activity) => activity switch
     {

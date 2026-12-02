@@ -314,27 +314,33 @@ else
         </div>
     </div>
 
-    <div class="field-row">
-        <select @bind="_source" @bind:after="ResetPicks" disabled="@_busy">
-            @foreach (string id in SourcesWith(true))
-            {
-                <option value="@id">@id</option>
-            }
-        </select>
-    </div>
-
-    <div class="options">
-        @foreach (ChannelView channel in Available(true))
+    <fieldset class="options" disabled="@_busy">
+        <legend>Output channels</legend>
+        @foreach (ChannelView channel in _channels.Where(view => view.IsOutput))
         {
+            var key = new ChannelRef(channel.Source, channel.Channel);
             <label>
-                <input type="checkbox" checked="@_picked.Contains(channel.Channel)"
-                       @onchange="args => Pick(channel.Channel, (bool)(args.Value ?? false))"/>
-                @channel.Channel@(channel.Registered ? $" ({channel.RegisteredAs})" : "")
+                <input type="checkbox" checked="@_picked.Contains(key)" @onchange="args => Pick(key, (bool)(args.Value ?? false))"/>
+                @channel.Source/@channel.Channel@(channel.Registered ? $" ({channel.RegisteredAs})" : "")
             </label>
         }
-    </div>
+    </fieldset>
 
-    <p class="section-hint">Every channel this device drives</p>
+    @if (_picked.Any(IsComputerChannel))
+    {
+        <label>
+            Computer supply
+            <select @bind="_powerChoice" disabled="@_busy">
+                <option value="">Unresolved · confirm the physical feed</option>
+                <option value="independent">Independently powered</option>
+                @foreach (VirtualDevice supply in _registered.Devices.Where(device => device.Id != _editing
+                    && !device.Pulse && !device.Channels.Any(IsComputerChannel)))
+                {
+                    <option value="@("device:" + supply.Id)">@supply.Name</option>
+                }
+            </select>
+        </label>
+    }
 
     <div class="options">
         <label><input type="checkbox" @bind="_inStatus"/> Show in the status line</label>
@@ -342,6 +348,10 @@ else
     </ChildContent>
 
     <Footer>
+        @if (_saveError is { } error)
+        {
+            <p role="alert">@error</p>
+        }
         <button class="btn btn-primary" disabled="@(_busy || _name.Trim().Length == 0 || _picked.Count == 0)" @onclick="SaveDevice">
             @(_editing is null ? "Create" : "Save")
         </button>
@@ -401,6 +411,10 @@ else
     </ChildContent>
 
     <Footer>
+        @if (_saveError is { } error)
+        {
+            <p role="alert">@error</p>
+        }
         <button class="btn btn-primary" disabled="@(_busy || _name.Trim().Length == 0 || _channel.Length == 0)" @onclick="SaveSensor">
             @(_editing is null ? "Create" : "Save")
         </button>
@@ -451,6 +465,10 @@ else
     </ChildContent>
 
     <Footer>
+        @if (_saveError is { } error)
+        {
+            <p role="alert">@error</p>
+        }
         <button class="btn btn-primary" disabled="@(_busy || _triggers.Count == 0)" @onclick="SaveBind">
             @(_editing is null ? "Create" : "Save")
         </button>
@@ -513,6 +531,10 @@ else
     </ChildContent>
 
     <Footer>
+        @if (_saveError is { } error)
+        {
+            <p role="alert">@error</p>
+        }
         <button class="btn btn-primary" disabled="@(_busy || _name.Trim().Length == 0 || _inputs.Count == 0)" @onclick="SaveComposite">
             @(_editing is null ? "Create" : "Save")
         </button>
@@ -568,6 +590,10 @@ else
     </ChildContent>
 
     <Footer>
+        @if (_saveError is { } error)
+        {
+            <p role="alert">@error</p>
+        }
         <button class="btn btn-primary" disabled="@(_busy || _name.Trim().Length == 0 || _triggers.Count == 0)" @onclick="SaveWarning">
             @(_editing is null ? "Create" : "Save")
         </button>
@@ -591,7 +617,10 @@ else
     private IReadOnlyList<string> _adriftBinds = [];
     private IReadOnlyList<string> _adriftWarnings = [];
     private Registrations _registered = new([], [], []);
-    private readonly HashSet<string> _picked = [];
+    private readonly List<ChannelRef> _picked = [];
+    private VirtualDevice? _deviceDraft;
+    private string _powerChoice = "";
+    private string? _saveError;
     private readonly List<Trigger> _triggers = [];
     private readonly TriggerDraft _trigger = new();
 
@@ -663,6 +692,9 @@ else
         _level = NotificationLevel.Alert;
         _kind = ReadingKind.Number;
         _picked.Clear();
+        _deviceDraft = null;
+        _powerChoice = "";
+        _saveError = null;
         _triggers.Clear();
         _trigger.Clear();
     }
@@ -681,14 +713,23 @@ else
 
     private async Task Reload()
     {
-        _sources = await State.Sources();
-        _channels = await State.Channels();
-        _binds = await State.Binds();
-        _bindStatus = await State.BindStatus();
-        _warnings = await State.Warnings();
-        _registered = await State.Registered();
-        _adriftBinds = await State.AdriftBinds();
-        _adriftWarnings = await State.AdriftWarnings();
+        var sources = State.Sources();
+        var channels = State.Channels();
+        var binds = State.BindList();
+        var warnings = State.WarningList();
+        var registered = State.Registered();
+        await Task.WhenAll(sources, channels, binds, warnings, registered);
+
+        _sources = await sources;
+        _channels = await channels;
+        BindListResponse? bindList = await binds;
+        WarningListResponse? warningList = await warnings;
+        _binds = bindList?.Binds ?? _binds;
+        _bindStatus = bindList?.Status ?? _bindStatus;
+        _adriftBinds = bindList?.Adrift ?? _adriftBinds;
+        _warnings = warningList?.Warnings ?? _warnings;
+        _adriftWarnings = warningList?.Adrift ?? _adriftWarnings;
+        _registered = await registered;
 
         if (_source.Length == 0) _source = _sources.FirstOrDefault()?.Id ?? "";
         if (_bindDevice.Length == 0) _bindDevice = _registered.Devices.FirstOrDefault()?.Id ?? "";
@@ -711,10 +752,14 @@ else
         _channel = Available(false).FirstOrDefault()?.Channel ?? "";
     }
 
-    private void Pick(string channel, bool wanted)
+    private bool IsComputerChannel(ChannelRef channel) =>
+        channel.Source.Equals(SourceIds.Computer, StringComparison.OrdinalIgnoreCase)
+        || _sources.Any(source => source.Id.Equals(channel.Source, StringComparison.OrdinalIgnoreCase) && source.Kind == SourceKind.Computer);
+
+    private void Pick(ChannelRef channel, bool wanted)
     {
-        if (wanted) _picked.Add(channel);
-        else _picked.Remove(channel);
+        if (wanted && !_picked.Contains(channel)) _picked.Add(channel);
+        else if (!wanted) _picked.Remove(channel);
     }
 
     // ---------- names ----------
@@ -777,9 +822,9 @@ else
         _iconHigh = device.IconOn;
         _iconLow = device.IconOff;
         _inStatus = device.InStatus;
-        _source = device.Channels[0].Source;
-        _picked.Clear();
-        foreach (ChannelRef channel in device.Channels) _picked.Add(channel.Channel);
+        _deviceDraft = device with { Channels = [.. device.Channels] };
+        _picked.AddRange(_deviceDraft.Channels);
+        _powerChoice = device.IndependentPower ? "independent" : device.PoweredBy is { } supply ? "device:" + supply : "";
     }
 
     private void Edit(VirtualSensor sensor)
@@ -827,15 +872,12 @@ else
             hold = seconds;
         }
 
-        _busy = true;
-        _message = await State.RegisterComposite(new Composite(
+        await Save(() => State.RegisterComposite(new Composite(
             _editing ?? Drafts.Slug(_name), _name.Trim(), [.. _inputs], _compositeMode,
             hold,
             _iconHigh.Trim().Length > 0 ? _iconHigh.Trim() : "🚶",
             _iconLow.Trim().Length > 0 ? _iconLow.Trim() : "🫥",
-            _inStatus));
-
-        await Done();
+            _inStatus)));
     }
 
     /// A composite input reads as a trigger does, plus whether it is allowed to start the thing
@@ -889,59 +931,77 @@ else
 
     private async Task SaveDevice()
     {
-        _busy = true;
-        _message = await State.RegisterDevice(new VirtualDevice(_editing ?? Drafts.Slug(_name), _name.Trim(),
-            [.. _picked.Select(channel => new ChannelRef(_source, channel))],
-            _iconHigh.Trim().Length > 0 ? _iconHigh.Trim() : "🟢",
-            _iconLow.Trim(),
-            InStatus: _inStatus));
-
-        await Done();
+        VirtualDevice draft = _deviceDraft ?? new VirtualDevice(Drafts.Slug(_name), "", []);
+        bool computer = _picked.Any(IsComputerChannel);
+        await Save(() => State.RegisterDevice(draft with
+        {
+            Name = _name.Trim(),
+            Channels = [.. _picked],
+            IconOn = _iconHigh.Trim().Length > 0 ? _iconHigh.Trim() : "🟢",
+            IconOff = _iconLow.Trim(),
+            InStatus = _inStatus,
+            PoweredBy = computer && _powerChoice.StartsWith("device:", StringComparison.Ordinal) ? _powerChoice[7..] : null,
+            IndependentPower = computer && _powerChoice == "independent"
+        }));
     }
 
     private async Task SaveSensor()
     {
-        _busy = true;
-        _message = await State.RegisterSensor(new VirtualSensor(_editing ?? Drafts.Slug(_name), _name.Trim(), _source, _channel,
+        await Save(() => State.RegisterSensor(new VirtualSensor(_editing ?? Drafts.Slug(_name), _name.Trim(), _source, _channel,
             _unit.Trim(), _kind,
             _iconHigh.Trim().Length > 0 ? _iconHigh.Trim() : "🔵",
             _iconLow.Trim(),
-            Drafts.Number(_min), Drafts.Number(_max), Drafts.Number(_offset) ?? 0, _inStatus));
-
-        await Done();
+            Drafts.Number(_min), Drafts.Number(_max), Drafts.Number(_offset) ?? 0, _inStatus)));
     }
 
     private async Task SaveBind()
     {
         string id = _editing ?? Unused(_name.Trim().Length > 0 ? Drafts.Slug(_name) : $"{_bindDevice}-{_triggers[0].Sensor}");
 
-        _busy = true;
-        _message = await State.SaveBind(new Bind(id, _bindDevice, [.. _triggers], _bindMode,
+        await Save(() => State.SaveBind(new Bind(id, _bindDevice, [.. _triggers], _bindMode,
             Enabled: _binds.FirstOrDefault(bind => bind.Id == id)?.Enabled ?? true,
             HoldsOnManualAction: _holds,
-            Name: _name.Trim().Length > 0 ? _name.Trim() : DeviceName(_bindDevice)));
-
-        if (_triggers.All(trigger => !trigger.Sustains))
-            _message += ". Nothing keeps it on, so it can switch it on but never off";
-
-        await Done();
+            Name: _name.Trim().Length > 0 ? _name.Trim() : DeviceName(_bindDevice))),
+            _triggers.All(trigger => !trigger.Sustains) ? ". Nothing keeps it on, so it can switch it on but never off" : "");
     }
 
     private async Task SaveWarning()
     {
         Warning? existing = _warnings.FirstOrDefault(view => view.Warning.Id == _editing)?.Warning;
 
-        _busy = true;
-        _message = await State.SaveWarning(new Warning(_editing ?? Drafts.Slug(_name), _name.Trim(),
+        await Save(() => State.SaveWarning(new Warning(_editing ?? Drafts.Slug(_name), _name.Trim(),
             _warnMessage.Trim().Length > 0 ? _warnMessage.Trim() : _name.Trim(),
             [.. _triggers],
             _level,
             (int)(Drafts.Number(_cooldown) ?? 45),
             existing?.Enabled ?? true,
             _iconHigh.Trim().Length > 0 ? _iconHigh.Trim() : "⚠️",
-            _inStatus));
+            _inStatus)));
+    }
 
-        await Done();
+    private async Task Save(Func<Task<Result<string>>> submit, string successDetail = "")
+    {
+        if (_busy) return;
+
+        _busy = true;
+        _saveError = null;
+        try
+        {
+            Result<string> result = await submit();
+            if (!result.IsOk)
+            {
+                _saveError = result.Error;
+                return;
+            }
+
+            _message = result.Value + successDetail;
+            Close();
+            await Reload();
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private async Task Done()
@@ -981,7 +1041,7 @@ else
     private async Task Toggle(Bind bind)
     {
         _busy = true;
-        _message = await State.SaveBind(bind with { Enabled = !bind.Enabled });
+        _message = (await State.SaveBind(bind with { Enabled = !bind.Enabled })).ToString();
         await Done();
     }
 
@@ -1009,7 +1069,7 @@ else
     private async Task ToggleWarning(Warning warning)
     {
         _busy = true;
-        _message = await State.SaveWarning(warning with { Enabled = !warning.Enabled });
+        _message = (await State.SaveWarning(warning with { Enabled = !warning.Enabled })).ToString();
         await Done();
     }
 

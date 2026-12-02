@@ -30,11 +30,15 @@
         <button class="btn btn-ghost btn-small" disabled="@(_loading || _offset == 0)" @onclick="Reset">Now</button>
     </div>
 
-    @if (_loading || _series is null)
+    @if (_loading)
     {
-        <p class="chart-empty">Reading</p>
+        <p class="chart-empty" role="status">Reading…</p>
     }
-    else if (_series is { Points: 0 } && _offset == 0)
+    else if (_error is { } error)
+    {
+        <p class="chart-empty" role="alert">@error <button class="btn btn-small" @onclick="Load">Retry</button></p>
+    }
+    else if (_series is null || _series.Points == 0)
     {
         <p class="chart-empty">Nothing recorded for this yet</p>
     }
@@ -51,6 +55,8 @@
     private string _metric = "";
     private int _hours = 12;
     private HistorySeries? _series;
+    private string? _error;
+    private int _loadVersion;
     private bool _loading;
     private int _offset;
 
@@ -132,19 +138,23 @@
 
     private async Task Load()
     {
-        if (string.IsNullOrEmpty(_metric)) return;
-
+        int version = ++_loadVersion;
         _series = null;
-        _loading = true;
+        _error = null;
+        _loading = _metric.Length > 0;
+        if (!_loading) return;
         StateHasChanged();
 
         try
         {
-            _series = await State.History(_metric, _hours, Until);
+            Result<HistorySeries> result = await State.History(_metric, _hours, Until);
+            if (version != _loadVersion) return;
+            if (result.IsOk) _series = result.Value;
+            else _error = result.Error;
         }
         finally
         {
-            _loading = false;
+            if (version == _loadVersion) _loading = false;
         }
     }
 }

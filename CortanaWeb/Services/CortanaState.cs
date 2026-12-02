@@ -5,12 +5,20 @@ using CortanaLib.Primitives;
 namespace CortanaWeb.Services;
 
 /// The dashboard's view of the Kernel
-public sealed class CortanaState(ILogger<CortanaState> logger) : BackgroundService
+public sealed class CortanaState : BackgroundService
 {
 	private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(3);
 	private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(5);
+	private readonly ILogger<CortanaState> logger;
+	private readonly CortanaClient _client;
 
-	private readonly CortanaClient _client = CortanaClient.Default.As(CommandSurface.Web);
+	public CortanaState(ILogger<CortanaState> logger) : this(logger, CortanaClient.Default.As(CommandSurface.Web)) { }
+
+	internal CortanaState(ILogger<CortanaState> logger, CortanaClient client)
+	{
+		this.logger = logger;
+		_client = client;
+	}
 
 	private event Action? Changed;
 
@@ -97,16 +105,20 @@ public sealed class CortanaState(ILogger<CortanaState> logger) : BackgroundServi
 	public async Task<IReadOnlyList<ChannelView>> Channels() =>
 		(await _client.Channels()).Match(list => list.Channels, _ => []);
 
-	public Task<string> RegisterDevice(VirtualDevice device) => Act(() => _client.RegisterDevice(device));
+	public Task<Result<string>> RegisterDevice(VirtualDevice device) => ActResult(() => _client.RegisterDevice(device));
 
-	public Task<string> RegisterSensor(VirtualSensor sensor) => Act(() => _client.RegisterSensor(sensor));
+	public Task<Result<string>> RegisterSensor(VirtualSensor sensor) => ActResult(() => _client.RegisterSensor(sensor));
 
-	public Task<string> RegisterComposite(Composite composite) => Act(() => _client.RegisterComposite(composite));
+	public Task<Result<string>> RegisterComposite(Composite composite) => ActResult(() => _client.RegisterComposite(composite));
 
 	public Task<string> Unregister(string id) => Act(() => _client.Unregister(id));
 
 	public async Task<Registrations> Registered() =>
 		(await _client.Registrations()).Match(value => value, _ => new Registrations([], [], []));
+
+	public async Task<BindListResponse?> BindList() => (await _client.Binds()).Match<BindListResponse?>(list => list, _ => null);
+
+	public async Task<WarningListResponse?> WarningList() => (await _client.Warnings()).Match<WarningListResponse?>(list => list, _ => null);
 
 	public async Task<IReadOnlyList<Bind>> Binds() => (await _client.Binds()).Match(list => list.Binds, _ => []);
 
@@ -120,14 +132,13 @@ public sealed class CortanaState(ILogger<CortanaState> logger) : BackgroundServi
 
 	public Task<string> RestoreWarning(string id) => Act(() => _client.RestoreWarning(id));
 
-	public Task<string> SaveBind(Bind bind) => Act(() => _client.SaveBind(bind));
+	public Task<Result<string>> SaveBind(Bind bind) => ActResult(() => _client.SaveBind(bind));
 
 	public Task<string> DeleteBind(string id) => Act(() => _client.DeleteBind(id));
 
-	public async Task<DashboardLayout> Layout() =>
-		(await _client.Layout()).Match(value => value, _ => new DashboardLayout([], []));
+	public Task<Result<DashboardLayout>> Layout() => _client.Layout();
 
-	public Task<string> SaveLayout(DashboardLayout layout) => Text(_client.SaveLayout(layout));
+	public Task<Result<string>> SaveLayout(DashboardLayout layout) => _client.SaveLayout(layout);
 
 	public async Task<IReadOnlyList<PluginView>> Plugins() =>
 		(await _client.Plugins()).Match(list => list.Plugins, _ => []);
@@ -140,7 +151,7 @@ public sealed class CortanaState(ILogger<CortanaState> logger) : BackgroundServi
 	public async Task<IReadOnlyList<WarningView>> Warnings() =>
 		(await _client.Warnings()).Match(list => list.Warnings, _ => []);
 
-	public Task<string> SaveWarning(Warning warning) => Act(() => _client.SaveWarning(warning));
+	public Task<Result<string>> SaveWarning(Warning warning) => ActResult(() => _client.SaveWarning(warning));
 
 	public Task<string> DeleteWarning(string id) => Act(() => _client.DeleteWarning(id));
 
@@ -192,8 +203,10 @@ public sealed class CortanaState(ILogger<CortanaState> logger) : BackgroundServi
 
 	public Task<string> DeleteSchedule(string id) => Text(_client.DeleteSchedule(id));
 
-	public async Task<HistorySeries?> History(string metric, int hours, DateTimeOffset? until = null) =>
-		(await _client.History(metric, hours, until)).Match(HistorySeries? (series) => series, _ => null);
+	public Task<Result<DesktopSessions>> DesktopSessions(int days, string room) => _client.DesktopSessions(days, room);
+
+	public Task<Result<HistorySeries>> History(string metric, int hours, DateTimeOffset? until = null) =>
+		_client.History(metric, hours, until);
 
 	public Task<string> PushKey() => Text(_client.PushKey());
 
@@ -204,6 +217,13 @@ public sealed class CortanaState(ILogger<CortanaState> logger) : BackgroundServi
 	public Task<string> PushTest() => Text(_client.PushTest());
 
 	private static async Task<string> Text(Task<Result<string>> call) => (await call).Match(value => value, error => error);
+
+	private async Task<Result<string>> ActResult(Func<Task<Result<string>>> call)
+	{
+		Result<string> result = await call();
+		if (result.IsOk) await Refresh();
+		return result;
+	}
 
 	private async Task<string> Act(Func<Task<Result<string>>> call)
 	{

@@ -5,7 +5,7 @@
         <span class="device-icon" aria-hidden="true">@Glyph</span>
         <div>
             <h3>@Name</h3>
-            <p class="device-state">@(Partial ? "Partly on" : State.DeviceStatus(Device))</p>
+            <p class="device-state">@(State.Device(Device)?.Uncertain == true ? "Output state uncertain" : Partial ? "Partly on" : State.DeviceStatus(Device))</p>
         </div>
     </header>
 

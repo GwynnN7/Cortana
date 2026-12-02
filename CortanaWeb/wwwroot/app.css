@@ -436,22 +436,18 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 
 /* ---------- Modal ---------- */
 
-.modal-veil {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 1rem;
+.modal::backdrop {
     background: rgba(3, 7, 13, 0.72);
     backdrop-filter: blur(3px);
 }
 
+.modal[open] { display: flex; }
+
 .modal {
-    display: flex;
+    padding: 0;
+    color: var(--text);
     flex-direction: column;
-    width: min(46rem, 100%);
+    width: min(46rem, calc(100% - 2rem));
     max-height: min(85vh, 52rem);
     background: var(--bg-elevated);
     border: 1px solid var(--border-strong);
@@ -707,7 +703,9 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
         z-index: 30;
     }
 
-    .brand, .nav-logout { display: none; }
+    .brand { display: none; }
+    .nav-logout { align-self: center; flex-shrink: 0; }
+    .nav-logout button { font-size: 0.72rem; white-space: nowrap; padding-inline: 0.5rem; }
     .nav-secondary { display: none; }
 
     .nav-links { flex-direction: row; justify-content: space-around; width: 100%; gap: 0; }
@@ -1182,3 +1180,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 .ai-number { max-width: 7rem; flex: 0 0 auto; }
 
 .chips + .chat-body { margin-top: 0.9rem; }
+
+.session-table { overflow-x: auto; margin-block: 0.75rem; }
+.session-table th, .session-table td { min-width: 2.4rem; padding: 0.2rem; text-align: center; }
+.session-table caption { color: var(--text-muted); text-align: left; }

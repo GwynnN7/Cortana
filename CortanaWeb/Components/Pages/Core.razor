@@ -81,6 +81,36 @@
     </div>
 </section>
 
+@if (State.Snapshot?.Integrations is { } integrations)
+{
+    <section class="section">
+        <header class="section-head"><h2>Integration health</h2></header>
+        <ul class="log-list">
+            @foreach (BotHealth bot in integrations.Bots)
+            {
+                <li>@bot.Bot · @(bot.ProcessRunning ? "Running" : "Stopped") ·
+                    @(bot.Connected == true ? "Connected" : bot.Connected == false ? "Disconnected" : "No recent heartbeat")
+                    @if (bot.LastSuccess is { } last)
+                    {
+                        <text> · last success @last.ToString("dd MMM HH:mm:ss zzz")</text>
+                    }
+                    @if (bot.RecentFailures > 0)
+                    {
+                        <text> · @bot.RecentFailures recent failures</text>
+                    }
+                </li>
+            }
+        </ul>
+        <h3>API commands since Kernel start</h3>
+        <ul class="log-list">
+            @foreach (CommandUsage usage in integrations.Commands)
+            {
+                <li>@usage.Surface · @usage.Succeeded successful · @usage.Failed failed</li>
+            }
+        </ul>
+    </section>
+}
+
 <section class="section">
     <header class="section-head">
         <h2>Broadcast</h2>

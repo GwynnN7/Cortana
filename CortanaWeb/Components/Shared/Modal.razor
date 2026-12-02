@@ -1,25 +1,20 @@
-@if (Open)
-{
-    <div class="modal-veil" @onclick="OnClose">
-        <div class="modal" @onclick:stopPropagation="true">
-            <header class="modal-head">
-                <h2>@Title</h2>
-                <button class="btn btn-ghost btn-small" @onclick="OnClose">Close</button>
-            </header>
+@inject IJSRuntime Js
+@implements IAsyncDisposable
 
-            <div class="modal-body">
-                @ChildContent
-            </div>
-
-            @if (Footer is not null)
-            {
-                <footer class="modal-foot">
-                    @Footer
-                </footer>
-            }
-        </div>
-    </div>
-}
+<dialog class="modal" aria-labelledby="@_heading" @ref="_dialog">
+    @if (Open)
+    {
+        <header class="modal-head">
+            <h2 id="@_heading">@Title</h2>
+            <button type="button" class="btn btn-ghost btn-small" data-dialog-close autofocus @onclick="OnClose">Close</button>
+        </header>
+        <div class="modal-body">@ChildContent</div>
+        @if (Footer is not null)
+        {
+            <footer class="modal-foot">@Footer</footer>
+        }
+    }
+</dialog>
 
 @code {
     [Parameter] public bool Open { get; set; }
@@ -27,4 +22,24 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment? Footer { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
+
+    private readonly string _heading = $"dialog-{Guid.NewGuid():N}";
+    private ElementReference _dialog;
+    private IJSObjectReference? _module;
+    private bool _visible;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_visible == Open) return;
+        _module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./modal.js");
+        await _module.InvokeVoidAsync("setOpen", _dialog, Open);
+        _visible = Open;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is null) return;
+        try { await _module.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
 }
