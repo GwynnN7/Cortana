@@ -1,5 +1,0 @@
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/cortana_icon_background"/>
-    <foreground android:drawable="@drawable/cortana_portrait"/>
-    <monochrome android:drawable="@drawable/ic_cortana"/>
-</adaptive-icon>

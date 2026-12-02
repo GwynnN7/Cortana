@@ -6,10 +6,17 @@ import gi
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, Gio, GLib
 
+try:
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix
+except (ImportError, ValueError):
+    GioUnix = Gio
+
 PATH = "/StatusNotifierItem"
 INTERFACE = "org.kde.StatusNotifierItem"
 WATCHER = "org.kde.StatusNotifierWatcher"
-DASHBOARD, ICON = sys.argv[1:]
+ICON = sys.argv[1]
+MENU_PATH = "/Menu"
 XML = f"""
 <node><interface name="{INTERFACE}">
   <method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
@@ -20,6 +27,7 @@ XML = f"""
   <property name="Status" type="s" access="read"/>
   <property name="IconPixmap" type="a(iiay)" access="read"/>
   <property name="ItemIsMenu" type="b" access="read"/>
+  <property name="Menu" type="o" access="read"/>
   <property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
 </interface></node>
 """
@@ -60,12 +68,35 @@ properties = {
 
 
 def activate(_bus, _sender, _path, _interface, _method, _args, invocation):
+    launcher = GioUnix.DesktopAppInfo.new("cortana.desktop")
+    if launcher is None:
+        invocation.return_dbus_error("org.kde.StatusNotifierItem.OpenFailed", "cortana.desktop is unavailable")
+        return
     try:
-        # Gio tracks and reaps the browser launcher and uses the graphical session's URL handler.
-        Gio.AppInfo.launch_default_for_uri(DASHBOARD, None)
+        launcher.launch([], None)
         invocation.return_value(None)
     except GLib.Error as error:
         invocation.return_dbus_error("org.kde.StatusNotifierItem.OpenFailed", str(error))
+
+
+def create_menu():
+    try:
+        gi.require_version("Dbusmenu", "0.4")
+        from gi.repository import Dbusmenu
+    except (ImportError, ValueError):
+        print("Tray controls require libdbusmenu-glib.", file=sys.stderr)
+        return None
+
+    root = Dbusmenu.Menuitem.new_with_id(0)
+    for item_id, label in enumerate(("Lamp", "Sleep"), 1):
+        item = Dbusmenu.Menuitem.new_with_id(item_id)
+        item.property_set(Dbusmenu.MENUITEM_PROP_LABEL, label)
+        item.connect("item-activated", lambda _item, _at, control=label: print(control.lower(), flush=True))
+        root.child_append(item)
+
+    server = Dbusmenu.Server.new(MENU_PATH)
+    server.set_root(root)
+    return server
 
 
 def register(connection, _name, _owner):
@@ -87,6 +118,9 @@ def update_status(stdin, _condition):
                         GLib.Variant("(sa{sv}as)", (INTERFACE, {"ToolTip": property_variant("ToolTip")}, [])))
     return GLib.SOURCE_CONTINUE
 
+
+menu = create_menu()
+properties["Menu"] = ("o", MENU_PATH if menu is not None else "/")
 
 item = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
 bus.register_object(PATH, item, activate, get_property, None)

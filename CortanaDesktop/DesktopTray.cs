@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using CortanaLib.Client;
+using CortanaLib.Primitives;
 using CortanaLib.Runtime;
 
 namespace CortanaDesktop;
@@ -9,15 +11,15 @@ internal static class DesktopTray
 
 	public static async Task Run(Func<bool> connected)
 	{
-		if (!OperatingSystem.IsLinux() || Dashboard() is not { } dashboard) return;
+		if (!OperatingSystem.IsLinux()) return;
 
 		var start = new ProcessStartInfo("/usr/bin/python3")
 		{
 			UseShellExecute = false,
-			RedirectStandardInput = true
+			RedirectStandardInput = true,
+			RedirectStandardOutput = true
 		};
 		start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Storage", "cortana-tray.py"));
-		start.ArgumentList.Add(dashboard.AbsoluteUri);
 		start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Storage", "cortana_round.png"));
 
 		try
@@ -25,6 +27,7 @@ internal static class DesktopTray
 			using Process? tray = Process.Start(start);
 			if (tray is null) return;
 
+			Task commands = ReadCommands(tray.StandardOutput);
 			bool? previous = null;
 			while (!tray.HasExited)
 			{
@@ -36,6 +39,7 @@ internal static class DesktopTray
 				}
 				await Task.Delay(TimeSpan.FromSeconds(1));
 			}
+			await commands;
 			if (tray.ExitCode != 0) Log.Write("Tray", "Tray helper exited. Check Python 3 and PyGObject.");
 		}
 		catch (Exception ex)
@@ -44,21 +48,29 @@ internal static class DesktopTray
 		}
 	}
 
-	internal static Uri? Dashboard()
+	private static async Task ReadCommands(StreamReader output)
 	{
-		string? configured = CortanaEnvironment.Read("CORTANA_DASHBOARD_URL");
-		if (configured is not null) return HttpUri(configured);
-		if (HttpUri(CortanaEnvironment.Read("CORTANA_API")) is not { } api) return null;
+		while (await output.ReadLineAsync() is { } command)
+		{
+			if (command is not ("lamp" or "sleep")) continue;
 
-		var path = api.AbsolutePath.TrimEnd('/');
-		if (path.EndsWith("/api", StringComparison.Ordinal))
-			return new UriBuilder(api) { Path = path[..^3], Query = "", Fragment = "" }.Uri;
+			string? error = null;
+			try
+			{
+				CortanaClient client = CortanaClient.Default.As(CommandSurface.Desktop);
+				Result<string> result = command == "lamp"
+					? await client.SwitchDevice(DeviceIds.Lamp, SwitchAction.Toggle)
+					: await client.SetSleepMode(SwitchAction.Toggle);
+				if (!result.IsOk) error = result.Error;
+			}
+			catch (Exception ex)
+			{
+				Log.Write("Tray", ex.Message);
+				error = "The Kernel is unavailable";
+			}
 
-		return int.TryParse(CortanaEnvironment.Read("CORTANA_WEB_PORT", "5118"), out int port) && port is > 0 and <= 65535
-			? new UriBuilder(api) { Port = port, Path = "/", Query = "", Fragment = "" }.Uri
-			: null;
+			if (error is not null)
+				await DesktopOs.Execute(ComputerCommand.Notify, error);
+		}
 	}
-
-	private static Uri? HttpUri(string? address) =>
-		Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) && uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0 ? uri : null;
 }
