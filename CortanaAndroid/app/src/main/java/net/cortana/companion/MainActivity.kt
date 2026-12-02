@@ -17,7 +17,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -137,7 +136,7 @@ class MainActivity : ComponentActivity() {
 
         var section by rememberSaveable { mutableStateOf(Section.Overview) }
         Scaffold(
-            topBar = { Header(pairing != null) },
+            topBar = { Header() },
             bottomBar = {
                 if (pairing != null) NavigationBar {
                     for (tab in Section.entries) NavigationBarItem(
@@ -181,7 +180,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Header(paired: Boolean) {
+    private fun Header() {
         Surface(color = CompanionPalette.Panel) {
             Column(Modifier.fillMaxWidth().statusBarsPadding()) {
                 Row(
@@ -193,24 +192,7 @@ class MainActivity : ComponentActivity() {
                         painterResource(R.drawable.cortana_portrait), null,
                         Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)),
                     )
-                    Text("Cortana", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    val status = model.status
-                    val mood = status?.moodLabel
-                    val concern = status?.concern
-                    if (paired && mood != null) Surface(
-                        modifier = if (concern == null) Modifier else Modifier.clickable {
-                            startActivity(MoodReviewActivity.intent(this@MainActivity, concern))
-                        },
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(50),
-                    ) {
-                        Text(
-                            "●  $mood",
-                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
+                    Text("Cortana", style = MaterialTheme.typography.titleLarge)
                 }
                 HorizontalDivider(color = CompanionPalette.Border)
             }
@@ -270,8 +252,6 @@ class MainActivity : ComponentActivity() {
                     StatusTile("Desktop", if (current.desktopOnline) "Online" else "Offline", Modifier.weight(1f))
                     StatusTile("Sleep", if (current.sleep) "On" else "Off", Modifier.weight(1f))
                 }
-                if (current.moodReason.isNotBlank())
-                    Text(current.moodReason, color = CompanionPalette.Muted, style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "Updated ${displayTime(current.timestamp)}",
                     color = CompanionPalette.Muted, style = MaterialTheme.typography.bodySmall,

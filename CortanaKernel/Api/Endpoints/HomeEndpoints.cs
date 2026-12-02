@@ -25,14 +25,6 @@ public static class HomeEndpoints
 			.Access(ApiAccess.ReadOnly).WithTags("Home").WithSummary("The whole system state in one read")
 			.Produces<CortanaSnapshot>();
 
-		app.MapPost("/mood/acknowledge", async (AcknowledgeConcernRequest body, SnapshotService snapshots, HttpRequest request, CancellationToken token) =>
-			{
-				if (!Guid.TryParseExact(body.Id, "N", out _)) return ApiResults.BadRequest(request, "Choose a concern to acknowledge");
-				await snapshots.Acknowledge(body.Id, token);
-				return ApiResults.Message(request, "Concern reviewed");
-			})
-			.Access(ApiAccess.Sensitive).WithSummary("Acknowledges a mood concern while its underlying condition is active");
-
 		app.MapGet("/events", StreamState)
 			.Access(ApiAccess.ReadOnly).WithTags("Home").WithSummary("Server-sent stream of snapshots, pushed whenever anything changes");
 

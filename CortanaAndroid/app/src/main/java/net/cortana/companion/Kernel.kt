@@ -22,18 +22,13 @@ internal data class Pairing(val base: URI, val key: String) {
 
 internal data class CompanionStatus(
     val timestamp: String,
-    val mood: String,
     val sleep: Boolean,
     val desktopOnline: Boolean,
     val devices: List<CompanionDevice>,
     val androidAlerts: Boolean,
-    val moodLabel: String,
-    val moodReason: String,
-    val concern: MoodConcern?,
 )
 
 internal data class CompanionDevice(val id: String, val name: String, val state: String, val shortcut: Boolean)
-internal data class MoodConcern(val id: String, val reason: String)
 internal data class StatusNotification(val line: String, val timestamp: String, val enabled: Boolean) {
     companion object {
         fun read(json: JSONObject) = StatusNotification(
@@ -41,7 +36,6 @@ internal data class StatusNotification(val line: String, val timestamp: String, 
         )
     }
 }
-private fun JSONObject.moodConcern() = MoodConcern(getString("id"), getString("reason"))
 internal data class Alert(val message: String, val timestamp: String, val source: String)
 internal enum class DesiredState { On, Off }
 internal data class ShortcutAction(val deviceId: String?, val desired: DesiredState)
@@ -60,15 +54,8 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
             }
             return fallback
         }
-        val mood = json.getString("mood")
-        val concerns = json.optJSONArray("concerns")
-        val concern = if (mood == "Worried" && concerns != null)
-            (0 until concerns.length()).asSequence().map(concerns::getJSONObject)
-                .firstOrNull { !it.optBoolean("acknowledged") }?.moodConcern()
-        else null
         return CompanionStatus(
             json.getString("timestamp"),
-            mood,
             json.getJSONObject("automation").getBoolean("sleepMode"),
             (0 until sources.length()).any {
                 val source = sources.getJSONObject(it)
@@ -87,15 +74,10 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
                 )
             },
             enabled("NotifyAndroid") && enabled("NotificationsEnabled", true),
-            json.optString("moodLabel", mood), json.optString("moodReason"), concern,
         )
     }
 
     fun statusNotification(): StatusNotification = StatusNotification.read(JSONObject(request("notifications/status")))
-
-    fun acknowledgeConcern(id: String) {
-        request("mood/acknowledge", JSONObject().put("id", id).toString())
-    }
 
     fun apply(action: ShortcutAction): String {
         val route = if (action.deviceId == null) "automation/sleep" else {

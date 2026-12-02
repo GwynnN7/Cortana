@@ -32,9 +32,8 @@ public sealed class CapabilityRegistry
 		var list = new List<AiCapability>
 		{
 			// ---------- queries ----------
-			Query("GetHouseState", "Everything at a glance: how Cortana reads her own situation, device power states, sensor readings, automation and sleep mode.",
-				async (_, _, token) =>
-					$"Mood: {await snapshot.Mood(token)} ({await snapshot.MoodReason(token)})\n{HouseState(devices, sensors, automation)}"),
+			Query("GetHouseState", "Device power states, sensor readings, automation and sleep mode at a glance.",
+				(_, _, _) => Task.FromResult(HouseState(devices, sensors, automation))),
 
 			Query("GetDevices", "Power state of every registered device.",
 				(_, _, _) => Task.FromResult(string.Join("\n", devices.All().Select(view => $"{view.Name} is {view.State}")))),

@@ -60,9 +60,6 @@ public sealed class CortanaClient
 
 	// ---------- state ----------
 
-	public Task<Result<string>> AcknowledgeConcern(string id) =>
-		PostText("mood/acknowledge", new AcknowledgeConcernRequest(id));
-
 	public Task<Result<CortanaSnapshot>> Snapshot(CancellationToken token = default) => GetJson<CortanaSnapshot>("snapshot", token);
 
 	public IAsyncEnumerable<CortanaSnapshot> SnapshotStream(CancellationToken token = default) =>

@@ -288,8 +288,7 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 
 	private string[] Managed => [.. world.Binds.Where(bind => bind.HoldsOnManualAction).Select(bind => bind.Device)];
 
-	/// Every composite worked out feeders first and written back as an ordinary reading, so a bind, a
-	/// warning, the mood and the model all read one number instead of each deriving its own.
+	/// Evaluates composite inputs first and writes back one reading shared by binds, warnings and the model.
 	/// Returns whether anything moved, which is what tells the tick to re-decide the binds
 	private bool Compose(DateTimeOffset now)
 	{
@@ -327,8 +326,7 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 		return moved;
 	}
 
-	/// The composite the house treats as "somebody is here". A convention, not a special case: rename
-	/// or delete it and the mood simply stops being told, like any other reading going away
+	/// The presence composite supplies the house's current motion state.
 	private bool MotionActive() => _composed.GetValueOrDefault(SensorIds.Presence).State.High;
 
 	private DateTimeOffset? LastMotionAt => _composed.GetValueOrDefault(SensorIds.Presence).State.OpenedAt;

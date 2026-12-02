@@ -13,19 +13,6 @@ public enum SwitchAction
 	Toggle
 }
 
-public enum Mood
-{
-	Calm,
-	Friendly,
-	Helpful,
-	Happy,
-	Watching,
-	Worried,
-	Resting,
-	Bored,
-	Alone
-}
-
 /// What automation is doing
 public enum AutomationStatus
 {

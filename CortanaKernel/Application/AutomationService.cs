@@ -16,7 +16,7 @@ public sealed class AutomationWorld(Fabric fabric, WarningState warnings, BindSt
 
 	public bool SourcesOnline => fabric.Sources.All(source => fabric.IsOnline(source.Id));
 
-	/// A computer going offline is routine, not a fault, so it does not count against the mood
+	/// The desktop can go offline during normal use without affecting critical source health.
 	public bool CriticalSourcesOnline => fabric.Sources
 		.Where(source => source.Kind != SourceKind.Computer)
 		.All(source => fabric.IsOnline(source.Id));

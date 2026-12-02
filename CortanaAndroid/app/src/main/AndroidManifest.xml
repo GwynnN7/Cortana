@@ -50,7 +50,6 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/control_widget"/>
         </receiver>
-        <activity android:name=".MoodReviewActivity" android:exported="false"/>
         <activity android:name=".WidgetSetup" android:exported="true" android:label="Choose Cortana control">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/></intent-filter>
         </activity>

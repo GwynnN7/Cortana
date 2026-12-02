@@ -1,36 +1,13 @@
-@if (Online && Concern is { } concern)
-{
-    <button type="button" class="pill pill-link mood-worried" title="@Title"
-            aria-label="Worried. Review concern" @onclick="() => OnReview.InvokeAsync(concern)">
-        <span class="dot"></span>
-        @Label
-    </button>
-}
-else
-{
-    <a class="pill pill-link @(Online ? $"mood-{Mood.ToString().ToLowerInvariant()}" : "pill-bad")" href="/logs" title="@Title">
-        <span class="dot"></span>
-        @Label
-    </a>
-}
+<a class="pill pill-link @(Online ? "pill-ok" : "pill-bad")" href="/logs" title="@Title">
+    <span class="dot"></span>
+    @(Online ? "Online" : "Offline")
+</a>
 
 @code {
     [Parameter] public bool Online { get; set; }
     [Parameter] public DateTimeOffset? LastUpdate { get; set; }
 
-    [Parameter] public Mood Mood { get; set; }
-
-    [Parameter] public string MoodLabel { get; set; } = "";
-    [Parameter] public MoodConcern? Concern { get; set; }
-    [Parameter] public EventCallback<MoodConcern> OnReview { get; set; }
-
-    [Parameter] public string Reason { get; set; } = "";
-
-    private string Label => Online
-        ? (MoodLabel.Length > 0 ? MoodLabel : Mood.ToString())
-        : LastUpdate == null ? "Offline" : $"Offline · {LastUpdate:HH:mm:ss}";
-
-    private string Title => Online
-        ? Reason
-        : LastUpdate == null ? "Never reached the kernel" : $"Last update {LastUpdate:HH:mm:ss}";
+    private string Title => LastUpdate is { } updated
+        ? $"Last Kernel update {updated:HH:mm:ss}"
+        : "Waiting for a Kernel update";
 }

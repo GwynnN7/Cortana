@@ -1,6 +1,5 @@
 ﻿@inherits LayoutComponentBase
 @inject CortanaState State
-@inject NavigationManager Navigation
 @implements IDisposable
 
 <div class="shell">
@@ -12,9 +11,7 @@
                 <img src="favicon.png" alt="" width="26" height="26"/>
                 <span>Cortana</span>
             </div>
-            <StatusPill Online="State.Online" LastUpdate="State.LastUpdate" Mood="State.Mood"
-                        MoodLabel="@State.MoodLabel" Reason="@State.MoodReason"
-                        Concern="State.CurrentConcern" OnReview="Review"/>
+            <StatusPill Online="State.Online" LastUpdate="State.LastUpdate"/>
         </header>
 
         <main class="page">
@@ -34,12 +31,6 @@
 
     protected override void OnInitialized() =>
         _subscription = State.Subscribe(() => InvokeAsync(StateHasChanged));
-
-    private async Task Review(MoodConcern concern)
-    {
-        await State.AcknowledgeConcern(concern.Id);
-        Navigation.NavigateTo("/logs#concerns");
-    }
 
     public void Dispose() => _subscription?.Dispose();
 }

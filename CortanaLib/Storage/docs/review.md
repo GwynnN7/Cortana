@@ -72,13 +72,13 @@ History uses offset-bearing timestamps and local-midnight boundaries. Durations 
 
 ## Dashboard feedback
 
-The dashboard preserves drafts on failed saves, keeps layout reads free of writes, reports history failures with Retry, and provides keyboard dialog focus and Escape handling. Computer metrics use the same card on Dashboard, Devices and Sensors. Android and web show contextual moods. Reviewing a concern dismisses its Worried badge while preserving the active issue in Logs. A new occurrence can raise it again. Acknowledgements are held in memory until the Kernel restarts.
+The dashboard preserves drafts on failed saves, keeps layout reads free of writes, reports history failures with Retry, and provides keyboard dialog focus and Escape handling. Computer metrics use the same card on Dashboard, Devices and Sensors.
 
 **Conditional check.** If the optional passcode is configured, verify sign-in after closing and reopening the owner’s browser. The browser fixtures cover the editing and shortcut regressions.
 
 ## Releases
 
-`cortana update` on the Pi fast-forwards the checkout, reloads the user units, and restarts Kernel, Web and the enabled or running bots. Unit builds publish to fixed directories and exclude legacy `out/` sources. The isolated release fixture confirmed that a failed pull exits before reloading or restarting services. The live Kernel returned the new mood fields and an enabled Android status event. After the Web unit finished starting, the dashboard returned 200 and served the current service worker.
+`cortana update` on the Pi fast-forwards the checkout, reloads the user units, and restarts Kernel, Web and the enabled or running bots. Unit builds publish to fixed directories and exclude legacy `out/` sources. The isolated release fixture confirmed that a failed pull exits before reloading or restarting services. The live Kernel returned an enabled Android status event. After the Web unit finished starting, the dashboard returned 200 and served the current service worker.
 
 **Still open.** Confirm Kernel and Web again at the next planned boot. The Kernel unit wants Web, while optional bots have independent boot enablement. Check the Web journal if the reverse proxy returns 502 during a build. [Pi rollout checks](DEV.md#first-rollout-checklist)
 

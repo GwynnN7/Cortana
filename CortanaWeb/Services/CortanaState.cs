@@ -42,16 +42,6 @@ public sealed class CortanaState : BackgroundService
 
 	public bool SourcesOnline => Snapshot?.Automation.SourcesOnline ?? false;
 
-	public Mood Mood => Snapshot?.Mood ?? Mood.Calm;
-
-	public string MoodReason => Snapshot?.MoodReason ?? "";
-
-	public string MoodLabel => Snapshot?.MoodLabel ?? Mood.ToString();
-
-	public MoodConcern? CurrentConcern => Mood == Mood.Worried
-		? Snapshot?.Concerns?.FirstOrDefault(concern => !concern.Acknowledged)
-		: null;
-
 	public DesktopActivity? Activity => Snapshot?.Activity;
 
 	public AutomationView Automation => Snapshot?.Automation ??
@@ -78,8 +68,6 @@ public sealed class CortanaState : BackgroundService
 		(Snapshot?.Sources ?? []).FirstOrDefault(view => view.Id.Equals(source, StringComparison.OrdinalIgnoreCase));
 
 	// ---------- commands ----------
-
-	public Task<string> AcknowledgeConcern(string id) => Act(() => _client.AcknowledgeConcern(id));
 
 	public Task<string> SwitchDevice(string device, SwitchAction action) => Act(() => _client.SwitchDevice(device, action));
 

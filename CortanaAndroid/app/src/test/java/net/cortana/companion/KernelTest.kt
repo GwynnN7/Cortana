@@ -98,7 +98,7 @@ class KernelTest {
                 requests.add("$method $recordedPath$action")
                 when (path) {
                     "/api/snapshot" -> exchange.reply(200, """
-                        {"timestamp":"2026-12-02T18:00:00+01:00","mood":"Calm",
+                        {"timestamp":"2026-12-02T18:00:00+01:00",
                          "sources":[{"kind":"Computer","state":"Online"}],"automation":{"sleepMode":false},
                          "devices":[{"device":"lamp","name":"Reading lamp","state":"Off","shortcutEligible":true}]}
                     """.trimIndent())

@@ -746,12 +746,6 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 .quick-run-icon { font-size: 3rem; }
 .quick-run-result { font-family: var(--mono); font-size: 0.95rem; color: var(--text-muted); }
 
-.mood-calm, .mood-friendly, .mood-helpful, .mood-happy { color: var(--accent); border-color: rgba(81, 209, 246, 0.35); background: var(--accent-dim); }
-.mood-watching { color: #d8a45c; border-color: rgba(216, 164, 92, 0.35); }
-.mood-worried { color: var(--bad); border-color: rgba(255, 107, 107, 0.35); background: var(--bad-dim); }
-.mood-resting { color: var(--text-dim); }
-.mood-alone { color: var(--text-muted); }
-.mood-bored { color: var(--text-muted); }
 
 .activity {
     letter-spacing: 0.04em;
@@ -840,10 +834,6 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 .memory-state { color: var(--accent-strong); border-color: rgba(126, 224, 255, 0.35); }
 .memory-day { color: #9a8fd0; border-color: rgba(154, 143, 208, 0.35); }
 
-.mood-reason { margin: 0; color: var(--text); font-size: 0.92rem; }
-.mood-reason::first-letter { text-transform: uppercase; }
-.mood-concerns { display: grid; gap: .55rem; margin: .65rem 0 0; padding: 0; list-style: none; }
-.mood-concerns li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 
 .now-playing {
     margin: 0.6rem 0 0;

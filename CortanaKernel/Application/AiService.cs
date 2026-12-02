@@ -209,16 +209,15 @@ public sealed class AiService(
 		Conversation? conversation = request.Remember ? conversations.Load(request.Conversation) : null;
 		IReadOnlyCollection<AiCapability> tools = withTools ? capabilities.For(request.Trusted) : [];
 
-		SnapshotService snapshot = snapshots.Value;
-		string mood = $"\n- Current mood: {await snapshot.Mood(token)}, because {await snapshot.MoodReason(token)}.";
-		if (snapshot.Doing() is { Length: > 0 } doing) mood += $"\n- {doing}";
+		string context = "";
+		if (snapshots.Value.Doing() is { Length: > 0 } doing) context += $"\n- {doing}";
 
-		if (request.Trusted) mood += $"\n- Where you believe gwynn7 is: {Standing()}";
+		if (request.Trusted) context += $"\n- Where you believe gwynn7 is: {Standing()}";
 
 		if (request.Trusted && Recollection(request.Message) is { Length: > 0 } known)
-			mood += $"\n\nWhat you know about gwynn7:\n{known}";
+			context += $"\n\nWhat you know about gwynn7:\n{known}";
 
-		string instructions = SystemPrompt + mood + "\n" + (request.Trusted
+		string instructions = SystemPrompt + context + "\n" + (request.Trusted
 			? OwnerNote
 			: $"- You are talking to a guest ({request.Author}), not gwynn7. Stay friendly and helpful, but keep it in mind.");
 

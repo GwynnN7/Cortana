@@ -24,7 +24,7 @@ The implementation review records what shipped, what has been verified, and how 
 - Typed desktop transport, compatibility handling and reply ownership across reconnects. Media controls, actionable reminders and a Linux tray with dashboard launch, Lamp, Sleep, Restart and Quit.
 - Power-feed registration, timed manual cutoff and guarded automatic cutoff. Partial output results, pulse completion and atomic configuration and history writes.
 - Native Android pairing, Quick Settings and widgets. A single foreground notification receives status and alert events on one private stream. The companion opens the web UI in a themed browser tab.
-- Actionable mood reasons and concern acknowledgement. Daily summaries belong to History and generated wrap-ups are excluded from personal recall.
+- Daily summaries belong to History and generated wrap-ups are excluded from personal recall.
 - Durable daily and weekly schedule claims, session summaries with observed coverage, and dashboard error recovery and keyboard dialogs.
 - Pi-local update workflow, bot health and per-surface command counts, documented API access and narrower published assets.
 

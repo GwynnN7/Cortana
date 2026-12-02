@@ -25,10 +25,6 @@ public sealed class SensorService(
 	public SourceView? Source(string source) =>
 		fabric.Views().FirstOrDefault(view => view.Id.Equals(source, StringComparison.OrdinalIgnoreCase));
 
-	public DateTimeOffset? SeenAt(string source) => Source(source)?.LastSeen;
-
-	public double? Value(string sensor) => fabric.Read(sensor)?.Value;
-
 	public Result<string> Read(string sensor)
 	{
 		SensorView? view = View(sensor);
