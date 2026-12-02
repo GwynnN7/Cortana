@@ -6,13 +6,13 @@ using CortanaLib.Runtime;
 
 namespace CortanaDesktop;
 
-internal sealed class MediaControl(Func<IReadOnlyList<string>, CancellationToken, Task<ProcessOutput>> run, bool supported)
+internal sealed class MediaControl(Func<IReadOnlyList<string>, CancellationToken, Task<ProcessOutput>> run, bool supported, Func<string?>? reportedPlayer = null)
 {
 	private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(8);
 	private readonly SemaphoreSlim _gate = new(1, 1);
 	private string? _selected;
 
-	public static MediaControl Local { get; } = new(RunPlayerctl, OperatingSystem.IsLinux());
+	public static MediaControl Local { get; } = new(RunPlayerctl, OperatingSystem.IsLinux(), () => Activity.ReportedPlayer);
 
 	public static bool Handles(ComputerCommand command) => command is ComputerCommand.PauseMedia or ComputerCommand.PlayMedia;
 
@@ -61,11 +61,12 @@ internal sealed class MediaControl(Func<IReadOnlyList<string>, CancellationToken
 				}
 
 				if (states.Count == 0) return Reply(DesktopCommandStatus.NoPlayer, "No media player could report its status");
-				string playerName = pause
+				string? reported = reportedPlayer?.Invoke();
+				string playerName = states.FirstOrDefault(entry => entry.Player == reported).Player ?? (pause
 					? states.FirstOrDefault(entry => entry.Player == _selected && entry.State == "Paused").Player
 						?? states.FirstOrDefault(entry => entry.State == "Playing").Player ?? states[0].Player
 					: states.FirstOrDefault(entry => entry.Player == _selected).Player
-						?? states.FirstOrDefault(entry => entry.State == "Paused").Player ?? states[0].Player;
+						?? states.FirstOrDefault(entry => entry.State == "Paused").Player ?? states[0].Player);
 
 				string selector = $"--player={playerName}";
 				ProcessOutput action = await run([selector, operation], deadline.Token);

@@ -1,15 +1,17 @@
 @inject CortanaState State
 
-<div class="btn-row wrap">
-    <button class="btn" disabled="@(!CanSend(ComputerCommand.PauseMedia))"
-            @onclick="() => Run(ComputerCommand.PauseMedia)">Pause media</button>
-    <button class="btn" disabled="@(!CanSend(ComputerCommand.PlayMedia))"
-            @onclick="() => Run(ComputerCommand.PlayMedia)">Play media</button>
-</div>
-
-@if (State.Online && Link is { Connected: true } && !Supports(ComputerCommand.PauseMedia))
+@if (Link is { Connected: true } && Supports(Action))
 {
-    <p class="section-hint">The connected agent does not advertise media controls.</p>
+    @if (Playing is null && Supports(ComputerCommand.PauseMedia))
+    {
+        <button class="btn media-action" disabled="@(!CanSend(ComputerCommand.PauseMedia))"
+                @onclick="() => Run(ComputerCommand.PauseMedia)">Pause</button>
+    }
+    <button class="btn media-action" disabled="@(!CanSend(Action))" @onclick="() => Run(Action)">@(Action == ComputerCommand.PauseMedia ? "Pause" : "Play")</button>
+}
+else if (Playing is not null && Link is { Connected: true })
+{
+    <small class="section-hint">Playback control requires an updated desktop agent with playerctl.</small>
 }
 @if (_message is not null)
 {
@@ -20,6 +22,8 @@
     [Parameter] public DesktopLinkView? Link { get; set; }
     [Parameter] public bool Disabled { get; set; }
 
+    [Parameter] public NowPlaying? Playing { get; set; }
+    private ComputerCommand Action => Playing is { Paused: false } ? ComputerCommand.PauseMedia : ComputerCommand.PlayMedia;
     private bool _busy;
     private string? _message;
 

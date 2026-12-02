@@ -1,5 +1,5 @@
 <div class="metric-row @(Nested ? "metric-nested" : "")">
-    <span class="metric-name">@Name</span>
+    <span class="metric-name">@if (!string.IsNullOrEmpty(Icon)) { <span aria-hidden="true">@Icon </span> }@Name</span>
     <span class="metric-track">
         <span class="metric-fill @Heat" style="width: @(Math.Clamp(Percent, 0, 100).ToString("F0", CultureInfo.InvariantCulture))%"></span>
     </span>

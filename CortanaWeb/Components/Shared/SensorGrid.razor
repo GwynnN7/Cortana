@@ -7,7 +7,7 @@
         }
         @foreach (SensorView view in group.Sensors)
         {
-            <Metric Name="@Label(group, view)" Icon="@(group.Title.Length > 0 ? "" : view.Icon)"
+            <Metric Name="@Label(group, view)" Icon="@view.Icon"
                     Percent="@Percent(view)" Detail="@Reading(view)" Nested="@(group.Title.Length > 0)" Thermal="@IsThermal(view)"/>
         }
     </div>
@@ -68,7 +68,7 @@
         if (group.Title.Length == 0) return view.Name;
 
         string rest = view.Name[group.Title.Length..].Trim();
-        return rest.Length > 0 ? rest : view.Unit.Trim();
+        return rest.Length > 0 ? rest : view.Unit.Trim() == "%" ? "Usage" : view.Unit.Trim();
     }
 
     private static bool IsThermal(SensorView view) => view.Unit.Contains("°C");

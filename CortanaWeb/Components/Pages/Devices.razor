@@ -10,17 +10,21 @@
 <Toast @bind-Message="_message"/>
 
 <TabStrip Tabs="Tabs" Current="@_tab" CurrentChanged="tab => _tab = tab">
-    <section class="section">
-        <div class="card-grid">
-            @foreach (DeviceView device in Shown)
-            {
-                <DeviceCard Device="@device.Device" Icon="@device.Icon" OnResult="Report"/>
-            }
-        </div>
-    </section>
+    @if (Shown.Count > 0)
+    {
+        <section class="section">
+            <div class="card-grid">
+                @foreach (DeviceView device in Shown)
+                {
+                    <DeviceCard Device="@device.Device" Icon="@device.Icon" OnResult="Report"/>
+                }
+            </div>
+        </section>
+    }
 
     @if (Machine)
     {
+        <SourceCard Source="State.Source(_tab)" Sensors="@(State.Snapshot?.Sensors.Where(sensor => sensor.Source == _tab).ToArray() ?? [])" Activity="State.Activity"/>
         <ComputerPanel/>
     }
 </TabStrip>
@@ -52,7 +56,9 @@
     }
 
     private IEnumerable<string> Sources =>
-        (State.Snapshot?.Devices ?? []).Select(view => view.Source).Distinct().Order();
+        (State.Snapshot?.Devices ?? []).Select(view => view.Source)
+            .Concat((State.Snapshot?.Sources ?? []).Where(source => source.Kind == SourceKind.Computer).Select(source => source.Id))
+            .Distinct().Order();
 
     private IReadOnlyList<(string Key, string Label)> Tabs => [.. Sources.Select(source => (source, source))];
 

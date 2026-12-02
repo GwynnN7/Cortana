@@ -95,6 +95,8 @@ internal static class Activity
 	/// Only the lock loop touches it, and it is the only caller of IdleSeconds, so it needs no gate
 	private static DateTime _idleTrustedFrom = DateTime.MinValue;
 	private static NowPlaying? _playing;
+	private static string? _playerInstance;
+	internal static string? ReportedPlayer { get { lock (Gate) return _playerInstance; } }
 	private static DesktopActivity? _reported;
 	private static DateTimeOffset _since = DateTimeOffset.Now;
 	private static DateTimeOffset _sent = DateTimeOffset.MinValue;
@@ -347,7 +349,11 @@ internal static class Activity
 				Log.Write("Activity", $"Music watch stopped: {ex.Message}");
 			}
 
-			lock (Gate) _playing = null;
+			lock (Gate)
+			{
+				_playing = null;
+				_playerInstance = null;
+			}
 			Nudge();
 			await Task.Delay(PollInterval);
 		}
@@ -364,7 +370,7 @@ internal static class Activity
 		start.ArgumentList.Add("metadata");
 		start.ArgumentList.Add("--follow");
 		start.ArgumentList.Add("--format");
-		start.ArgumentList.Add("{{status}}|{{artist}}|{{title}}|{{album}}");
+		start.ArgumentList.Add("{{playerInstance}}|{{status}}|{{artist}}|{{title}}|{{album}}");
 
 		using Process? process = Process.Start(start);
 
@@ -372,10 +378,12 @@ internal static class Activity
 
 		while (await process.StandardOutput.ReadLineAsync() is { } line)
 		{
-			NowPlaying? next = ParsePlayer(line);
+			int split = line.IndexOf('|');
+			NowPlaying? next = split > 0 ? ParsePlayer(line[(split + 1)..]) : null;
 
 			lock (Gate)
 			{
+				_playerInstance = next is null ? null : line[..split];
 				if (_playing == next) continue;
 				_playing = next;
 			}

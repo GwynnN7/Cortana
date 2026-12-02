@@ -9,7 +9,7 @@
 
     --text: #e6f1ff;
     --text-muted: #8aa4c0;
-    --text-dim: #5f7996;
+    --text-dim: #8ba2ba;
 
     --accent: #51d1f6;
     --accent-strong: #7ee0ff;
@@ -1184,3 +1184,15 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 .session-table { overflow-x: auto; margin-block: 0.75rem; }
 .session-table th, .session-table td { min-width: 2.4rem; padding: 0.2rem; text-align: center; }
 .session-table caption { color: var(--text-muted); text-align: left; }
+
+.machine-details { margin-top: 1rem; color: var(--text-muted); font-size: .85rem; }
+.machine-details summary { cursor: pointer; }
+.machine-details dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem 1rem; }
+.machine-details dd { margin: 0; overflow-wrap: anywhere; color: var(--text); }
+.now-playing { white-space: normal; overflow-wrap: anywhere; font-size: 1rem; color: var(--text); }
+.media-action { margin-top: .5rem; }
+@media (max-width: 600px) {
+    .metric-name { flex-basis: 30%; }
+    .metric-value { flex-basis: 4rem; }
+    .field-row > input[type="text"] { min-width: 0; }
+}

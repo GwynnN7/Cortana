@@ -5,31 +5,9 @@
 
 <section class="section">
     <header class="section-head">
-        <h2>Computer</h2>
-        <p class="section-hint">Execute a command on the connected desktop</p>
+        <h2>Computer controls</h2>
         <span class="badge @(Connected ? "badge-ok" : "badge-bad")">@(Connected ? "Connected" : "Not connected")</span>
     </header>
-
-    @if (Source is { } source && Link is { } link)
-    {
-        <dl>
-            <dt>Connected since</dt><dd>@At(link.ConnectedSince)</dd>
-            <dt>Last metrics</dt><dd>@At(link.LastReadingAt)</dd>
-            <dt>Last facts</dt><dd>@At(link.LastFactsAt)</dd>
-            @foreach (SourceFact fact in source.Facts)
-            {
-                <dt>@fact.Key</dt><dd>@fact.Value</dd>
-            }
-            @foreach (var reading in link.LastReadings)
-            {
-                <dt>@reading.Key</dt><dd>@reading.Value</dd>
-            }
-            @if (link.LastCommand is { } command)
-            {
-                <dt>Last command</dt><dd>@command.Command · @command.Status · @At(command.At) · @command.Detail</dd>
-            }
-        </dl>
-    }
 
     <div class="btn-row wrap">
         <button class="btn btn-off" disabled="@Busy" @onclick="() => Run(ComputerCommand.Shutdown)">Shutdown</button>
@@ -38,7 +16,6 @@
         <button class="btn" disabled="@Busy" @onclick="() => Run(ComputerCommand.BootIntoOtherOperatingSystem)">Other OS</button>
     </div>
 
-    <MediaControls Link="Link" Disabled="Busy"/>
 
     <div class="stack">
         <div class="field-row">
@@ -85,8 +62,6 @@
     private SourceView? Source => State.Source(SourceIds.Computer);
     private DesktopLinkView? Link => Source?.Desktop;
     private bool Connected => State.Online && (Link?.Connected ?? State.IsDeviceOn(DeviceIds.Computer));
-
-    private static string At(DateTimeOffset? time) => time?.ToString("yyyy-MM-dd HH:mm:ss zzz") ?? "—";
 
     /// Nothing here reaches a desktop that is not listening, so the whole panel goes quiet with it
     private bool Busy => _busy || !Connected;

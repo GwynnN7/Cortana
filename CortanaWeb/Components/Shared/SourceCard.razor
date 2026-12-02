@@ -17,18 +17,33 @@
 
         <SensorGrid Sensors="Sensors"/>
 
-        <MachineFooter Facts="Detail(machine)" Activity="Activity"/>
-
+        <MachineFooter Activity="Activity"/>
         @if (machine.Desktop is { } desktop)
         {
-            <p class="section-hint">
-                Connected since @Time(desktop.ConnectedSince) · Metrics @Time(desktop.LastReadingAt) · Facts @Time(desktop.LastFactsAt)
-            </p>
-            @if (desktop.LastCommand is { } command)
-            {
-                <p class="section-hint">@command.Command · @command.Status · @Time(command.At) · @command.Detail</p>
-            }
-            <MediaControls Link="desktop"/>
+            <MediaControls Link="desktop" Playing="Activity?.Playing"/>
+        }
+
+        @if (Detail(machine).Count > 0 || machine.Desktop is not null)
+        {
+            <details class="machine-details">
+                <summary>System details</summary>
+                <dl>
+                    @foreach (SourceFact fact in Detail(machine))
+                    {
+                        <dt>@fact.Key</dt><dd>@fact.Value</dd>
+                    }
+                    @if (machine.Desktop is { } link)
+                    {
+                        <dt>Connected since</dt><dd>@Time(link.ConnectedSince)</dd>
+                        <dt>Last metrics</dt><dd>@Time(link.LastReadingAt)</dd>
+                        <dt>Last facts</dt><dd>@Time(link.LastFactsAt)</dd>
+                        @if (link.LastCommand is { } command)
+                        {
+                            <dt>Last command</dt><dd>@command.Command · @command.Status · @command.Detail</dd>
+                        }
+                    }
+                </dl>
+            </details>
         }
 
         @if (Activity is not null)
