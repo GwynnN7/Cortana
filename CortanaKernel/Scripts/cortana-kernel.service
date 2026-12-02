@@ -4,9 +4,10 @@ After=network.target
 Wants=cortana-web.service
 
 [Service]
-Type=simple
-WorkingDirectory=%h/.local/share/cortana/current
-ExecStart=%h/.local/share/cortana/current/CortanaKernel/CortanaKernel
+Type=exec
+WorkingDirectory=%h/Cortana
+ExecStartPre=/usr/bin/dotnet publish %h/Cortana/CortanaKernel/CortanaKernel.csproj -c Release -o %h/.local/share/cortana/apps/CortanaKernel --artifacts-path %h/.cache/cortana/kernel -m:1 -nr:false -p:UseSharedCompilation=false
+ExecStart=%h/.local/share/cortana/apps/CortanaKernel/CortanaKernel
 EnvironmentFile=%h/.config/cortana/.env
 Restart=on-failure
 RestartSec=5

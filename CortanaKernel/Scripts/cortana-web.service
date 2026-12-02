@@ -5,9 +5,10 @@ Requires=cortana-kernel.service
 PartOf=cortana-kernel.service
 
 [Service]
-Type=simple
-WorkingDirectory=%h/.local/share/cortana/current
-ExecStart=%h/.local/share/cortana/current/CortanaWeb/CortanaWeb
+Type=exec
+WorkingDirectory=%h/Cortana
+ExecStartPre=/usr/bin/dotnet publish %h/Cortana/CortanaWeb/CortanaWeb.csproj -c Release -o %h/.local/share/cortana/apps/CortanaWeb --artifacts-path %h/.cache/cortana/web -m:1 -nr:false -p:UseSharedCompilation=false
+ExecStart=%h/.local/share/cortana/apps/CortanaWeb/CortanaWeb
 EnvironmentFile=%h/.config/cortana/.env
 Restart=on-failure
 RestartSec=5

@@ -104,11 +104,9 @@ The verified JDK is 25.0.4.1. Pin a Gradle wrapper version **at least 9.1.0** fo
 
 ## Releases
 
-**Evidence.** The installed units in `CortanaKernel/Scripts/` remove published output and rebuild on every start. The November 30 Kernel and Web active timestamps were 62 seconds apart. A separate legacy `rc-local.service` failed at boot with `HOME: unbound variable`.
+The Pi update workflow is to push the repository and run `cortana update`. The wrapper fast-forwards before restarting anything, refreshes the user units, and restarts the Kernel, Web and enabled or active bots. Each unit publishes into a fixed application directory using a service-specific intermediate directory. The first attempted staged release found generated C# under an old project `out/` directory. Project globs now exclude that directory.
 
-**Implement.** Update both Pi and desktop deploy wrappers that operate on Pi services. Stage and verify versioned Pi artifacts before switching the active release. Systemd starts the selected executable directly. Retain the previous compatible release. Keep configuration and history outside release directories. The desktop agent has its own build/restart path. Document the compatibility order when its protocol changes.
-
-**Accept.** Exercise failed build, failed health check, rollback and restart without rebuilding in a disposable install. Verify units, paths and readiness after restart. During an authorized Pi rollout, confirm the user units start at boot before retiring the legacy Cortana invocation from `rc.local`. Preserve unrelated boot entries.
+**Verify.** Leave legacy generated files in a disposable checkout, then publish the current projects. Use a fake service manager to check the pull, reload and restart order and verify a failed pull exits before reloading or restarting. On the Pi, check the services and the user-unit boot configuration after a manual update.
 
 ## Resource use
 

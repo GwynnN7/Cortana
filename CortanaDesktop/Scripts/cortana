@@ -12,7 +12,6 @@ PI_PATH="${CORTANA_PI_PATH:-~/Cortana/}"
 SERVICE="cortana-desktop"
 AGENT_DIR="${CORTANA_DESKTOP_OUT:-$HOME/.local/share/cortana/desktop}"
 AGENT="$AGENT_DIR/CortanaDesktop"
-SERVICES=(kernel telegram discord web)
 
 BLUE=$'\033[1;34m'
 RESET=$'\033[0m'
@@ -36,10 +35,9 @@ ${STRONG}cortana${RESET} ${MUTED}- desktop agent and client${RESET}
   ${ACCENT}status${RESET}                   house, sensors, automation, services
 
   ${ACCENT}service${RESET} [start|stop|restart|build]    the resident agent
-  ${ACCENT}git${RESET} status|update [message]           version control, then tell the Kernel to update
+  ${ACCENT}git${RESET} status                            show the local checkout status
   ${ACCENT}api${RESET} [route] [-act|-cmd|-val|-msg|-txt|-kind X]  talk to the API directly
-  ${ACCENT}deploy${RESET} [service...] [-n|-s|-l]        sync, stage and activate a Pi release
-  ${ACCENT}deploy${RESET} --rollback                   restore the previous Pi release
+  ${ACCENT}update${RESET}                              pull and restart Cortana on the Pi
   ${ACCENT}notify${RESET} [-t Title]                     send piped input as a desktop notification
   ${ACCENT}idle${RESET} on|off                           report desk idle state, for hypridle to call
 
@@ -144,77 +142,25 @@ handle_git() {
 		status)
 			git -C "$BASE_PATH" status
 			;;
-		update)
-			shift
-			local message="${*:-Update}"
-			say "Committing with message '$message'..."
-			git -C "$BASE_PATH" add . && git -C "$BASE_PATH" commit -m "$message" && git -C "$BASE_PATH" push || return 1
-			say "Pushed. Telling the Kernel to update..."
-			sleep 1
-			say "$(api post services/Kernel '{"action":"Update"}')"
-			;;
 		*) die "Unknown git action '$1'" ;;
 	esac
 }
 
-# --- deploy ------------------------------------------------------------------
+# --- update ------------------------------------------------------------------
 
-remote() { ssh -o ConnectTimeout=10 "$PI" bash -s <<< "$1"; }
-
-handle_deploy() {
-	[ -f "$BASE_PATH/Cortana.slnx" ] || die "CORTANA_PATH is '$BASE_PATH', which is not a Cortana checkout. Refusing to sync."
-
-	if [ "$BASE_PATH" != "$SCRIPT_ROOT" ] && [ -z "${CORTANA_DEPLOY_FOREIGN:-}" ]; then
-		echo "CORTANA_PATH points at $BASE_PATH"
-		echo "but this script lives in    $SCRIPT_ROOT"
-		echo
-		echo "Deploy syncs with --delete, so the wrong tree overwrites the Pi."
-		die "Fix CORTANA_PATH, or set CORTANA_DEPLOY_FOREIGN=1 if you meant it."
+update_pi() {
+	local remote_repo="${PI_PATH%/}"
+	if [[ "$PI_PATH" == '~/'* ]]; then
+		local relative="${PI_PATH:2}"
+		printf -v remote_repo '"$HOME"/%q' "${relative%/}"
+	else
+		printf -v remote_repo '%q' "$remote_repo"
 	fi
 
-	local dry="" restart=1 follow="" rollback=0 targets=()
-
-	while [ $# -gt 0 ]; do
-		case "$1" in
-			-n|--dry-run)    dry="--dry-run" ;;
-			-s|--no-restart) restart=0 ;;
-			-l|--logs)       follow=1 ;;
-			--rollback)     rollback=1 ;;
-			*)
-				[[ " ${SERVICES[*]} " == *" $1 "* ]] || die "Unknown service '$1'"
-				targets+=("$1")
-				;;
-		esac
-		shift
-	done
-
-	local release_path="./${PI_PATH%/}/CortanaKernel/Scripts/release"
-	case "$PI_PATH" in
-		'~/'*) local relative="${PI_PATH:2}"
-		       printf -v release_path '"$HOME"/%q' "${relative%/}/CortanaKernel/Scripts/release" ;;
-		/*) printf -v release_path '%q' "${PI_PATH%/}/CortanaKernel/Scripts/release" ;;
-		*) printf -v release_path '%q' "$release_path" ;;
-	esac
-
-	if [ "$rollback" -eq 1 ]; then
-		[ -z "$dry" ] && [ "$restart" -eq 1 ] || die "Rollback requires activating the previous release"
-		remote "$release_path rollback ${targets[*]}"
-		return $?
-	fi
-
-	say "Syncing $BASE_PATH -> $PI:$PI_PATH"
-	rsync -az --delete --info=stats1 $dry \
-		--exclude '.git/' --exclude 'bin/' --exclude 'obj/' --exclude 'out/' \
-		--exclude '.claude/' --exclude '.vscode/' --exclude '*.user' \
-		--exclude '.gradle/' --exclude '.kotlin/' --exclude 'build/' --exclude 'local.properties' \
-		-e "ssh -o ConnectTimeout=10" "${BASE_PATH%/}/" "$PI:$PI_PATH" || exit 1
-
-	[ -n "$dry" ] && { say "Dry run, nothing changed."; return; }
-	[ "$restart" -eq 0 ] && { say "Synced, services untouched."; return; }
-
-	remote "$release_path deploy ${targets[*]}" || return 1
-
-	if [ -n "$follow" ]; then ssh -t "$PI" "journalctl --user -u cortana-${targets[0]:-kernel} -f -n 30"; fi
+	{
+		printf 'export CORTANA_REPO=%s\n' "$remote_repo"
+		cat "$BASE_PATH/CortanaKernel/Scripts/cortana"
+	} | ssh -o ConnectTimeout=10 "$PI" bash -s -- update
 }
 
 # --- notify ------------------------------------------------------------------
@@ -258,7 +204,7 @@ case "$command" in
 	service)                    handle_service "$@" ;;
 	git)                        handle_git "$@" ;;
 	api)                        handle_api "$@" ;;
-	deploy)                     handle_deploy "$@" ;;
+	update)                     update_pi ;;
 	notify)                     handle_notify "$@" ;;
 	idle)                       handle_idle "$@" ;;
 	*)                          usage ;;

@@ -14,7 +14,7 @@ Paths below start at the repository root. Choose the observable behavior, then f
 | Assistant behavior | `CortanaKernel/Application/{AiService,CapabilityRegistry,VolitionService}.cs`, `CortanaKernel/Infrastructure/Ai/`, `CortanaLib/Storage/prompt.txt` |
 | Dashboard, shortcuts or browser push | `CortanaWeb/Components/{Pages,Shared}/`, `CortanaWeb/Services/CortanaState.cs`, `CortanaWeb/wwwroot/`, `CortanaKernel/Infrastructure/Push/PushService.cs` |
 | Android status, alerts or pinned shortcuts | `CortanaAndroid/app/src/main/`, `CortanaAndroid/app/src/test/`, `CortanaKernel/Api/Endpoints/HomeEndpoints.cs` |
-| Hardware-free verification | `Cortana.Tests/`, `Cortana.Tests/run-isolated.sh`, `Cortana.Tests/release-fixture.sh` |
+| Hardware-free verification | `Cortana.Tests/`, `Cortana.Tests/run-isolated.sh` |
 | Telegram or Discord | `CortanaTelegram/{Menus,Runtime}/`, `CortanaDiscord/{Modules,Runtime}/` and each bot’s `Program.cs` |
 | Startup, release or reverse proxy | `CortanaKernel/Program.cs`, `CortanaKernel/Scripts/`, `CortanaDesktop/Scripts/` |
 

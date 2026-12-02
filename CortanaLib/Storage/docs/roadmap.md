@@ -24,7 +24,7 @@ Each row links to the implementation scope and acceptance checks in [review.md](
 |---|---|
 | [History and session summaries](review.md#history-and-sessions) | Historical durations survive cadence changes. A desktop session digest and weekday heatmap report coverage. |
 | [Dashboard feedback and accessibility](review.md#dashboard-feedback) | A failed load preserves preferences, a failed save preserves the draft, and dialogs work by keyboard. |
-| [Release and rollback](review.md#releases) | A restart launches a previously verified artifact. The last working release can be restored. |
+| [Pi updates](review.md#releases) | A push followed by `cortana update` pulls the new source and restarts the services. |
 | [Bounded resource use](review.md#resource-use) | Short-lived AI conversations and verbose processes have bounded memory costs. |
 | [Bot health and feature usage](review.md#integration-health) | Operators can distinguish notification settings, connection health and successful commands. |
 | [Access decisions and package cleanup](review.md#maintenance) | The documented route policy matches runtime. Unused payloads and dependencies have an explicit disposition. |
@@ -43,7 +43,7 @@ All verification below uses loopback services, isolated temporary state or hardw
 | Output and persistence | Confirmed channels are reconciled on partial writes. Failed channels surface as uncertain. Pulse completion waits for both edges. Atomic JSON writes preserve unreadable originals. CSV widening completes beside the original. Fault-injection tests cover failed writes, replacement and state recovery. | Hardware results, SDK behavior on real relay faults, and persistence across a Pi rollout require live checks. |
 | History and sessions | Offset-bearing history, locally resolved midnight boundaries, observed duration and coverage, and a coding/gaming digest and weekday heatmap in Logs. Fixtures cover cadence changes, gaps, ambiguous legacy timestamps and 23/25-hour days. | Compare summary coverage and sessions against the owner's retained history after deployment. |
 | Dashboard | Typed history errors with Retry, layout reads without writes, saved empty layouts, optimistic rollback after a failed layout write, retained Hardware drafts, keyboard dialogs and mobile sign-out at 860 px. The browser fixture checked focus, Escape and one successful retry after a rejected save. | Check optional passcode persistence on the owner's browser. |
-| Release and rollback | Both Pi deployment entry points stage and verify versioned artifacts. Restart uses the active executable. A disposable release fixture covers build failure, readiness failure, rollback and restart. Bots can be enabled independently. | Deploy and check boot units and readiness on the Pi. Retire only the legacy Cortana invocation after verification. |
+| Pi updates | `cortana update` fast-forwards the checkout, reloads unit definitions and restarts the services. Each unit publishes to a fixed path. Prior `out/` build output is excluded from project inputs. | Run an update on the Pi and check service logs and boot enablement. |
 | Bounded resources | One-shot asks bypass conversation gates. Idle gates are reclaimed when the final user leaves. Child output is drained concurrently with bounded storage and timeout cleanup. | Compare journal rate and RSS over a representative live interval. |
 | Bot health | Telegram backoff and recovery use the library's receiver. Discord uses intents required by its handlers. Core separates outbound settings, process and connection status, and counts keyed command outcomes by surface. | Verify real Telegram/Discord reconnection, slash commands, mentions, and member and voice events. |
 | Access and packaging | Public root, health, OpenAPI and Scalar are explicit. New application routes default to API-key access. Pi packages keep the prompt. Desktop packaging also keeps its JPEG. The OpenAPI dependency comes from ASP.NET Core. | Keep device identity provision deferred while connectivity remains private. |
@@ -52,7 +52,7 @@ All verification below uses loopback services, isolated temporary state or hardw
 
 - `dotnet build Cortana.slnx --no-restore -m:1 -nr:false -p:UseSharedCompilation=false` builds the tracked projects. The local verification suite is built separately from the ignored `Cortana.Tests/` project.
 - `Cortana.Tests/run-isolated.sh` passed 47 tests, including the optional headless browser checks. Set the runtime and browser asset mounts documented in the [developer guide](DEV.md#verify-a-change).
-- `Cortana.Tests/release-fixture.sh` passed staged publish, failure recovery, manual rollback and restart without rebuild.
+- The Pi update fixture exercised desktop-to-Pi command routing and confirmed a failed pull ended before touching the units. All four Pi projects published with old generated C# still present under `out/`.
 - `./gradlew --no-daemon --offline assembleDebug testDebugUnitTest` passed six Android unit tests in an isolated namespace. The debug APK is under `CortanaAndroid/app/build/outputs/apk/debug/`.
 - Release publishes of Kernel and Desktop retained the shipped prompt. The Desktop package also retained its JPEG.
 

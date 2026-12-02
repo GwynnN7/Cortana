@@ -34,4 +34,4 @@ Under the same config directory, `CortanaKernel/Network.json` holds profiles wit
 | Android | Build and pair the [Android companion](CortanaAndroid/README.md) with the private Kernel API. |
 | Reverse proxy | The [nginx config](CortanaKernel/Scripts/nginx) serves the dashboard at `/` and the Kernel at `/api/`. The dashboard’s **Docs** page links to the API reference. |
 
-Pi and desktop releases are separate. From the desktop, `cortana deploy kernel -n` previews a sync, and `cortana deploy -l` stages and activates a Pi release, then follows the journal. Use `cortana deploy --rollback` to restore the previous release. Use `cortana service restart` for the local agent. [First rollout checklist](CortanaLib/Storage/docs/DEV.md#first-rollout-checklist) · [License](LICENSE)
+Push your changes, then run `cortana update` on the Pi or from the desktop wrapper. The Pi pulls the tracked branch and restarts its Cortana services. Use `cortana service restart` for the local desktop agent. [First rollout checklist](CortanaLib/Storage/docs/DEV.md#first-rollout-checklist) · [License](LICENSE)

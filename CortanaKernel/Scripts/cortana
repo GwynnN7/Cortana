@@ -8,12 +8,11 @@ repo="${CORTANA_REPO:-$HOME/Cortana}"
 
 usage() {
 	cat <<'USAGE'
-cortana git                  fetch and pull the repository
+cortana git                  fast-forward the repository
 cortana start                start the Kernel and Web
 cortana stop                 stop Cortana
 cortana restart              restart Cortana
-cortana update               pull, stage and activate a verified release
-cortana rollback             restore the previous release
+cortana update [service]     pull, reload unit definitions and restart
 cortana status               status of every service
 cortana log                  recent logs from every service
 cortana install              install and enable the systemd user units
@@ -85,9 +84,40 @@ flash() {
 	echo "Flashed. secrets.h removed from the checkout; the copy at $secret_store is kept."
 }
 
+install_units() {
+	local units="$HOME/.config/systemd/user"
+	install -d "$units"
+	install -m 644 "$repo"/CortanaKernel/Scripts/cortana-*.service "$units/"
+	systemctl --user daemon-reload
+}
+
+update() {
+	local service="${1:-kernel}" bot
+	case "$service" in
+		kernel|web|telegram|discord) ;;
+		*) echo "Unknown Cortana service '$service'" >&2; return 2 ;;
+	esac
+
+	git -C "$repo" pull --ff-only
+	install_units
+
+	local targets=("cortana-$service")
+	if [[ "$service" == kernel ]]; then
+		targets+=(cortana-web)
+		for bot in cortana-telegram cortana-discord; do
+			if systemctl --user is-active --quiet "$bot" || systemctl --user is-enabled --quiet "$bot"; then
+				targets+=("$bot")
+			fi
+		done
+	fi
+
+	systemctl --user restart "${targets[@]}"
+	echo "Cortana updated"
+}
+
 case "${1:-help}" in
 	git)
-		cd "$repo" && git fetch --all && git pull
+		git -C "$repo" pull --ff-only
 		;;
 	start|stop|restart)
 		if [ $# -eq 2 ]; then
@@ -113,15 +143,17 @@ case "${1:-help}" in
 			journalctl --user -u "cortana-*" --no-pager -n 50
 		fi
 		;;
-	update|rollback)
-		exec "$repo/CortanaKernel/Scripts/release" "$@"
+	update)
+		update "${2:-kernel}"
 		;;
 	flash)
 		shift
 		flash "$@"
 		;;
 	install)
-		exec "$repo/CortanaKernel/Scripts/release" install
+		install_units
+		systemctl --user enable cortana-kernel
+		echo "Cortana units installed"
 		;;
 	uninstall)
 		systemctl --user disable --now cortana-kernel cortana-telegram cortana-discord
