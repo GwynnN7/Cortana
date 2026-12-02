@@ -2,7 +2,11 @@
 
 Connect once with the private Kernel API URL and the existing API key. Use the dashboard's `/api/` base URL when available to enable links back to the dashboard. Enable **Notifications** in Core and **Android alerts** in Settings, open the paired companion, and allow notifications. Its foreground service refreshes the status every 15 seconds and listens for alerts on the private Kernel stream. If you disable delivery, the service stops. After re-enabling it, open the companion again. Browser push can be enabled independently in Settings for occasional desktop alerts.
 
-Choose devices for the two configurable tiles in the companion. Open the Android Quick Settings editor and add **Sleep**, **Device tile 1**, or **Device tile 2**. Tapping reads the current state and requests the opposite state directly from the shade. Only eligible, non-pulsed devices with confirmed state can be switched. Device IDs survive renames. The app keeps the URL and credential encrypted with Android Keystore.
+Android keeps one compact status notification. Incoming alerts replace its title for 10 seconds, with status shown below. Swipe the alert away to restore the usual status when Android allows dismissal. Expand the notification to reach the Lamp and Sleep toggles.
+
+Add the dedicated **Lamp** and **Sleep** tiles or configure up to four additional device tiles with distinct icons. On Android 13 and later, use the Add buttons in the companion. On earlier versions, use the Quick Settings editor. Add a **Cortana toggle** from the widget picker and choose Sleep or a device. The home screen and supported lock-screen widget hosts can both use it.
+
+Taps read the current state and request the opposite state. Only eligible, non-pulsed devices with confirmed state can be switched. Device IDs survive renames. The app keeps the URL and credential encrypted with Android Keystore.
 
 ## Build
 

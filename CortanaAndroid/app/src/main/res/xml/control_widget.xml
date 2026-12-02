@@ -1,0 +1,8 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/control_widget"
+    android:initialKeyguardLayout="@layout/control_widget"
+    android:minWidth="90dp" android:minHeight="54dp"
+    android:targetCellWidth="2" android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen|keyguard"
+    android:configure="net.cortana.companion.WidgetSetup"/>

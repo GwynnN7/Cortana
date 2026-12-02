@@ -14,21 +14,44 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-enabled ongoing home status notification and alerts over a private Kernel connection"/>
         </service>
-        <service android:name=".SleepTile" android:label="Sleep" android:icon="@drawable/ic_cortana"
+        <service android:name=".SleepTile" android:label="Sleep" android:icon="@drawable/ic_control_sleep"
             android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
         </service>
-        <service android:name=".DeviceTile" android:label="Device tile 1" android:icon="@drawable/ic_cortana"
+        <service android:name=".LampTile" android:label="Lamp" android:icon="@drawable/ic_control_lamp"
             android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
         </service>
-        <service android:name=".SecondDeviceTile" android:label="Device tile 2" android:icon="@drawable/ic_cortana"
+        <service android:name=".DeviceTile" android:label="Device tile 1" android:icon="@drawable/ic_control_plug"
             android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
         </service>
+        <service android:name=".SecondDeviceTile" android:label="Device tile 2" android:icon="@drawable/ic_control_fan"
+            android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
+        </service>
+        <service android:name=".ThirdDeviceTile" android:label="Device tile 3" android:icon="@drawable/ic_control_power"
+            android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
+        </service>
+        <service android:name=".FourthDeviceTile" android:label="Device tile 4" android:icon="@drawable/ic_control_room"
+            android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
+        </service>
+        <receiver android:name=".ControlReceiver" android:exported="false"/>
+        <receiver android:name=".ControlWidget" android:label="Cortana toggle" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/control_widget"/>
+        </receiver>
+        <activity android:name=".WidgetSetup" android:exported="true" android:label="Choose Cortana control">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/></intent-filter>
+        </activity>
         <receiver android:name=".ShortcutReceiver" android:exported="false"/>
         <activity
             android:name=".MainActivity"

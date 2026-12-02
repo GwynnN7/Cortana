@@ -35,7 +35,7 @@ internal data class Alert(val message: String, val timestamp: String, val source
 internal enum class DesiredState { On, Off }
 internal data class ShortcutAction(val deviceId: String?, val desired: DesiredState)
 
-internal class Kernel(private val config: Pairing) {
+internal class Kernel(private val config: Pairing, private val commandTimeout: Boolean = false) {
     fun status(): CompanionStatus {
         val json = JSONObject(request("snapshot"))
         val devices = json.getJSONArray("devices")
@@ -137,8 +137,12 @@ internal class Kernel(private val config: Pairing) {
     private fun connect(path: String, accept: String) =
         (config.base.resolve(path).toURL().openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
-            connectTimeout = 5000
-            readTimeout = if (accept == "text/event-stream") 25000 else 7000
+            connectTimeout = if (commandTimeout) 1500 else 5000
+            readTimeout = when {
+                accept == "text/event-stream" -> 25000
+                commandTimeout -> 3000
+                else -> 7000
+            }
             useCaches = false
             setRequestProperty("Accept", accept)
             setRequestProperty("X-Api-Key", config.key)

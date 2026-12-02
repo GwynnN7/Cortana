@@ -37,6 +37,35 @@ internal class PrivateStore(context: Context) {
         preferences.edit().putString("tile:$slot", id).apply()
     }
 
+    fun tileIcon(slot: Int): TileIcon {
+        val name = preferences.getString("tile-icon:$slot", null)
+        return TileIcon.entries.firstOrNull { it.name == name } ?: TileIcon.default(slot)
+    }
+
+    fun setTileIcon(slot: Int, icon: TileIcon) {
+        preferences.edit().putString("tile-icon:$slot", icon.name).apply()
+    }
+
+    fun widget(id: Int): ControlTarget? {
+        val value = preferences.getString("widget:$id", null) ?: return null
+        val widget = JSONObject(value)
+        val deviceId = widget.optString("device").ifEmpty { null }
+        val iconName = widget.optString("icon")
+        val icon = if (deviceId == null) ControlTarget.Sleep.icon
+            else (TileIcon.entries.find { it.name == iconName } ?: TileIcon.Device).drawable
+        return ControlTarget(widget.getString("label"), deviceId, icon)
+    }
+
+    fun setWidget(id: Int, target: ControlTarget) {
+        val icon = TileIcon.entries.find { it.drawable == target.icon }?.name
+        val value = JSONObject().put("label", target.label).put("device", target.deviceId).put("icon", icon)
+        preferences.edit().putString("widget:$id", value.toString()).apply()
+    }
+
+    fun deleteWidget(id: Int) {
+        preferences.edit().remove("widget:$id").apply()
+    }
+
     fun forget() {
         // Clearing the app's configuration also makes existing launcher shortcuts inert.
         preferences.edit().clear().apply()

@@ -1,16 +1,23 @@
 package net.cortana.companion
 
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
 import kotlinx.coroutines.*
 
-class SleepTile : ControlTile(null)
-class DeviceTile : ControlTile(1)
-class SecondDeviceTile : ControlTile(2)
+class SleepTile : ControlTile(target = ControlTarget.Sleep)
+class LampTile : ControlTile(target = ControlTarget.Lamp)
+class DeviceTile : ControlTile(slot = 1)
+class SecondDeviceTile : ControlTile(slot = 2)
+class ThirdDeviceTile : ControlTile(slot = 3)
+class FourthDeviceTile : ControlTile(slot = 4)
 
-abstract class ControlTile(private val slot: Int?) : TileService() {
+abstract class ControlTile internal constructor(
+    private val slot: Int? = null,
+    private val target: ControlTarget? = null,
+) : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
     private var sending = false
@@ -36,23 +43,16 @@ abstract class ControlTile(private val slot: Int?) : TileService() {
         job = scope.launch {
             val store = PrivateStore(this@ControlTile)
             try {
-                val config = store.pairing() ?: error("Pair the companion first")
-                val id = slot?.let { store.tile(it) ?: error("Choose a device in Cortana") }
-                val kernel = Kernel(config)
-                fun reading(current: CompanionStatus): Pair<String, Boolean> {
-                    if (id == null) return "Sleep" to current.sleep
-                    val device = current.devices.firstOrNull { it.shortcut && it.id == id } ?: error("Device unavailable")
-                    require(device.state in listOf("On", "Off")) { "Device state uncertain" }
-                    return device.name to (device.state == "On")
-                }
+                val id = if (slot != null) store.tile(slot) ?: throw KernelFailure("Choose a device in Cortana")
+                    else target?.deviceId
+                val drawable = if (slot != null) store.tileIcon(slot).drawable else checkNotNull(target).icon
+                if (toggle) Controls.toggle(this@ControlTile, id)
                 val result = withContext(Dispatchers.IO) {
-                    val before = reading(kernel.status())
-                    if (toggle) {
-                        kernel.apply(ShortcutAction(id, if (before.second) DesiredState.Off else DesiredState.On))
-                        reading(kernel.status())
-                    } else before
+                    val config = store.pairing() ?: throw KernelFailure("Pair the companion first")
+                    Controls.state(Kernel(config).status(), id)
                 }
                 if (listening) qsTile?.apply {
+                    icon = Icon.createWithResource(this@ControlTile, drawable)
                     label = result.first
                     state = if (result.second) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
                     if (Build.VERSION.SDK_INT >= 29) subtitle = if (result.second) "On" else "Off"

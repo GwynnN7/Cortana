@@ -2,6 +2,9 @@ package net.cortana.companion
 
 import android.Manifest
 import android.app.NotificationManager
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.graphics.drawable.Icon
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -14,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +27,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon as ComposeIcon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -36,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -156,25 +164,14 @@ class MainActivity : ComponentActivity() {
             }
         }
         Text("Quick Settings", style = MaterialTheme.typography.titleLarge)
-        Text("Add Sleep and the device tiles from the edit menu in your notification shade.")
-        for (slot in 1..2) {
-            var deviceId by remember { mutableStateOf(store.tile(slot)) }
-            var expanded by remember { mutableStateOf(false) }
-            val devices = current?.devices.orEmpty().filter { it.shortcut }
-            androidx.compose.foundation.layout.Box {
-                OutlinedButton(onClick = { expanded = true }, enabled = devices.isNotEmpty()) {
-                    Text("Device tile $slot · ${devices.find { it.id == deviceId }?.name ?: "Choose device"}")
-                }
-                androidx.compose.material3.DropdownMenu(expanded, { expanded = false }) {
-                    devices.forEach { device ->
-                        androidx.compose.material3.DropdownMenuItem(text = { Text(device.name) }, onClick = {
-                            store.setTile(slot, device.id)
-                            deviceId = device.id
-                            expanded = false
-                        })
-                    }
-                }
-            }
+        if (Build.VERSION.SDK_INT < 33) Text("Add tiles from the edit menu in your notification shade.")
+        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { addTile(LampTile::class.java, "Lamp", ControlTarget.Lamp.icon) }) { Text("Add Lamp") }
+            OutlinedButton(onClick = { addTile(SleepTile::class.java, "Sleep", ControlTarget.Sleep.icon) }) { Text("Add Sleep") }
+        }
+        val slots = listOf(DeviceTile::class.java, SecondDeviceTile::class.java, ThirdDeviceTile::class.java, FourthDeviceTile::class.java)
+        for ((index, service) in slots.withIndex()) {
+            DeviceTileSettings(index + 1, service, current?.devices.orEmpty().filter { it.shortcut })
         }
         Text("Notifications", style = MaterialTheme.typography.titleLarge)
         if (current?.androidAlerts == true) {
@@ -186,6 +183,67 @@ class MainActivity : ComponentActivity() {
             notices.cancelAll()
             notice = "Connection cleared. Existing shortcuts are inactive."
         }, enabled = !model.working) { Text("Forget connection") }
+    }
+
+    @Composable
+    private fun DeviceTileSettings(slot: Int, service: Class<out ControlTile>, devices: List<CompanionDevice>) {
+        var deviceId by remember { mutableStateOf(store.tile(slot)) }
+        var icon by remember { mutableStateOf(store.tileIcon(slot)) }
+        var choosingDevice by remember { mutableStateOf(false) }
+        var choosingIcon by remember { mutableStateOf(false) }
+        val device = devices.find { it.id == deviceId }
+
+        Box {
+            OutlinedButton(onClick = { choosingDevice = true }, enabled = devices.isNotEmpty()) {
+                Text("$slot · ${device?.name ?: "Choose device"}")
+            }
+            DropdownMenu(expanded = choosingDevice, onDismissRequest = { choosingDevice = false }) {
+                devices.forEach { choice ->
+                    DropdownMenuItem(text = { Text(choice.name) }, onClick = {
+                        store.setTile(slot, choice.id)
+                        deviceId = choice.id
+                        choosingDevice = false
+                    })
+                }
+            }
+        }
+        if (device != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box {
+                OutlinedButton(onClick = { choosingIcon = true }) {
+                    ComposeIcon(painterResource(icon.drawable), null, Modifier.padding(end = 8.dp))
+                    Text("Icon · ${icon.label}")
+                }
+                DropdownMenu(expanded = choosingIcon, onDismissRequest = { choosingIcon = false }) {
+                    TileIcon.entries.forEach { choice ->
+                        DropdownMenuItem(
+                            text = { Text(choice.label) },
+                            leadingIcon = { ComposeIcon(painterResource(choice.drawable), null) },
+                            onClick = {
+                                store.setTileIcon(slot, choice)
+                                icon = choice
+                                choosingIcon = false
+                            },
+                        )
+                    }
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 33)
+                OutlinedButton(onClick = { addTile(service, device.name, icon.drawable) }) { Text("Add tile") }
+        }
+    }
+
+    private fun addTile(service: Class<out ControlTile>, label: String, icon: Int) {
+        if (Build.VERSION.SDK_INT < 33) return
+        getSystemService(StatusBarManager::class.java).requestAddTileService(
+            ComponentName(this, service), label, Icon.createWithResource(this, icon), mainExecutor,
+        ) { result ->
+            notice = when (result) {
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "$label added to Quick Settings."
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "$label is already in Quick Settings."
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> null
+                else -> "Add $label from the Quick Settings edit menu."
+            }
+        }
     }
 
     private fun canNotify(): Boolean = notices.areNotificationsEnabled() &&
