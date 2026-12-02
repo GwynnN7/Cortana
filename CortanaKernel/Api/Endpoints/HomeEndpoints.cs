@@ -73,7 +73,7 @@ public static class HomeEndpoints
 
 		if (target == NotificationChannel.Android && status == true)
 		{
-			await StreamAndroid(context, broadcaster, statusService.AndroidStatus, token);
+			await StreamAndroid(context, broadcaster, statusService.ReadAndroidStatus, token);
 			return;
 		}
 
@@ -107,7 +107,7 @@ public static class HomeEndpoints
 	}
 
 	internal static async Task StreamAndroid(HttpContext context, StateBroadcaster broadcaster,
-		Func<CancellationToken, Task<AndroidStatus>> readStatus, CancellationToken token)
+		Func<AndroidStatus> readStatus, CancellationToken token)
 	{
 		Prepare(context);
 		using var changes = broadcaster.SubscribeState();
@@ -121,8 +121,8 @@ public static class HomeEndpoints
 			var pending = new List<NotificationEnvelope>();
 			while (pending.Count < 64 && alerts.Reader.TryRead(out NotificationEnvelope? alert)) pending.Add(alert);
 
-			AndroidStatus current = await readStatus(token);
-			if (displayed is null || displayed.StatusLine != current.StatusLine || displayed.Concern != current.Concern
+			AndroidStatus current = readStatus();
+			if (displayed is null || displayed.StatusLine != current.StatusLine
 				|| displayed.Enabled != current.Enabled || pending.Count > 0)
 			{
 				await Send(context, "status", current, token);

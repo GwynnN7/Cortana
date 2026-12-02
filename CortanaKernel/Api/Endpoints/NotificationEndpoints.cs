@@ -23,9 +23,9 @@ public static class NotificationEndpoints
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Recent activity, newest first").Produces<NotificationListResponse>();
 
-		group.MapGet("/status", async (PushService service, HttpRequest request, CancellationToken token) =>
+		group.MapGet("/status", (PushService service, HttpRequest request) =>
 			{
-				AndroidStatus status = await service.AndroidStatus(token);
+				AndroidStatus status = service.ReadAndroidStatus();
 				return ApiResults.Ok(request, status.StatusLine, status);
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Live status for the Android notification").Produces<AndroidStatus>();
@@ -49,9 +49,9 @@ public static class NotificationEndpoints
 					: ApiResults.Unavailable(request, "Browser push keys are unavailable"))
 			.Access(ApiAccess.ReadOnly).WithSummary("Public VAPID key a browser needs to subscribe").Produces<PushKeyResponse>();
 
-		push.MapGet("", async (PushService service, HttpRequest request) =>
+		push.MapGet("", (PushService service, HttpRequest request) =>
 			{
-				string line = await service.StatusLine();
+				string line = service.StatusLine();
 				return ApiResults.Ok(request, $"{service.DeviceCount} browser(s) subscribed\nStatus line: {line}",
 					new PushDevicesResponse(service.DeviceCount, line, DateTimeOffset.UtcNow));
 			})

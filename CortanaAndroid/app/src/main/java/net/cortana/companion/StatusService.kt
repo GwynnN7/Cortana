@@ -19,7 +19,6 @@ class StatusService : Service() {
     private var countdown: Job? = null
     private var pairing: Pairing? = null
     private var line = "Connecting…"
-    private var concern: MoodConcern? = null
     private var event: Event? = null
     private var nextEventId = 0L
 
@@ -59,7 +58,6 @@ class StatusService : Service() {
                     return
                 }
                 line = current.line
-                concern = current.concern
                 publish()
             }
 
@@ -121,7 +119,6 @@ class StatusService : Service() {
         val offline = "Kernel unavailable · reconnecting"
         if (line == offline) return
         line = offline
-        concern = null
         publish()
     }
 
@@ -183,11 +180,6 @@ class StatusService : Service() {
     private fun publish() = manager.notify(ID, notification())
 
     private fun open(page: String): PendingIntent {
-        val attention = concern
-        if (page.isEmpty() && attention != null)
-            return PendingIntent.getActivity(this, 3, MoodReviewActivity.intent(this, attention),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-
         val target = pairing?.let { dashboardUrl(it.base, PrivateStore(this).dashboard(), page) }
         val intent = target?.let(DashboardTab::intent) ?: Intent(this, MainActivity::class.java)
         return PendingIntent.getActivity(this, if (page.isEmpty()) 0 else 1, intent,

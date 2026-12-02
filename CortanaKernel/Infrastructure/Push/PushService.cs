@@ -2,8 +2,6 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using CortanaKernel.Domain.Settings;
 using CortanaKernel.Domain.Activity;
-using CortanaKernel.Domain.Automation;
-using CortanaKernel.Domain.Common;
 using CortanaKernel.Domain.Fabric;
 using CortanaKernel.Domain.Notifications;
 using CortanaLib.Contracts;
@@ -27,30 +25,15 @@ public sealed class PushService
 	private readonly Lock _deviceGate = new();
 	private readonly Vapid _keys;
 
-	private readonly Fabric _fabric;
-	private readonly WarningStore _warnings;
-	private readonly WarningState _warningState;
-	private readonly AutomationEngine _automation;
 	private readonly SettingsStore _settings;
 	private readonly ActivityRegistry _activity;
-	private readonly Lazy<CortanaKernel.Application.SnapshotService> _snapshots;
+	private readonly IComputerEndpoint _desktop;
 
-	public PushService(
-		Fabric fabric,
-		WarningStore warnings,
-		WarningState warningState,
-		AutomationEngine automation,
-		SettingsStore settings,
-		ActivityRegistry activity,
-		Lazy<CortanaKernel.Application.SnapshotService> snapshots)
+	public PushService(SettingsStore settings, ActivityRegistry activity, IComputerEndpoint desktop)
 	{
-		_fabric = fabric;
-		_warnings = warnings;
-		_warningState = warningState;
-		_automation = automation;
 		_settings = settings;
 		_activity = activity;
-		_snapshots = snapshots;
+		_desktop = desktop;
 		_keys = LoadKeys();
 
 		foreach (PushDeviceRequest device in JsonStore.Read<List<PushDeviceRequest>>(DevicePath) ?? [])
@@ -91,61 +74,21 @@ public sealed class PushService
 
 	// ---------- the status line ----------
 
-	/// Mood · devices that are on · warnings that are firing · the readings worth a glance
-	public async Task<AndroidStatus> AndroidStatus(CancellationToken token)
+	public AndroidStatus ReadAndroidStatus()
 	{
 		bool enabled = _settings.Flag(SettingKey.NotificationsEnabled) && _settings.Flag(SettingKey.NotifyAndroid);
-		if (!enabled) return new(false, "", DateTimeOffset.UtcNow);
-
-		MoodStatus mood = await _snapshots.Value.CurrentMood(token);
-		MoodConcern? concern = mood.Mood == Mood.Worried ? mood.Concerns.FirstOrDefault(entry => !entry.Acknowledged) : null;
-		return new(true, StatusLine(mood.Label), DateTimeOffset.UtcNow, concern);
+		return new(enabled, enabled ? StatusLine() : "", DateTimeOffset.UtcNow);
 	}
 
-	public async Task<string> StatusLine() => StatusLine((await _snapshots.Value.CurrentMood()).Label);
+	public string StatusLine() => DesktopActivityLabel(_desktop.Connected, _activity.Current);
 
-	private string StatusLine(string mood)
+	internal static string DesktopActivityLabel(bool connected, DesktopActivity? activity) => (connected, activity) switch
 	{
-		var parts = new List<string> { mood };
-		AutomationView automation = _automation.View();
-		if (automation.Status == AutomationStatus.Off) parts.Add("Auto off");
-		else if (automation.HoldingUntil.HasValue) parts.Add("Auto held");
-
-		try
-		{
-			var devices = "";
-			foreach (VirtualDevice device in _fabric.RegisteredDevices.Where(device => device.InStatus))
-				if (_fabric.IsOn(device.Id)) devices += device.IconOn;
-
-			if (_activity.Current?.Playing is { Paused: false }) devices += "♪";
-			if (devices.Length > 0) parts.Add(devices);
-
-			var alerts = "";
-			foreach (Warning warning in _warnings.All().Where(warning => warning is { Enabled: true, InStatus: true }))
-				if (_warningState.IsActive(warning.Id)) alerts += warning.Icon;
-
-			if (automation.SleepMode) alerts += "💤";
-			if (alerts.Length > 0) parts.Add(alerts);
-
-			var readings = "";
-			foreach (SensorView sensor in _fabric.Sensors())
-			{
-				if (!sensor.Available || _fabric.Sensor(sensor.Sensor) is not { InStatus: true }) continue;
-
-				readings += sensor.Kind == ReadingKind.Boolean
-					? $" {sensor.Icon}"
-					: $" {sensor.Value}{sensor.Unit}";
-			}
-
-			if (readings.Length > 0) parts.Add(readings.Trim());
-		}
-		catch (Exception ex)
-		{
-			Log.Error("Push", $"The status line failed: {ex.Message}");
-		}
-
-		return string.Join(" · ", parts);
-	}
+		(false, _) or (_, null) => nameof(ActivityCategory.Idle),
+		(_, { Locked: true }) => nameof(ActivityCategory.Locked),
+		(_, { Category: ActivityCategory.Media }) => "Watching",
+		(_, { Category: var category }) => category.ToString()
+	};
 
 	public Task<WebPushReport> ShowMessage(NotificationEntry entry, bool test = false)
 	{

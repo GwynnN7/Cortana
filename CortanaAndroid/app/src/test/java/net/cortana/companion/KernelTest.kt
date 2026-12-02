@@ -49,7 +49,7 @@ class KernelTest {
 
     @Test
     fun mobileStatusReusesTheKernelNotificationLine() = withKernel { kernel, requests ->
-        assertEquals(StatusNotification("Calm · 20°C", "2026-12-02T18:00:00+01:00", true), kernel.statusNotification())
+        assertEquals(StatusNotification("Idle", "2026-12-02T18:00:00+01:00", true), kernel.statusNotification())
         assertEquals(listOf("GET /api/notifications/status"), requests.toList())
     }
 
@@ -63,11 +63,8 @@ class KernelTest {
     @Test
     fun pushedStatusIsDeliveredBeforeItsAlertOnTheSameConnection() = withKernel { kernel, requests ->
         val events = mutableListOf<String>()
-        kernel.alerts({ true }, { events.add(it.message) }, {
-            events.add(it.line)
-            assertEquals(MoodConcern("fixture-id", "Station offline"), it.concern)
-        })
-        assertEquals(listOf("Worried · Auto off", "Temperature warning"), events)
+        kernel.alerts({ true }, { events.add(it.message) }, { events.add(it.line) })
+        assertEquals(listOf("Coding", "Temperature warning"), events)
         assertEquals(listOf("GET /api/events/notifications?channel=Android&status=true"), requests.toList())
     }
 
@@ -106,14 +103,14 @@ class KernelTest {
                          "devices":[{"device":"lamp","name":"Reading lamp","state":"Off","shortcutEligible":true}]}
                     """.trimIndent())
                     "/api/notifications/status" -> exchange.reply(
-                        200, """{"enabled":true,"statusLine":"Calm · 20°C","timestamp":"2026-12-02T18:00:00+01:00"}""",
+                        200, """{"enabled":true,"statusLine":"Idle","timestamp":"2026-12-02T18:00:00+01:00"}""",
                     )
                     "/api/devices/lamp/desired-state", "/api/automation/sleep" ->
                         exchange.reply(200, """{"message":"Updated"}""")
                     "/api/events/notifications" -> exchange.reply(
                         200,
                         (if (statusStream) "event: status\ndata: " +
-                            """{"enabled":true,"statusLine":"Worried · Auto off","timestamp":"2026-12-02T18:01:00+01:00","concern":{"id":"fixture-id","reason":"Station offline"}}""" +
+                            """{"enabled":true,"statusLine":"Coding","timestamp":"2026-12-02T18:01:00+01:00"}""" +
                             "\n\n" else "") + "event: notification\ndata: " +
                             """{"notification":{"message":"Temperature warning","timestamp":"2026-12-02T18:01:00+01:00","source":"Warnings"}}""" +
                             "\n\n",

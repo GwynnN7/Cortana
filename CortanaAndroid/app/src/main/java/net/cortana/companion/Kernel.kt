@@ -34,11 +34,10 @@ internal data class CompanionStatus(
 
 internal data class CompanionDevice(val id: String, val name: String, val state: String, val shortcut: Boolean)
 internal data class MoodConcern(val id: String, val reason: String)
-internal data class StatusNotification(val line: String, val timestamp: String, val enabled: Boolean, val concern: MoodConcern? = null) {
+internal data class StatusNotification(val line: String, val timestamp: String, val enabled: Boolean) {
     companion object {
         fun read(json: JSONObject) = StatusNotification(
             json.getString("statusLine"), json.getString("timestamp"), json.getBoolean("enabled"),
-            json.optJSONObject("concern")?.moodConcern(),
         )
     }
 }
