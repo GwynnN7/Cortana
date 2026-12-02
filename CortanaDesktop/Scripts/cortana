@@ -157,7 +157,7 @@ handle_notify() {
 	message="${message%"${message##*[![:space:]]}"}"
 	[ -n "$message" ] || die "Nothing was piped in."
 
-	notify-send -i "$BASE_PATH/CortanaLib/Storage/cortana.jpg" -u low -a cortana "$title" "$message"
+	notify-send -i "$BASE_PATH/CortanaLib/Storage/cortana.png" -u low -a cortana "$title" "$message"
 }
 
 handle_idle() {

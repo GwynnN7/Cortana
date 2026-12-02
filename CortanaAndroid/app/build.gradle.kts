@@ -3,6 +3,29 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
 }
 
+abstract class CortanaIconResources : DefaultTask() {
+    @get:InputFile abstract val portrait: RegularFileProperty
+    @get:InputFile abstract val roundPortrait: RegularFileProperty
+    @get:OutputDirectory abstract val resources: DirectoryProperty
+
+    @TaskAction
+    fun copyIcons() {
+        val drawables = resources.dir("drawable-nodpi").get().asFile
+        portrait.get().asFile.copyTo(drawables.resolve("cortana_portrait.png"), overwrite = true)
+        roundPortrait.get().asFile.copyTo(drawables.resolve("cortana_round.png"), overwrite = true)
+    }
+}
+
+val cortanaIcons = tasks.register<CortanaIconResources>("cortanaIconResources") {
+    portrait.set(layout.projectDirectory.file("../../CortanaLib/Storage/cortana.png"))
+    roundPortrait.set(layout.projectDirectory.file("../../CortanaLib/Storage/cortana_round.png"))
+    resources.set(layout.buildDirectory.dir("generated/cortanaIcons"))
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.res?.addGeneratedSourceDirectory(cortanaIcons, CortanaIconResources::resources)
+}
+
 android {
     namespace = "net.cortana.companion"
     compileSdk = 37

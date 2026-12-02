@@ -7,7 +7,7 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_cortana_launcher"
-        android:roundIcon="@drawable/ic_cortana_launcher"
+        android:roundIcon="@drawable/cortana_round"
         android:label="Cortana"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="true">

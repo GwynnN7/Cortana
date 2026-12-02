@@ -5,7 +5,7 @@ namespace CortanaDesktop;
 
 internal static class DesktopTray
 {
-	internal static string PortraitPath => Path.Combine(AppContext.BaseDirectory, "Storage", "cortana.jpg");
+	internal static string PortraitPath => Path.Combine(AppContext.BaseDirectory, "Storage", "cortana.png");
 
 	public static async Task Run(Func<bool> connected)
 	{
@@ -18,7 +18,7 @@ internal static class DesktopTray
 		};
 		start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Storage", "cortana-tray.py"));
 		start.ArgumentList.Add(dashboard.AbsoluteUri);
-		start.ArgumentList.Add(PortraitPath);
+		start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Storage", "cortana_round.png"));
 
 		try
 		{

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.IBinder
 import android.os.SystemClock
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.*
 
 class StatusService : Service() {
@@ -130,7 +131,7 @@ class StatusService : Service() {
         val builder = Notification.Builder(this, "status")
             .setContentTitle(current?.let { "${secondsLeft()}s · ${it.title}" } ?: line)
             .setSmallIcon(R.drawable.ic_cortana)
-            .setLargeIcon(Icon.createWithResource(this, R.drawable.cortana_portrait))
+            .setColor(CompanionPalette.Accent.toArgb())
             .setContentIntent(open(if (current == null) "" else "logs"))
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
