@@ -621,18 +621,20 @@ public sealed class Fabric
 		get { lock (_gate) return [.. _devices]; }
 	}
 
-	public IReadOnlyList<SensorView> Sensors()
+	public IReadOnlyList<SensorView> Sensors(bool inStatusOnly = false)
 	{
 		lock (_gate)
 			return
 			[
-				.. _sensors.Concat(_composites.Select(AsSensor)).Select(sensor =>
-				{
-					Reading? reading = _readings.GetValueOrDefault(sensor.Id);
-					return new SensorView(sensor.Id, sensor.Name, Icon(sensor, reading), sensor.Source,
-						Render(sensor, reading), sensor.Unit, reading is not null, reading?.At,
-						reading?.Value, sensor.Min, sensor.Max, sensor.Kind);
-				})
+				.. _sensors.Concat(_composites.Select(AsSensor))
+					.Where(sensor => !inStatusOnly || sensor.InStatus)
+					.Select(sensor =>
+					{
+						Reading? reading = _readings.GetValueOrDefault(sensor.Id);
+						return new SensorView(sensor.Id, sensor.Name, Icon(sensor, reading), sensor.Source,
+							Render(sensor, reading), sensor.Unit, reading is not null, reading?.At,
+							reading?.Value, sensor.Min, sensor.Max, sensor.Kind);
+					})
 			];
 	}
 

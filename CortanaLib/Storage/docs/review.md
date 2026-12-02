@@ -32,7 +32,7 @@ The Linux tray opens `cortana.desktop`. Its native menu offers Show, Lamp, Sleep
 
 The companion keeps its pairing in the Android Keystore-backed private store. It provides dedicated Lamp and Sleep controls, configurable Quick Settings tiles, and a widget. A tap reads the current state and requests its opposite over the private Kernel API. The actual dashboard opens in a themed Custom Tab. Web shortcut visits, reloads and Back were checked for zero writes.
 
-Android maintains one foreground notification. Its status line shows desktop activity, Home when the desktop is connected and idle, and Idle when it is offline. Status changes and alerts share the private event stream. Alert text appears in the notification title. The live Kernel responded with an enabled status event. Browser push remains an independent destination for occasional alerts. The emulator verified status and alerts while the app was backgrounded, swipe-to-restore, and widget and tile actions. The APK has been installed on the Pixel 7.
+Android maintains one foreground notification. The status starts with desktop activity when the PC is connected and Home when it is offline, followed by the automation state, icons, and selected sensor readings. Status changes and alerts share the private event stream. Alert text appears in the notification title. The live Kernel responded with an enabled status event. Browser push remains an independent destination for occasional alerts. The emulator verified status and alerts while the app was backgrounded, swipe-to-restore, and widget and tile actions. The APK has been installed on the Pixel 7.
 
 ### Android build setup
 

@@ -20,7 +20,8 @@ public sealed class ActivityRegistry
 				|| _current.Category != activity.Category
 				|| _current.Subject != activity.Subject
 				|| _current.Fullscreen != activity.Fullscreen
-				|| _current.Locked != activity.Locked;
+				|| _current.Locked != activity.Locked
+				|| (_current.Playing is { Paused: false }) != (activity.Playing is { Paused: false });
 
 			_current = activity;
 			return changed;

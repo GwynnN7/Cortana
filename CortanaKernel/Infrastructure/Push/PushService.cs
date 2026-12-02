@@ -1,9 +1,10 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using CortanaKernel.Domain.Settings;
 using CortanaKernel.Domain.Activity;
+using CortanaKernel.Domain.Automation;
 using CortanaKernel.Domain.Fabric;
 using CortanaKernel.Domain.Notifications;
+using CortanaKernel.Domain.Settings;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
 using CortanaLib.Runtime;
@@ -28,12 +29,21 @@ public sealed class PushService
 	private readonly SettingsStore _settings;
 	private readonly ActivityRegistry _activity;
 	private readonly IComputerEndpoint _desktop;
+	private readonly Fabric _fabric;
+	private readonly AutomationEngine _automation;
+	private readonly WarningStore _warnings;
+	private readonly WarningState _warningState;
 
-	public PushService(SettingsStore settings, ActivityRegistry activity, IComputerEndpoint desktop)
+	public PushService(SettingsStore settings, ActivityRegistry activity, IComputerEndpoint desktop,
+		Fabric fabric, AutomationEngine automation, WarningStore warnings, WarningState warningState)
 	{
 		_settings = settings;
 		_activity = activity;
 		_desktop = desktop;
+		_fabric = fabric;
+		_automation = automation;
+		_warnings = warnings;
+		_warningState = warningState;
 		_keys = LoadKeys();
 
 		foreach (PushDeviceRequest device in JsonStore.Read<List<PushDeviceRequest>>(DevicePath) ?? [])
@@ -80,13 +90,42 @@ public sealed class PushService
 		return new(enabled, enabled ? StatusLine() : "", DateTimeOffset.UtcNow);
 	}
 
-	public string StatusLine() => DesktopActivityLabel(_desktop.Connected, _activity.Current);
+	public string StatusLine()
+	{
+		bool connected = _desktop.Connected;
+		DesktopActivity? activity = connected ? _activity.Current : null;
+		var parts = new List<string> { DesktopActivityLabel(connected, activity) };
+
+		AutomationView automation = _automation.View();
+		if (automation.Status == AutomationStatus.Off) parts.Add("Auto off");
+		else if (automation.HoldingUntil.HasValue) parts.Add("Auto held");
+
+		string devices = string.Concat(_fabric.RegisteredDevices
+			.Where(device => device.InStatus && _fabric.IsOn(device.Id))
+			.Select(device => device.IconOn));
+		if (activity?.Playing is { Paused: false }) devices += "♪";
+		if (devices.Length > 0) parts.Add(devices);
+
+		string alerts = string.Concat(_warnings.All()
+			.Where(warning => warning is { Enabled: true, InStatus: true } && _warningState.IsActive(warning.Id))
+			.Select(warning => warning.Icon));
+		if (automation.SleepMode) alerts += "💤";
+		if (alerts.Length > 0) parts.Add(alerts);
+
+		string readings = string.Join(' ', _fabric.Sensors(inStatusOnly: true)
+			.Where(sensor => sensor.Available)
+			.Select(sensor => sensor.Kind == ReadingKind.Boolean ? sensor.Icon : sensor.Value + sensor.Unit)
+			.Where(reading => !string.IsNullOrWhiteSpace(reading)));
+		if (readings.Length > 0) parts.Add(readings);
+
+		return string.Join(" · ", parts);
+	}
 
 	internal static string DesktopActivityLabel(bool connected, DesktopActivity? activity) => (connected, activity) switch
 	{
-		(false, _) => "Idle",
+		(false, _) => "Home",
 		(_, { Locked: true }) => nameof(ActivityCategory.Locked),
-		(_, null or { Category: ActivityCategory.Idle }) => "Home",
+		(_, null) => nameof(ActivityCategory.Idle),
 		(_, { Category: ActivityCategory.Media }) => "Watching",
 		(_, { Category: var category }) => category.ToString()
 	};

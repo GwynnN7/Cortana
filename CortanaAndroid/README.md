@@ -4,7 +4,7 @@ Connect once with the private Kernel API URL and the existing API key. Use the d
 
 **Overview** opens the dashboard in a dark browser tab that shares your existing browser login. A pairing URL ending in `/api/` supplies the dashboard address automatically. Use **Settings → Edit dashboard URL** when the web app lives at a different address.
 
-Android shows desktop activity in one status notification. It shows Home when the desktop is connected and idle, and Idle when it is offline. Incoming alerts replace its title for 10 seconds, with the status shown below. Swipe the alert away to restore the usual status when Android allows dismissal. Expand the notification to reach the Lamp and Sleep toggles.
+The Android status notification starts with desktop activity when the PC is connected and Home when it is offline. Automation state, configured device and warning icons, music, sleep, and selected sensor readings follow. Incoming alerts replace the title for 10 seconds, with the status shown below. Swipe the alert away to restore the usual status when Android allows dismissal. Expand the notification to reach the Lamp and Sleep toggles.
 
 Add the dedicated **Lamp** and **Sleep** tiles or configure up to four additional device tiles with distinct icons. On Android 13 and later, use the Add buttons in the companion. On earlier versions, use the Quick Settings editor. Add a **Cortana toggle** from the widget picker and choose Sleep or a device. The home screen and supported lock-screen widget hosts can both use it.
 

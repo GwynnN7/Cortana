@@ -49,7 +49,7 @@ class KernelTest {
 
     @Test
     fun mobileStatusReusesTheKernelNotificationLine() = withKernel { kernel, requests ->
-        assertEquals(StatusNotification("Idle", "2026-12-02T18:00:00+01:00", true), kernel.statusNotification())
+        assertEquals(StatusNotification("Home · 💡 · 💠 21°C", "2026-12-02T18:00:00+01:00", true), kernel.statusNotification())
         assertEquals(listOf("GET /api/notifications/status"), requests.toList())
     }
 
@@ -64,7 +64,7 @@ class KernelTest {
     fun pushedStatusIsDeliveredBeforeItsAlertOnTheSameConnection() = withKernel { kernel, requests ->
         val events = mutableListOf<String>()
         kernel.alerts({ true }, { events.add(it.message) }, { events.add(it.line) })
-        assertEquals(listOf("Coding", "Temperature warning"), events)
+        assertEquals(listOf("Coding · 🖥💡♪ · 💠 21°C", "Temperature warning"), events)
         assertEquals(listOf("GET /api/events/notifications?channel=Android&status=true"), requests.toList())
     }
 
@@ -103,14 +103,14 @@ class KernelTest {
                          "devices":[{"device":"lamp","name":"Reading lamp","state":"Off","shortcutEligible":true}]}
                     """.trimIndent())
                     "/api/notifications/status" -> exchange.reply(
-                        200, """{"enabled":true,"statusLine":"Idle","timestamp":"2026-12-02T18:00:00+01:00"}""",
+                        200, """{"enabled":true,"statusLine":"Home · 💡 · 💠 21°C","timestamp":"2026-12-02T18:00:00+01:00"}""",
                     )
                     "/api/devices/lamp/desired-state", "/api/automation/sleep" ->
                         exchange.reply(200, """{"message":"Updated"}""")
                     "/api/events/notifications" -> exchange.reply(
                         200,
                         (if (statusStream) "event: status\ndata: " +
-                            """{"enabled":true,"statusLine":"Coding","timestamp":"2026-12-02T18:01:00+01:00"}""" +
+                            """{"enabled":true,"statusLine":"Coding · 🖥💡♪ · 💠 21°C","timestamp":"2026-12-02T18:01:00+01:00"}""" +
                             "\n\n" else "") + "event: notification\ndata: " +
                             """{"notification":{"message":"Temperature warning","timestamp":"2026-12-02T18:01:00+01:00","source":"Warnings"}}""" +
                             "\n\n",
