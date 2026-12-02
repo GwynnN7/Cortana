@@ -62,7 +62,8 @@ public enum ComputerCommand
 	SetActivityDetail,
 	PauseMedia,
 	PlayMedia,
-	Remind
+	Remind,
+	KeepAwake
 }
 
 public enum ServiceId

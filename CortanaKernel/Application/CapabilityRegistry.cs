@@ -263,7 +263,7 @@ public sealed class CapabilityRegistry
 				new AiToolParameter("action", "On, Off or Toggle", AiParameterType.String, true)),
 
 			Action("CommandComputer",
-				"Do something on the desktop computer: Shutdown, Suspend, Reboot, Notify (argument is the text), BootIntoOtherOperatingSystem (reboot into the other installed OS, for example Windows), RunShellCommand (argument is the command), LaunchApplication (argument is the application name), CloseApplication (argument is the application name).",
+				"Do something on the desktop computer: Shutdown, Suspend, Reboot, Notify (argument is the text), BootIntoOtherOperatingSystem (reboot into the other installed OS, for example Windows), RunShellCommand (argument is the command), LaunchApplication (argument is the application name), CloseApplication (argument is the application name), KeepAwake (argument is On or Off, requires Caelestia).",
 				async (arguments, origin, token) =>
 				{
 					if (!arguments.TryEnum("command", out ComputerCommand command))
@@ -272,7 +272,7 @@ public sealed class CapabilityRegistry
 					return (await devices.CommandComputer(command, arguments.Text("argument"), origin, token)).Match(result => result, error => error);
 				},
 				new AiToolParameter("command", $"One of: {string.Join(", ", Enum.GetNames<ComputerCommand>())}", AiParameterType.String, true),
-				new AiToolParameter("argument", "The text, command or application name the chosen command needs", AiParameterType.String, false)),
+				new AiToolParameter("argument", "The argument for the chosen command", AiParameterType.String, false)),
 
 			Action("RunShellCommandOnRaspberry", "Run a shell command on the Raspberry Pi that hosts Cortana and return its output.",
 				async (arguments, _, token) =>

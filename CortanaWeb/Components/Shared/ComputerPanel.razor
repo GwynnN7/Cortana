@@ -14,6 +14,11 @@
         <button class="btn" disabled="@Busy" @onclick="() => Run(ComputerCommand.Reboot)">Reboot</button>
         <button class="btn" disabled="@Busy" @onclick="() => Run(ComputerCommand.Suspend)">Suspend</button>
         <button class="btn" disabled="@Busy" @onclick="() => Run(ComputerCommand.BootIntoOtherOperatingSystem)">Other OS</button>
+        @if (Link?.Capabilities.Contains(nameof(ComputerCommand.KeepAwake), StringComparer.OrdinalIgnoreCase) == true)
+        {
+            <button class="btn" disabled="@Busy" @onclick='() => Run(ComputerCommand.KeepAwake, "On")'>Keep awake</button>
+            <button class="btn" disabled="@Busy" @onclick='() => Run(ComputerCommand.KeepAwake, "Off")'>Allow idle</button>
+        }
     </div>
 
 

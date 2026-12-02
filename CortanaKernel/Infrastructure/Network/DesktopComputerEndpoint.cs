@@ -110,6 +110,10 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 			&& !connection.Capabilities.Contains(command.ToString(), StringComparer.OrdinalIgnoreCase))
 			return Finish(DesktopCommandStatus.Unsupported, "This desktop agent does not advertise media controls");
 
+		if (command == ComputerCommand.KeepAwake
+			&& !connection.Capabilities.Contains(nameof(ComputerCommand.KeepAwake), StringComparer.OrdinalIgnoreCase))
+			return Finish(DesktopCommandStatus.Unsupported, "This desktop agent does not advertise Caelestia Keep Awake");
+
 		bool reminder = command == ComputerCommand.Remind;
 		if (reminder && (string.IsNullOrWhiteSpace(argument) || argument.Length > 500))
 			return Finish(DesktopCommandStatus.Failed, "Enter a reminder of up to 500 characters");

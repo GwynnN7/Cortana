@@ -149,6 +149,7 @@ internal static class Agent
 			AgentReply reply = parsed switch
 			{
 				ComputerCommand.Remind => await DesktopReminder.Local.Show(command),
+				ComputerCommand.KeepAwake => await KeepAwake.Execute(command.Id, command.Argument),
 				_ when MediaControl.Handles(parsed) => await DesktopOs.ExecuteMedia(command.Id, parsed),
 				_ => new AgentReply(Wire.Reply, command.Id, await DesktopOs.Execute(parsed, command.Argument))
 			};
@@ -160,8 +161,10 @@ internal static class Agent
 	{
 		Task<IReadOnlyList<string>> media = MediaControl.Local.Capabilities();
 		Task<bool> reminders = DesktopReminder.Local.Available();
+		Task<bool> keepAwake = KeepAwake.Available();
 		IReadOnlyList<string> capabilities = await media;
 		if (await reminders) capabilities = [.. capabilities, nameof(ComputerCommand.Remind)];
+		if (await keepAwake) capabilities = [.. capabilities, nameof(ComputerCommand.KeepAwake)];
 
 		return new SourceHello(Wire.Hello, Wire.Magic, Wire.Version, SourceIds.Computer, SourceKind.Computer,
 			[DeviceIds.Computer], ["cpu", "cpu_temp", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked"],

@@ -32,6 +32,7 @@ internal static class Cli
 		"pc" when args.Length == 1 => PrintMetrics(Client.ComputerMetricsText()),
 		"pc" when args[1] == "pause" && args.Length == 2 => Media(ComputerCommand.PauseMedia),
 		"pc" when args[1] == "play" && args.Length == 2 => Media(ComputerCommand.PlayMedia),
+		"pc" when args[1] == "keep-awake" && args.Length <= 3 => SetKeepAwake(args.Length == 3 ? args[2] : "on"),
 		"monitor" => Monitor(args.Contains("--watch")),
 		"status" => Status(),
 		"help" or "--help" or "-h" => Task.FromResult(Help()),
@@ -46,6 +47,19 @@ internal static class Cli
 		return result.IsOk ? 0 : 1;
 	}
 
+	private static async Task<int> SetKeepAwake(string argument)
+	{
+		AgentReply reply = await KeepAwake.Execute("", argument);
+		if (reply.Status == DesktopCommandStatus.Completed)
+		{
+			Console.WriteLine(reply.Text);
+			return 0;
+		}
+
+		Console.Error.WriteLine(reply.Text);
+		return 1;
+	}
+
 	private static int Help()
 	{
 		Console.WriteLine($"""
@@ -57,6 +71,7 @@ internal static class Cli
 			  {Accent}monitor{Reset} [--watch] this machine's performance and temperatures
 			  {Accent}pc{Reset}                what the Kernel last heard from this machine
 			  {Accent}pc{Reset} pause|play     pause or resume the desktop media player
+			  {Accent}pc{Reset} keep-awake [on|off]  control the local Caelestia idle inhibitor
 			  {Accent}status{Reset}            house, sensors, services and this computer
 
 			Run with no arguments to start the resident agent.
