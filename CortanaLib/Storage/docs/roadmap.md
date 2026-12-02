@@ -6,7 +6,7 @@ The implementation review records what shipped, what has been verified, and how 
 
 | Priority | Item | Completion check |
 |---|---|---|
-| P0 when a shared PC supply needs automatic cutoff | [Verify desktop shutdown before cutting power](review.md#desktop-power) | Confirm the physical feed and choose an independent signal that proves the OS finished shutting down. Until then, the Kernel keeps the protected supply on. |
+| Next | [Verify timed PC cutoff on the installed feed](review.md#desktop-power) | Confirm the configured feed. A manual Power Off waits 60 seconds after the desktop disconnects and aborts on reconnect. Keep Room and automatic cutoff guarded. |
 | Next | [Measure Android delivery on the Pixel](review.md#android-companion) | Check status and alerts with the screen locked or idle, across Wi-Fi and cellular on Tailscale, and after reconnect. Record delay, missed alerts and duplicates. Check the lock-screen widget on the handset. |
 | Next | [Finish Pi deployment checks](review.md#releases) | Verify Kernel and Web at the next planned boot. Sample desktop facts and station motion, then observe one harmless daily schedule in the Pi's local timezone. |
 | Next | [Make regression checks reproducible](review.md#maintenance) | Track a sanitized hardware-free .NET and browser test suite and document one repeatable way to run it from a fresh checkout. |
@@ -22,7 +22,7 @@ The implementation review records what shipped, what has been verified, and how 
 ## Completed implementation
 
 - Typed desktop transport, compatibility handling and reply ownership across reconnects. Media controls, actionable reminders and a Linux tray with dashboard launch, Lamp, Sleep, Restart and Quit.
-- Power-feed registration and fail-closed cutoff protection. Partial output results, pulse completion and atomic configuration and history writes.
+- Power-feed registration, timed manual cutoff and guarded automatic cutoff. Partial output results, pulse completion and atomic configuration and history writes.
 - Native Android pairing, Quick Settings and widgets. A single foreground notification receives status and alert events on one private stream. The companion opens the web UI in a themed browser tab.
 - Actionable mood reasons and concern acknowledgement. Daily summaries belong to History and generated wrap-ups are excluded from personal recall.
 - Durable daily and weekly schedule claims, session summaries with observed coverage, and dashboard error recovery and keyboard dialogs.

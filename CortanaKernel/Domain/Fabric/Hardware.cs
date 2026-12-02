@@ -19,12 +19,14 @@ public interface IChannelWriter
 public interface IComputerEndpoint
 {
 	bool Connected { get; }
-	bool CanVerifyShutdown { get; }
 
 	Result<string> WakeOnLan();
 
 	Task<Result<string>> Send(ComputerCommand command, string argument, CancellationToken token = default);
 
-	/// Waits until the pc has powered off
-	Task WaitUntilPoweredOff(TimeSpan grace, CancellationToken token = default);
+	/// Requests shutdown and waits for the same agent to disconnect for the full grace period.
+	Task<long> ShutDownAndWaitForDisconnect(TimeSpan grace, CancellationToken token = default);
+
+	/// Starts the cutoff only if no desktop connection has appeared since this shutdown request.
+	bool TryCutAfterDisconnect(long generation, Action cut);
 }

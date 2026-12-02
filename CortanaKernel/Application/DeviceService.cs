@@ -25,7 +25,7 @@ public sealed class DeviceService(
 	IEventBus bus)
 {
 	private readonly Lock _switchGate = new();
-	private readonly Dictionary<string, (VirtualDevice Device, CommandOrigin Origin)> _pendingOff = new(StringComparer.OrdinalIgnoreCase);
+	private VirtualDevice? _pendingPowerOff;
 	private CancellationTokenSource? _shutdown;
 
 	public IReadOnlyList<DeviceView> All() => devices.Devices(automation.OverrideUntil);
@@ -121,7 +121,7 @@ public sealed class DeviceService(
 		}
 	}
 
-	private Result<string> Apply(string device, PowerState state, CommandOrigin origin)
+	private Result<string> Apply(string device, PowerState state, CommandOrigin origin, bool manualPowerOff = false)
 	{
 		lock (_switchGate)
 		{
@@ -129,7 +129,7 @@ public sealed class DeviceService(
 			if (devices.ChannelIssue is { } channelIssue) return Result.Fail<string>(channelIssue);
 			if (devices.Device(device) is not { } registered) return Result.Fail<string>($"'{device}' is not registered");
 
-			if (state == PowerState.On && _pendingOff.Values.Any(pending => Overlaps(registered, pending.Device)))
+			if (state == PowerState.On && _pendingPowerOff is { } pending && Overlaps(registered, pending))
 				CancelShutdown();
 
 			if ((state == PowerState.Off || registered.Pulse) && ProtectsSupply(registered.Channels))
@@ -138,9 +138,10 @@ public sealed class DeviceService(
 					return Result.Fail<string>("Confirm the computer's supply in Hardware before switching this output");
 				if (registered.Pulse)
 					return Result.Fail<string>("A pulse cannot share the computer's supply");
-				if (_shutdown is not null) return QueuePowerOff(registered, origin);
-				if (!computer.Connected || !computer.CanVerifyShutdown)
-					return Result.Fail<string>("The desktop cannot verify shutdown. Its supply has been left on");
+				if (!manualPowerOff)
+					return Result.Fail<string>("Use Power Off directly to cut the computer's supply");
+				if (_shutdown is null && !computer.Connected)
+					return Result.Fail<string>("The desktop agent is disconnected. Its supply has been left on");
 
 				return QueuePowerOff(registered, origin);
 			}
@@ -259,58 +260,53 @@ public sealed class DeviceService(
 		if (action == SwitchAction.On) return SwitchComputer(SwitchAction.On);
 
 		if (Supply is not { } supply) return Result.Fail<string>("The computer declares no supply to cut");
-		return Apply(supply, PowerState.Off, origin);
+		return Apply(supply, PowerState.Off, origin, manualPowerOff: origin.IsUser && !origin.ViaAi);
 	}
 
-	/// Called under the switch lock. Concurrent requests share one shutdown and retain their targets.
-	private Result<string> QueuePowerOff(VirtualDevice device, CommandOrigin origin)
+	/// Called under the switch lock. A second request shares the pending shutdown.
+	private Result<string> QueuePowerOff(VirtualDevice feed, CommandOrigin origin)
 	{
-		_pendingOff[device.Id] = (device, origin);
-		if (_shutdown is not null) return Result.Ok($"Waiting for the computer to shut down before switching {device.Name} off");
+		if (_shutdown is not null) return Result.Ok($"Shutdown already pending for {feed.Name}");
 
 		var shutdown = new CancellationTokenSource();
 		VirtualDevice? machine = devices.Machine;
-		VirtualDevice? feed = Supply is { } supply ? devices.Device(supply) : null;
+		TimeSpan grace = settings.Seconds(SettingKey.ComputerShutdownGraceSeconds);
+		_pendingPowerOff = feed;
 		_shutdown = shutdown;
 		_ = Task.Run(async () =>
 		{
 			try
 			{
-				Result<string> sent = await computer.Send(ComputerCommand.Shutdown, "", shutdown.Token);
-				if (!sent.IsOk) throw new InvalidOperationException(sent.Error);
-				await computer.WaitUntilPoweredOff(settings.Seconds(SettingKey.ComputerShutdownGraceSeconds), shutdown.Token);
+				long generation = await computer.ShutDownAndWaitForDisconnect(grace, shutdown.Token);
 
-				string[] names;
 				lock (_switchGate)
 				{
 					if (shutdown.IsCancellationRequested || !ReferenceEquals(_shutdown, shutdown)) return;
-					if (computer.Connected) throw new InvalidOperationException("The computer is still connected");
-					if (devices.Machine != machine || feed is null || devices.Device(feed.Id) != feed
-						|| _pendingOff.Values.Any(pending => devices.Device(pending.Device.Id) != pending.Device))
+					if (devices.Machine != machine || devices.Device(feed.Id) != feed)
 						throw new InvalidOperationException("Registrations changed during shutdown. The supply has been left on");
 
-					names = [.. _pendingOff.Values.Select(pending => pending.Device.Name)];
-					foreach (var pending in _pendingOff.Values.ToArray())
+					if (!computer.TryCutAfterDisconnect(generation, () =>
 					{
-						Result<string> applied = Write(pending.Device, PowerState.Off, pending.Origin);
-						if (!applied.IsOk) throw new InvalidOperationException(applied.Error);
-					}
-					// Complete under the same lock, so a new request cannot join a finished batch.
+						Result<string> result = Write(feed, PowerState.Off, origin);
+						if (!result.IsOk) throw new InvalidOperationException(result.Error);
+					}))
+						throw new InvalidOperationException("The desktop reconnected. Its supply has been left on");
+
 					_shutdown = null;
-					_pendingOff.Clear();
+					_pendingPowerOff = null;
 				}
 
-				notifications.Raise(NotificationSource.Computer, $"Computer off; {string.Join(", ", names)} switched off",
-					reason: "shutdown was verified and the grace period elapsed");
+				notifications.Raise(NotificationSource.Computer, $"{feed.Name} switched off",
+					reason: $"The desktop stayed disconnected for {grace.TotalSeconds:0} seconds after the shutdown request");
 			}
 			catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
 			{
-				// A newer On command wins. It cannot undo an OS shutdown already sent, but keeps power on.
+				// A later On request keeps the supply on.
 			}
 			catch (Exception ex)
 			{
 				Log.Error("Devices", $"The shutdown sequence failed: {ex.Message}");
-				notifications.Raise(NotificationSource.Computer, "Could not finish switching the requested devices off",
+				notifications.Raise(NotificationSource.Computer, $"Could not finish switching {feed.Name} off",
 					NotificationLevel.Warning, ex.Message);
 			}
 			finally
@@ -320,21 +316,21 @@ public sealed class DeviceService(
 					if (ReferenceEquals(_shutdown, shutdown))
 					{
 						_shutdown = null;
-						_pendingOff.Clear();
+						_pendingPowerOff = null;
 					}
 				}
 				shutdown.Dispose();
 			}
 		});
 
-		return Result.Ok($"Shutting the computer down before switching {device.Name} off");
+		return Result.Ok($"Shutdown requested. {feed.Name} will switch off after {grace.TotalSeconds:0} seconds disconnected");
 	}
 
 	private void CancelShutdown()
 	{
 		_shutdown?.Cancel();
 		_shutdown = null;
-		_pendingOff.Clear();
+		_pendingPowerOff = null;
 	}
 
 	// ---------- the desktop machine ----------
@@ -348,6 +344,9 @@ public sealed class DeviceService(
 			if (command == ComputerCommand.Remind) return Result.Fail<string>("Reminder held back while the desktop is busy");
 			if (command == ComputerCommand.Notify && !origin.IsUser) return Result.Ok("Held back, the desktop is busy");
 		}
+
+		if (command is ComputerCommand.Reboot or ComputerCommand.Suspend or ComputerCommand.BootIntoOtherOperatingSystem)
+			lock (_switchGate) CancelShutdown();
 
 		Result<string> result = await computer.Send(command, argument, token);
 

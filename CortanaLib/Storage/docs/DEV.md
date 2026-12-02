@@ -27,7 +27,7 @@ Web / bots / CLI ─── HTTP ────┤
 | Area | Behavior to preserve |
 |---|---|
 | Fabric | A channel is identified by source **and** channel name. A device can span channels and channels can have aliases. Any active channel makes the group read On. Stable registration IDs connect history, warnings and binds. |
-| PC power | The machine registration’s `PoweredBy` identifies its supply. A protected cutoff requires verified OS shutdown and the grace interval. A later overlapping On cancels a pending cut. The current agent cannot verify completed shutdown, so automatic supply cutoff stays blocked. Legacy null mappings require an explicit supply selection or independent-power declaration. [Power review](review.md#desktop-power) |
+| PC power | The machine registration’s `PoweredBy` identifies its supply. Manual Power Off requests a shutdown from the connected agent and starts a 60-second default timer when that agent disconnects. Reconnect or a later overlapping On cancels the cut. Automatic and Room cutoff on the shared feed stay blocked. Legacy null mappings require an explicit supply selection or independent-power declaration. [Power review](review.md#desktop-power) |
 | Presence | Motion can start presence. The desktop can sustain existing presence. Missing or pre-suspend idle information is unknown. A disconnected source loses its readings. Hypridle can report idle transitions through `cortana idle on/off`. |
 | Automation | A serialized evaluation applies binds. The one-second tick handles expiries. Manual holds, sleep and fullscreen activity affect decisions. Warning rules use separate firing and clearing margins. |
 | Storage | Under `~/.config/cortana/CortanaKernel/`, JSON holds registrations, channels, rules, settings, schedules, notes, memory, conversations and day summaries. `History/YYYY-MM-DD.csv` has its own header. Adding a metric widens the current day by atomic replacement. New rows include offsets. Summaries exclude ambiguous legacy intervals and gaps longer than 65 minutes. |
@@ -48,7 +48,7 @@ Push to `main`, then run `cortana update` in a shell on the Pi. The Pi fast-forw
 
 ## First rollout checklist
 
-Kernel startup can restore relay outputs and evaluate enabled automation. On the Pi, make a private backup of `~/.config/cortana/`. Review saved channel states and enabled rules before updating. Confirm the physical PC feed and its aliases from the wiring. A verified shared feed still needs an independent shutdown signal before automatic cutoff can be used.
+Kernel startup can restore relay outputs and evaluate enabled automation. On the Pi, make a private backup of `~/.config/cortana/`. Review saved channel states and enabled rules before updating. Confirm the physical PC feed and its aliases from the wiring. The manual cutoff uses the agent disconnect as its timing signal. Automatic cutoff on a shared feed would need independent shutdown verification.
 
 1. Push `main`, then run `cortana update` on the Pi. If the installed wrapper still uses the former release script, refresh the checkout once and call the updated wrapper directly:
 

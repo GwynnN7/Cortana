@@ -8,9 +8,11 @@ The December 2, 2026 audit at `c6d8097` found 19,485 desktop fact parse errors i
 
 ## Desktop power
 
-The hardware editor preserves channel source and ID pairs, pulse configuration, and the PC supply relationship. The Kernel distinguishes a registered supply, an explicitly independent PC and an unresolved legacy mapping. Output guards apply across direct, alias, group and automatic writes. Local fixtures cover cutoff grace, cancellation by a newer On request, and uncertain shutdown.
+The hardware editor preserves channel source and ID pairs, pulse configuration, and the PC supply relationship. The Kernel distinguishes a registered supply, an explicitly independent PC and an unresolved legacy mapping.
 
-**Still open.** Confirm the actual feed to the PC and which Room or Power aliases share it. The current agent cannot verify completed OS shutdown. The Kernel leaves the feed on for an affected Off command, including Room Off if that group shares the feed. A future automatic cutoff needs an independent shutdown signal and a controlled hardware check.
+A direct manual **Power Off** requests shutdown from the connected desktop. Its countdown starts when that connection closes and defaults to 60 seconds. A reconnect, an overlapping On request or an intervening reboot or suspend cancels the cutoff. The desktop agent's disconnect is the timing signal. The Kernel leaves the feed on for an already offline desktop, an unresolved feed, and Room or automation requests that would cut that feed.
+
+**Still open.** Verify the configured feed and the timed sequence on the installed hardware. A future automatic cutoff would need an independent shutdown signal and a controlled hardware check.
 
 ## Desktop protocol
 
