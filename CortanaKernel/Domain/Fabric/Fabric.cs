@@ -8,7 +8,8 @@ public interface IFabricRepository
 {
 	IReadOnlyList<SourceDescriptor> LoadSources();
 	void SaveSources(IReadOnlyList<SourceDescriptor> sources);
-	Result<Registrations> LoadRegistrations();
+	/// A successful null result means no registrations have been saved yet.
+	Result<Registrations?> LoadRegistrations();
 	bool SaveRegistrations(Registrations registrations);
 	Result<IReadOnlyDictionary<string, PowerState>> LoadChannels();
 	bool SaveChannels(IReadOnlyDictionary<string, PowerState> channels);
@@ -25,6 +26,7 @@ public sealed class Fabric
 	private readonly List<VirtualDevice> _devices;
 	private readonly List<VirtualSensor> _sensors;
 	private readonly List<Composite> _composites;
+	private readonly bool _seedDevices;
 	public string? RegistrationIssue { get; }
 	public string? ChannelIssue { get; }
 
@@ -42,9 +44,10 @@ public sealed class Fabric
 	{
 		this.repository = repository;
 		_sources = repository.LoadSources().ToDictionary(source => source.Id, StringComparer.OrdinalIgnoreCase);
-		Result<Registrations> registrations = repository.LoadRegistrations();
+		Result<Registrations?> registrations = repository.LoadRegistrations();
 		if (!registrations.IsOk) RegistrationIssue = registrations.Error;
-		Registrations registered = registrations.IsOk ? registrations.Value : new Registrations([], [], []);
+		_seedDevices = registrations.IsOk && registrations.Value is null;
+		Registrations registered = (registrations.IsOk ? registrations.Value : null) ?? new Registrations([], [], []);
 		_devices = [.. registered.Devices];
 		_sensors = [.. registered.Sensors];
 		_composites = [.. registered.Composites];
@@ -86,7 +89,8 @@ public sealed class Fabric
 			if (added) repository.SaveSources([.. _sources.Values]);
 			if (RegistrationIssue is not null) return;
 
-			VirtualDevice[] freshDevices =
+			// A saved device list records the user's choices, including previously deleted defaults.
+			VirtualDevice[] freshDevices = !_seedDevices ? [] :
 			[
 				.. registrations.Devices.Where(device =>
 					!_devices.Any(entry => entry.Id.Equals(device.Id, StringComparison.OrdinalIgnoreCase)))

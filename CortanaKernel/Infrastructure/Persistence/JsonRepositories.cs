@@ -206,12 +206,12 @@ public sealed class JsonFabricRepository : IFabricRepository
 
 	/// A file written before composites existed has no `composites` key at all, and a positional record
 	/// leaves that null rather than empty, so every list is normalised on the way in
-	public Result<Registrations> LoadRegistrations()
+	public Result<Registrations?> LoadRegistrations()
 	{
 		Result<JsonObject?> stored = JsonStore.ReadResult<JsonObject>(Registered);
 		try
 		{
-			if (stored.IsOk) return Result.Ok(DecodeRegistrations(stored.Value));
+			if (stored.IsOk) return Result.Ok<Registrations?>(stored.Value is { } saved ? DecodeRegistrations(saved) : null);
 			Log.Error("Storage", stored.Error);
 		}
 		catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
@@ -219,7 +219,7 @@ public sealed class JsonFabricRepository : IFabricRepository
 			Log.Error("Storage", $"Could not read registrations: {ex.Message}");
 		}
 
-		return Result.Fail<Registrations>("Registrations are unreadable. Repair Registrations.json and restart the Kernel");
+		return Result.Fail<Registrations?>("Registrations are unreadable. Repair Registrations.json and restart the Kernel");
 	}
 
 	/// Preserve the user's reporting/holding choices, including the older boolean format. The next
