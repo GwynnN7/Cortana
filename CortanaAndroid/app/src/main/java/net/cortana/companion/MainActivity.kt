@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,6 +46,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -57,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -301,6 +305,7 @@ class MainActivity : ComponentActivity() {
     private fun Settings(pairing: Pairing, onForget: () -> Unit) {
         var editLink by rememberSaveable { mutableStateOf(false) }
         var confirmForget by rememberSaveable { mutableStateOf(false) }
+        var alertPlacement by remember { mutableStateOf(store.alertPlacement()) }
         CompanionCard {
             Text("Notifications", style = MaterialTheme.typography.titleLarge)
             when (model.status?.androidAlerts) {
@@ -308,6 +313,25 @@ class MainActivity : ComponentActivity() {
                     else OutlinedButton(onClick = ::requestStatus) { Text("Allow notifications") }
                 false -> Text("Enable Notifications in Core and Android alerts in dashboard Settings.", color = CompanionPalette.Muted)
                 null -> Text("Waiting for Kernel status…", color = CompanionPalette.Muted)
+            }
+            HorizontalDivider(color = CompanionPalette.Border)
+            Text("Alert text position", style = MaterialTheme.typography.titleMedium)
+            Text("During an alert, the status moves to the other line.", color = CompanionPalette.Muted)
+            Column(Modifier.selectableGroup()) {
+                for (choice in AlertPlacement.entries) {
+                    val selected = choice == alertPlacement
+                    Row(
+                        modifier = Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
+                            store.setAlertPlacement(choice)
+                            alertPlacement = choice
+                        }.padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = selected, onClick = null)
+                        Text(choice.label)
+                    }
+                }
             }
         }
         CompanionCard {

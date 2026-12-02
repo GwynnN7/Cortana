@@ -15,6 +15,9 @@ import kotlinx.coroutines.*
 class StatusService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val manager by lazy { getSystemService(NotificationManager::class.java) }
+    private val store by lazy { PrivateStore(this) }
+    private val appName by lazy { applicationInfo.loadLabel(packageManager).toString() }
+    private var placementObserver: AutoCloseable? = null
     private var worker: Job? = null
     private var countdown: Job? = null
     private var pairing: Pairing? = null
@@ -30,6 +33,9 @@ class StatusService : Service() {
         super.onCreate()
         manager.createNotificationChannel(NotificationChannel("status", "Status", NotificationManager.IMPORTANCE_LOW))
         manager.cancel(2) // Remove an alert left by an older companion.
+        placementObserver = store.observeAlertPlacement {
+            if (worker?.isActive == true) publish()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -37,7 +43,7 @@ class StatusService : Service() {
         startForeground(ID, notification())
         worker = scope.launch {
             val config = withContext(Dispatchers.IO) {
-                runCatching { PrivateStore(this@StatusService).pairing() }.getOrNull()
+                runCatching { store.pairing() }.getOrNull()
             }
             if (config == null) {
                 stopSelf()
@@ -180,7 +186,7 @@ class StatusService : Service() {
     private fun publish() = manager.notify(ID, notification())
 
     private fun open(page: String): PendingIntent {
-        val target = pairing?.let { dashboardUrl(it.base, PrivateStore(this).dashboard(), page) }
+        val target = pairing?.let { dashboardUrl(it.base, store.dashboard(), page) }
         val intent = target?.let(DashboardTab::intent) ?: Intent(this, MainActivity::class.java)
         return PendingIntent.getActivity(this, if (page.isEmpty()) 0 else 1, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -188,17 +194,18 @@ class StatusService : Service() {
 
     private fun notification(): Notification {
         val current = event
+        val alert = current?.let { "${secondsLeft()}s · ${it.title}" }
+        val text = store.alertPlacement().notificationText(appName, line, alert)
         val builder = Notification.Builder(this, "status")
-            .setContentTitle(current?.let { "${secondsLeft()}s · ${it.title}" } ?: line)
+            .setContentTitle(text.title)
+            .setContentText(text.body)
             .setSmallIcon(R.drawable.ic_cortana)
             .setColor(CompanionPalette.Accent.toArgb())
             .setContentIntent(open(if (current == null) "" else "logs"))
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setOngoing(current == null)
-        if (current != null) builder
-            .setContentText(line)
-            .setDeleteIntent(Controls.dismiss(this, current.id))
+        if (current != null) builder.setDeleteIntent(Controls.dismiss(this, current.id))
         for (target in listOf(ControlTarget.Lamp, ControlTarget.Sleep)) {
             builder.addAction(Notification.Action.Builder(
                 Icon.createWithResource(this, target.icon), target.label, Controls.action(this, target),
@@ -208,6 +215,7 @@ class StatusService : Service() {
     }
 
     override fun onDestroy() {
+        placementObserver?.close()
         scope.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

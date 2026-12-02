@@ -1,6 +1,7 @@
 package net.cortana.companion
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -35,6 +36,23 @@ internal class PrivateStore(context: Context) {
 
     fun setDashboard(url: String?) {
         preferences.edit().putString("dashboard", url).apply()
+    }
+
+    fun alertPlacement(): AlertPlacement {
+        val name = preferences.getString(ALERT_PLACEMENT, null)
+        return AlertPlacement.entries.firstOrNull { it.name == name } ?: AlertPlacement.Title
+    }
+
+    fun setAlertPlacement(placement: AlertPlacement) {
+        preferences.edit().putString(ALERT_PLACEMENT, placement.name).apply()
+    }
+
+    fun observeAlertPlacement(onChange: () -> Unit): AutoCloseable {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == ALERT_PLACEMENT) onChange()
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        return AutoCloseable { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     fun tile(slot: Int): String? = preferences.getString("tile:$slot", null)
@@ -96,5 +114,9 @@ internal class PrivateStore(context: Context) {
             )
             generateKey()
         }
+    }
+
+    private companion object {
+        const val ALERT_PLACEMENT = "alert-placement"
     }
 }
