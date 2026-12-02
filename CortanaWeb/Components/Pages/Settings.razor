@@ -126,14 +126,20 @@ else if (_tab == "notifications")
     </section>
 
     <section class="section">
-        <header class="section-head">
-            <h2>Hold</h2>
-        </header>
-
-        <AiNumberSetting Setting="AiSettingKey.PushEventSeconds" Label="Event stays up (s)" Min="1" Max="120" Step="1" OnResult="Report"/>
-
-        <p class="section-hint">How long the persistent notification shows an event before falling back to the status line</p>
+        <details>
+            <summary>Event sources</summary>
+            <div class="source-grid">
+                @foreach (var (source, key) in NotificationSettings.Sources)
+                {
+                    <label>
+                        <input type="checkbox" checked="@State.SettingEnabled(key)" disabled="@Busy"
+                               @onchange="() => Toggle(key)"/> @source
+                    </label>
+                }
+            </div>
+        </details>
     </section>
+    <BrowserAlerts/>
 }
 
 </TabStrip>
@@ -144,8 +150,8 @@ else if (_tab == "notifications")
 
     private static readonly (SettingKey Setting, string Title, string Hint)[] Destinations =
     [
-        (SettingKey.NotifyWeb, "Browser notifications", "Browser status and alerts"),
-        (SettingKey.NotifyAndroid, "Android alerts", "Alerts while the Android companion is open"),
+        (SettingKey.NotifyWeb, "Browser notifications", "Occasional alerts in subscribed browsers"),
+        (SettingKey.NotifyAndroid, "Android alerts", "Live status and alerts from the paired companion"),
         (SettingKey.NotifyTelegram, "Telegram", "The log topic in the home group"),
         (SettingKey.NotifyDiscord, "Discord", "The log channel")
     ];

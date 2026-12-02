@@ -30,7 +30,7 @@ internal data class CompanionStatus(
 )
 
 internal data class CompanionDevice(val id: String, val name: String, val state: String, val shortcut: Boolean)
-internal data class StatusNotification(val line: String, val timestamp: String)
+internal data class StatusNotification(val line: String, val timestamp: String, val enabled: Boolean)
 internal data class Alert(val message: String, val timestamp: String, val source: String)
 internal enum class DesiredState { On, Off }
 internal data class ShortcutAction(val deviceId: String?, val desired: DesiredState)
@@ -41,6 +41,14 @@ internal class Kernel(private val config: Pairing) {
         val devices = json.getJSONArray("devices")
         val sources = json.getJSONArray("sources")
         val settings = json.optJSONArray("settings")
+        fun enabled(key: String, fallback: Boolean = false): Boolean {
+            if (settings == null) return fallback
+            for (index in 0 until settings.length()) {
+                val setting = settings.getJSONObject(index)
+                if (setting.optString("setting") == key) return setting.optString("value") == "On"
+            }
+            return fallback
+        }
         return CompanionStatus(
             json.getString("timestamp"),
             json.getString("mood"),
@@ -61,16 +69,13 @@ internal class Kernel(private val config: Pairing) {
                     device.optBoolean("shortcutEligible"),
                 )
             },
-            settings != null && (0 until settings.length()).any {
-                val setting = settings.getJSONObject(it)
-                setting.optString("setting") == "NotifyAndroid" && setting.optString("value") == "On"
-            },
+            enabled("NotifyAndroid") && enabled("NotificationsEnabled", true),
         )
     }
 
     fun statusNotification(): StatusNotification {
-        val json = JSONObject(request("push"))
-        return StatusNotification(json.getString("statusLine"), json.getString("timestamp"))
+        val json = JSONObject(request("notifications/status"))
+        return StatusNotification(json.getString("statusLine"), json.getString("timestamp"), json.getBoolean("enabled"))
     }
 
     fun apply(action: ShortcutAction): String {
@@ -82,8 +87,6 @@ internal class Kernel(private val config: Pairing) {
         return JSONObject(request(route, payload)).getString("message")
     }
 
-    // Subscribes only while the UI is in the foreground. The caller cancels or lets the
-    // heartbeat timeout close the connection on a network transition.
     fun alerts(keepGoing: () -> Boolean, receive: (Alert) -> Unit, connected: () -> Unit = {}) {
         val connection = connect("events/notifications?channel=Android", "text/event-stream")
         try {

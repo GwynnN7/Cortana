@@ -210,7 +210,7 @@ public sealed class CortanaState : BackgroundService
 
 	public Task<string> PushKey() => Text(_client.PushKey());
 
-	public Task<string> PushSubscribe(PushDeviceRequest device) => Text(_client.PushSubscribe(device));
+	public Task<Result<string>> PushSubscribe(PushDeviceRequest device) => _client.PushSubscribe(device);
 
 	public Task<string> PushUnsubscribe(string endpoint) => Text(_client.PushUnsubscribe(endpoint));
 

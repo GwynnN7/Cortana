@@ -5,7 +5,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
-import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -32,6 +31,12 @@ internal class PrivateStore(context: Context) {
         check(preferences.edit().putString("pairing", encoded).commit()) { "Could not save pairing." }
     }
 
+    fun tile(slot: Int): String? = preferences.getString("tile:$slot", null)
+
+    fun setTile(slot: Int, id: String) {
+        preferences.edit().putString("tile:$slot", id).apply()
+    }
+
     fun forget() {
         // Clearing the app's configuration also makes existing launcher shortcuts inert.
         preferences.edit().clear().apply()
@@ -41,15 +46,6 @@ internal class PrivateStore(context: Context) {
         val encoded = preferences.getString("shortcut:$token", null) ?: return null
         val json = JSONObject(encoded)
         return ShortcutAction(json.optString("device").ifEmpty { null }, DesiredState.valueOf(json.getString("desired")))
-    }
-
-    fun newShortcut(action: ShortcutAction): String {
-        val id = "shortcut-id:${action.deviceId?.let { "device:$it" } ?: "sleep"}:${action.desired.name}"
-        preferences.getString(id, null)?.let { return it }
-        val token = UUID.randomUUID().toString()
-        val data = JSONObject().put("device", action.deviceId.orEmpty()).put("desired", action.desired.name)
-        check(preferences.edit().putString("shortcut:$token", data.toString()).putString(id, token).commit()) { "Could not save shortcut." }
-        return token
     }
 
     private fun key(): SecretKey {

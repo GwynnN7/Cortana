@@ -1,7 +1,6 @@
 package net.cortana.companion
 
 import android.app.Application
-import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,7 +14,6 @@ import kotlinx.coroutines.withContext
 
 internal class CompanionModel(app: Application) : AndroidViewModel(app) {
     private val store = PrivateStore(app)
-    private val launches = ShortcutLaunches(SystemClock::elapsedRealtime)
 
     var pairing by mutableStateOf<Pairing?>(null)
         private set
@@ -24,8 +22,6 @@ internal class CompanionModel(app: Application) : AndroidViewModel(app) {
     var working by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
-        private set
-    var actionResult by mutableStateOf<String?>(null)
         private set
 
     init {
@@ -51,41 +47,12 @@ internal class CompanionModel(app: Application) : AndroidViewModel(app) {
         status = current
     }
 
-    fun statusNotification(show: (StatusNotification) -> Unit) = runCommand {
-        val config = pairing ?: return@runCommand
-        val current = withContext(Dispatchers.IO) { Kernel(config).statusNotification() }
-        show(current)
-    }
-
     fun forget() {
         if (working) return
         store.forget()
         pairing = null
         status = null
-        actionResult = null
         error = null
-    }
-
-    fun register(action: ShortcutAction): String = store.newShortcut(action)
-
-    fun shortcut(token: String) {
-        if (!launches.claim(token)) return
-        if (working) {
-            actionResult = "The companion is busy. Tap the shortcut again."
-            return
-        }
-
-        runCommand {
-            val config = pairing ?: throw KernelFailure("Pair with the Kernel before using shortcuts.")
-            val action = store.shortcut(token) ?: throw KernelFailure("This shortcut expired. Pin it again from Cortana.")
-            actionResult = null
-            try {
-                actionResult = withContext(Dispatchers.IO) { Kernel(config).apply(action) }
-            } catch (_: IOException) {
-                throw KernelFailure("The Kernel could not confirm the action. Refresh status to check the result.")
-            }
-            status = withContext(Dispatchers.IO) { Kernel(config).status() }
-        }
     }
 
     private fun runCommand(block: suspend () -> Unit) {
@@ -109,19 +76,5 @@ internal class CompanionModel(app: Application) : AndroidViewModel(app) {
                 working = false
             }
         }
-    }
-}
-
-/** Activity recreation ignores its original launch; repeated delivery through onNewIntent is debounced. */
-internal class ShortcutLaunches(private val millis: () -> Long) {
-    private var previous: String? = null
-    private var acceptedAt = 0L
-
-    fun claim(token: String): Boolean {
-        val now = millis()
-        if (previous == token && now - acceptedAt < 1500) return false
-        previous = token
-        acceptedAt = now
-        return true
     }
 }

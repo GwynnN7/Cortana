@@ -127,7 +127,6 @@ builder.Services.AddHostedService(provider => provider.GetRequiredService<Automa
 builder.Services.AddHostedService(provider => provider.GetRequiredService<ScheduleService>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<HistoryService>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<ModelCatalogue>());
-builder.Services.AddHostedService(provider => provider.GetRequiredService<PushService>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<VolitionService>());
 builder.Services.AddHostedService<ConnectionServer>();
 

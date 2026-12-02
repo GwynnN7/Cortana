@@ -23,7 +23,7 @@ public sealed class NotificationService(
 		Log.Write(source.ToString(), message);
 		bus.Publish(new NotificationRaised(entry, entry.Timestamp));
 
-		foreach (INotificationSink sink in _sinks.Where(sink => Wants(sink.Channel)))
+		foreach (INotificationSink sink in _sinks.Where(sink => Wants(sink.Channel, entry.Source)))
 			_ = Deliver(sink, entry);
 	}
 
@@ -36,9 +36,8 @@ public sealed class NotificationService(
 		log.Add(entry);
 		bus.Publish(new NotificationRaised(entry, entry.Timestamp));
 
-		IEnumerable<INotificationSink> targets = request.Channel is { } channel
-			? _sinks.Where(sink => sink.Channel == channel)
-			: _sinks.Where(sink => Wants(sink.Channel));
+		var targets = _sinks.Where(sink => (request.Channel == null || request.Channel == sink.Channel) && Wants(sink.Channel, entry.Source)).ToList();
+		if (targets.Count == 0) return Result.Ok("Logged without delivery");
 
 		foreach (INotificationSink sink in targets) _ = Deliver(sink, entry);
 
@@ -49,7 +48,10 @@ public sealed class NotificationService(
 
 	public void Clear() => log.Clear();
 
-	private bool Wants(NotificationChannel channel) => channel switch
+	private bool Wants(NotificationChannel channel, NotificationSource source) =>
+		settings.Flag(SettingKey.NotificationsEnabled)
+		&& NotificationSettings.Sources.TryGetValue(source, out SettingKey key) && settings.Flag(key)
+		&& channel switch
 	{
 		NotificationChannel.Web => settings.Flag(SettingKey.NotifyWeb),
 		NotificationChannel.Telegram => settings.Flag(SettingKey.NotifyTelegram),

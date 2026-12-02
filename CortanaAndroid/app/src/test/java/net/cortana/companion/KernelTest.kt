@@ -49,8 +49,8 @@ class KernelTest {
 
     @Test
     fun mobileStatusReusesTheKernelNotificationLine() = withKernel { kernel, requests ->
-        assertEquals(StatusNotification("Calm · 20°C", "2026-12-02T18:00:00+01:00"), kernel.statusNotification())
-        assertEquals(listOf("GET /api/push"), requests.toList())
+        assertEquals(StatusNotification("Calm · 20°C", "2026-12-02T18:00:00+01:00", true), kernel.statusNotification())
+        assertEquals(listOf("GET /api/notifications/status"), requests.toList())
     }
 
     @Test
@@ -79,8 +79,8 @@ class KernelTest {
                          "sources":[{"kind":"Computer","state":"Online"}],"automation":{"sleepMode":false},
                          "devices":[{"device":"lamp","name":"Reading lamp","state":"Off","shortcutEligible":true}]}
                     """.trimIndent())
-                    "/api/push" -> exchange.reply(
-                        200, """{"statusLine":"Calm · 20°C","timestamp":"2026-12-02T18:00:00+01:00"}""",
+                    "/api/notifications/status" -> exchange.reply(
+                        200, """{"enabled":true,"statusLine":"Calm · 20°C","timestamp":"2026-12-02T18:00:00+01:00"}""",
                     )
                     "/api/devices/lamp/desired-state", "/api/automation/sleep" ->
                         exchange.reply(200, """{"message":"Updated"}""")

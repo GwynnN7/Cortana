@@ -53,13 +53,8 @@ public sealed class PluginService(
 			new("history", "History", "Records the house",
 				settings.Flag(SettingKey.HistoryEnabled), true,
 				$"every {ai.Number(AiSettingKey.HistorySampleMinutes):0} min"),
-			new("push", "Push", "The status notification",
-				settings.Flag(SettingKey.NotifyWeb), true,
-				settings.Flag(SettingKey.NotifyWeb) ? "web push on" : "web push off"),
-			new("telegram", "Telegram notifications", "Outbound alerts",
-				settings.Flag(SettingKey.NotifyTelegram), true, ""),
-			new("discord", "Discord notifications", "Outbound alerts",
-				settings.Flag(SettingKey.NotifyDiscord), true, "")
+			new("notifications", "Notifications", "Delivery to enabled clients",
+				settings.Flag(SettingKey.NotificationsEnabled), true, "Choose destinations in Settings")
 		];
 	}
 
@@ -94,6 +89,7 @@ public sealed class PluginService(
 		"wrapup" => SettingKey.WrapupEnabled,
 		"volition" => SettingKey.VolitionEnabled,
 		"greeting" => SettingKey.MorningGreetingEnabled,
+		"notifications" => SettingKey.NotificationsEnabled,
 		"push" => SettingKey.NotifyWeb,
 		"telegram" => SettingKey.NotifyTelegram,
 		"discord" => SettingKey.NotifyDiscord,

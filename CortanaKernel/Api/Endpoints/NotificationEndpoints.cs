@@ -1,5 +1,6 @@
 using CortanaLib.Primitives;
 using CortanaKernel.Application;
+using CortanaKernel.Domain.Settings;
 using CortanaKernel.Infrastructure.Push;
 using CortanaLib.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -22,6 +23,14 @@ public static class NotificationEndpoints
 				return ApiResults.Ok(request, text, new NotificationListResponse(entries));
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Recent activity, newest first").Produces<NotificationListResponse>();
+
+		group.MapGet("/status", async (PushService service, SettingsStore settings, HttpRequest request) =>
+			{
+				bool enabled = settings.Flag(SettingKey.NotificationsEnabled) && settings.Flag(SettingKey.NotifyAndroid);
+				string line = enabled ? await service.StatusLine() : "";
+				return ApiResults.Ok(request, line, new { Enabled = enabled, StatusLine = line, Timestamp = DateTimeOffset.UtcNow });
+			})
+			.Access(ApiAccess.ReadOnly).WithSummary("Live status for the Android notification");
 
 		group.MapDelete("", (NotificationService notifications, HttpRequest request) =>
 			{
@@ -53,7 +62,7 @@ public static class NotificationEndpoints
 
 		push.MapPost("", (PushDeviceRequest body, PushService service, HttpRequest request) =>
 				ApiResults.From(request, service.Subscribe(body)))
-			.Access(ApiAccess.Sensitive).WithSummary("Registers a browser for the status notification");
+			.Access(ApiAccess.Sensitive).WithSummary("Registers a browser for browser alerts");
 
 		push.MapDelete("", ([FromBody] PushDeviceRequest body, PushService service, HttpRequest request) =>
 				ApiResults.From(request, service.Unsubscribe(body.Endpoint)))
@@ -61,15 +70,14 @@ public static class NotificationEndpoints
 
 		push.MapPost("/test", async (PushService service, HttpRequest request) =>
 			{
-				await service.RefreshStatus(force: true);
 				WebPushReport report = await service.ShowMessage(new NotificationEntry(DateTimeOffset.Now, NotificationSource.Cortana,
-					NotificationLevel.Info, "Reading you loud and clear.", "you asked for a test"));
+					NotificationLevel.Info, "Reading you loud and clear.", "you asked for a test"), test: true);
 
 				string outcome = $"Web Push accepted {report.Accepted} of {report.Attempted} requests. Confirm display on the receiving device";
 				return report.Accepted > 0
 					? ApiResults.Ok(request, outcome, new { report.Attempted, report.Accepted, Message = outcome })
 					: ApiResults.Unavailable(request, outcome);
 			})
-			.Access(ApiAccess.Sensitive).WithSummary("Pushes the status line and a test message to every registered browser");
+			.Access(ApiAccess.Sensitive).WithSummary("Sends a test alert to every registered browser");
 	}
 }

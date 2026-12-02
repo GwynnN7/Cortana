@@ -1,6 +1,6 @@
 // Caches the shell for instant startup and serves an offline page when the Pi is down
 
-const CACHE = 'cortana-shell-v20';
+const CACHE = 'cortana-shell-v21';
 const SHELL = ['/', '/app.css', '/favicon.png', '/icon-192x192.png', '/icon-144x144.png', '/icon-72x72.png', '/icon-512x512.png', '/manifest.webmanifest', '/offline.html',
     '/badge.png', '/modal.js'];
 
@@ -12,6 +12,8 @@ self.addEventListener('activate', event => {
     event.waitUntil(
         caches.keys()
             .then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key))))
+            .then(() => self.registration.getNotifications({ tag: 'cortana-status' }))
+            .then(notifications => notifications.forEach(notification => notification.close()))
             .then(() => self.clients.claim())
     );
 });
@@ -69,7 +71,6 @@ self.addEventListener('push', event => {
     let body = '';
     let tag = 'cortana-push';
     let silent = false;
-    let ongoing = false;
     let vibrate = [];
     let timestamp;
     let url = '/logs';
@@ -81,7 +82,6 @@ self.addEventListener('push', event => {
             body = payload.body || '';
             tag = payload.tag || tag;
             silent = !!payload.silent;
-            ongoing = !!payload.ongoing;
             timestamp = Number.isFinite(payload.timestamp) ? payload.timestamp : undefined;
             vibrate = Array.isArray(payload.vibrate) ? payload.vibrate : [];
             url = payload.url || url;
@@ -90,14 +90,14 @@ self.addEventListener('push', event => {
         }
     }
 
-    const message = tag === 'cortana-message';
+    if (tag === 'cortana-status') return;
 
     const options = {
         body,
         tag,
         silent,
         renotify: !silent,
-        requireInteraction: ongoing || message,
+        requireInteraction: false,
         icon: '/badge.png',
         badge: '/badge.png',
         data: { url }

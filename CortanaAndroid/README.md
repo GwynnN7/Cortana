@@ -1,10 +1,8 @@
 # Cortana for Android
 
-Connect once with the private Kernel API URL and the existing API key. Use the dashboard's `/api/` base URL when available to enable links back to the dashboard. The companion displays a timestamped snapshot and supports launcher shortcuts such as Lamp On and Sleep On. The Kernel API needs the companion's desired-state route. Device IDs remain stable across renames. Pulsed outputs and the desktop power command are unavailable to native shortcuts.
+Connect once with the private Kernel API URL and the existing API key. Use the dashboard's `/api/` base URL when available to enable links back to the dashboard. Enable **Notifications** in Core and **Android alerts** in Settings, open the paired companion, and allow notifications. Its foreground service refreshes the status every 15 seconds and listens for alerts on the private Kernel stream. If you disable delivery, the service stops. After re-enabling it, open the companion again. Browser push can be enabled independently in Settings for occasional desktop alerts.
 
-The app keeps the URL and credential in its private store, encrypted with Android Keystore. It applies shortcuts immediately and reports a lost response as unconfirmed. It never keeps an offline queue.
-
-The Status and Alerts notification channels are separate. Request Android permission using **Show status notification**. To receive alerts while the companion is open, enable **Android alerts** in the web dashboard. That keyed stream remains on the private network. Use the dashboard for settings and the alert log. Background delivery and screen-off latency require a separate provider decision and testing on the handset.
+Choose devices for the two configurable tiles in the companion. Open the Android Quick Settings editor and add **Sleep**, **Device tile 1**, or **Device tile 2**. Tapping reads the current state and requests the opposite state directly from the shade. Only eligible, non-pulsed devices with confirmed state can be switched. Device IDs survive renames. The app keeps the URL and credential encrypted with Android Keystore.
 
 ## Build
 

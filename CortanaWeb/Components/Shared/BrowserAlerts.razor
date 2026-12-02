@@ -1,0 +1,216 @@
+@using CortanaLib.Primitives
+@inject CortanaState State
+@inject IJSRuntime Js
+
+<Toast @bind-Message="_message"/>
+<section class="section">
+    <header class="section-head">
+        <h2>This browser</h2>
+        <p class="section-hint">Choose which alerts this browser receives.</p>
+    </header>
+
+    <div class="toggle-row">
+        <div>
+            <strong>Push to this device</strong>
+            <small>@_permissionLabel</small>
+        </div>
+        <button class="switch @(_notify ? "switch-on" : "")" role="switch"
+                aria-checked="@(_notify ? "true" : "false")" aria-label="Push notifications"
+                disabled="@_busy" @onclick="ToggleNotifications"><span class="knob"></span></button>
+    </div>
+
+    @if (!DeliveryEnabled)
+    {
+        <p class="section-hint">Browser delivery is paused.</p>
+    }
+
+    @if (_notify)
+    {
+        <div class="options">
+            <label><input type="checkbox" checked="@_alertsOnly" @onchange="OnAlertsOnly"/> Only warnings and alerts</label>
+        </div>
+
+        <div class="toggle-row">
+            <div>
+                <strong>Vibrate on events</strong>
+            </div>
+            <button class="switch @(_vibrate ? "switch-on" : "")" role="switch"
+                    aria-checked="@(_vibrate ? "true" : "false")" aria-label="Vibrate on events"
+                    disabled="@(_busy || !_notify)" @onclick="ToggleVibrate"><span class="knob"></span></button>
+        </div>
+
+        <p class="brain-label">Event sources</p>
+        <div class="source-grid">
+            @foreach (NotificationSource source in Enum.GetValues<NotificationSource>())
+            {
+                <label>
+                    <input type="checkbox" disabled="@(_busy || (_sources.Count == 1 && _sources.Contains(source)))" checked="@_sources.Contains(source)" @onchange="args => OnSource(source, args)"/> @source
+                </label>
+            }
+        </div>
+
+        <div class="btn-row" style="margin-top: 0.7rem;">
+            <button class="btn btn-small" disabled="@(_busy || !DeliveryEnabled)" @onclick="TestPush">Test delivery</button>
+        </div>
+    }
+</section>
+
+@code {
+    private string? _message;
+    private bool _busy;
+    private readonly HashSet<NotificationSource> _sources = [.. Enum.GetValues<NotificationSource>()];
+    private bool DeliveryEnabled => State.SettingEnabled(SettingKey.NotificationsEnabled) && State.SettingEnabled(SettingKey.NotifyWeb);
+    private bool _notify;
+    private bool _alertsOnly = true;
+    private bool _vibrate = true;
+    private string _permissionLabel = "Off";
+
+    private bool? _deliveryAtLastRender;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_deliveryAtLastRender != DeliveryEnabled)
+        {
+            _deliveryAtLastRender = DeliveryEnabled;
+            if (!DeliveryEnabled && State.Online)
+                await Js.InvokeVoidAsync("cortanaPush.clear");
+        }
+        if (!firstRender) return;
+
+        try
+        {
+            _permissionLabel = await Js.InvokeAsync<string>("cortanaNotify.permission");
+            _notify = _permissionLabel == "granted" && await Js.InvokeAsync<string?>("cortanaPush.current") is { Length: > 0 };
+
+            string[] saved = await Js.InvokeAsync<string[]>("cortanaNotify.sources");
+            if (saved.Length > 0)
+            {
+                _sources.Clear();
+                foreach (string name in saved)
+                    if (Enum.TryParse(name, out NotificationSource parsed)) _sources.Add(parsed);
+            }
+
+            _alertsOnly = await Js.InvokeAsync<bool>("cortanaNotify.alertsOnly");
+            _vibrate = await Js.InvokeAsync<bool>("cortanaNotify.vibrate");
+        }
+        catch (JSException)
+        {
+            _permissionLabel = "Not supported by this browser";
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task ToggleVibrate() => await Preference(async () =>
+    {
+        _vibrate = !_vibrate;
+        await Js.InvokeVoidAsync("cortanaNotify.setVibrate", _vibrate);
+    });
+
+    private async Task OnAlertsOnly(ChangeEventArgs args) => await Preference(async () =>
+    {
+        _alertsOnly = args.Value is true;
+        await Js.InvokeVoidAsync("cortanaNotify.setAlertsOnly", _alertsOnly);
+    });
+
+    private async Task OnSource(NotificationSource source, ChangeEventArgs args) => await Preference(async () =>
+    {
+        if (_sources.Count == 1 && _sources.Contains(source) && args.Value is not true) return;
+        if (args.Value is true) _sources.Add(source);
+        else _sources.Remove(source);
+
+        await Js.InvokeVoidAsync("cortanaNotify.setSources", _sources.Select(entry => entry.ToString()).ToArray());
+    });
+
+    private async Task Preference(Func<Task> change)
+    {
+        _busy = true;
+        try
+        {
+            await change();
+            await Resubscribe();
+        }
+        catch (JSException)
+        {
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task Resubscribe()
+    {
+        if (!_notify) return;
+
+        var device = await Js.InvokeAsync<PushDeviceRequest?>("cortanaPush.subscribe", (await State.PushKey()).Trim());
+        if (device != null) _message = (await State.PushSubscribe(Describe(device))).Match(value => value, error => error);
+    }
+
+    private PushDeviceRequest Describe(PushDeviceRequest device) => device with
+    {
+        Vibrate = _vibrate,
+        AlertsOnly = _alertsOnly,
+        Sources = _sources.Count == Enum.GetValues<NotificationSource>().Length ? [] : [.. _sources.Select(source => source.ToString())]
+    };
+
+    private async Task ToggleNotifications()
+    {
+        _busy = true;
+        try
+        {
+            if (_notify)
+            {
+                string? endpoint = await Js.InvokeAsync<string?>("cortanaPush.unsubscribe");
+                if (!string.IsNullOrEmpty(endpoint)) _message = await State.PushUnsubscribe(endpoint);
+
+                _notify = false;
+            }
+            else
+            {
+                if (!await Js.InvokeAsync<bool>("cortanaPush.supported"))
+                {
+                    _permissionLabel = "Needs HTTPS, open the dashboard over your Tailscale address";
+                    return;
+                }
+
+                var device = await Js.InvokeAsync<PushDeviceRequest?>("cortanaPush.subscribe", (await State.PushKey()).Trim());
+                if (device == null)
+                {
+                    _permissionLabel = "Permission denied";
+                    return;
+                }
+
+                Result<string> result = await State.PushSubscribe(Describe(device));
+                _message = result.Match(value => value, error => error);
+                _notify = result.IsOk;
+                if (!result.IsOk) await Js.InvokeVoidAsync("cortanaPush.unsubscribe");
+            }
+
+            _permissionLabel = await Js.InvokeAsync<string>("cortanaNotify.permission");
+        }
+        catch (Exception ex)
+        {
+            _permissionLabel = ex is JSException ? "Not supported by this browser" : "Could not register this device";
+            _notify = false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task TestPush()
+    {
+        _busy = true;
+        try
+        {
+            _message = await State.PushTest();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+}

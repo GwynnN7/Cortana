@@ -148,7 +148,20 @@ public enum SettingKey
 	WrapupEnabled,
 	VolitionEnabled,
 	MorningGreetingEnabled,
-	NotifyAndroid
+	NotifyAndroid,
+	NotificationsEnabled,
+	NotifyFromKernel,
+	NotifyFromDevices,
+	NotifyFromComputer,
+	NotifyFromSensors,
+	NotifyFromMotion,
+	NotifyFromWarnings,
+	NotifyFromAutomation,
+	NotifyFromSleep,
+	NotifyFromSchedule,
+	NotifyFromService,
+	NotifyFromAi,
+	NotifyFromCortana
 }
 
 public enum VideoQuality

@@ -29,6 +29,7 @@ public sealed class SettingsStore(ISettingsRepository repository)
 			new(SettingKey.SleepEntryDelayMinutes, "10", 0, 720),
 			new(SettingKey.DaySleepMinutes, "90", 1, 1440),
 			new(SettingKey.ComputerShutdownGraceSeconds, "20", 0, 600),
+			new(SettingKey.NotificationsEnabled, "On", 0, 1, IsFlag: true),
 			new(SettingKey.NotifyWeb, "On", 0, 1, IsFlag: true),
 			new(SettingKey.NotifyTelegram, "Off", 0, 1, IsFlag: true),
 			new(SettingKey.NotifyDiscord, "Off", 0, 1, IsFlag: true),
@@ -41,7 +42,8 @@ public sealed class SettingsStore(ISettingsRepository repository)
 			new(SettingKey.WrapupEnabled, "On", 0, 1, IsFlag: true),
 			new(SettingKey.VolitionEnabled, "Off", 0, 1, IsFlag: true),
 			new(SettingKey.MorningGreetingEnabled, "Off", 0, 1, IsFlag: true)
-		}.ToDictionary(definition => definition.Key);
+		}.Concat(NotificationSettings.Sources.Values.Select(key => new SettingDefinition(key, "On", 0, 1, IsFlag: true)))
+		.ToDictionary(definition => definition.Key);
 
 	private readonly Dictionary<SettingKey, string> _values = Initialise(repository);
 	private readonly Lock _gate = new();
