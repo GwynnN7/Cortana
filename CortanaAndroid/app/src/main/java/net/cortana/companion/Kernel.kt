@@ -1,0 +1,184 @@
+package net.cortana.companion
+
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URLEncoder
+import org.json.JSONObject
+
+internal data class Pairing(val base: URI, val key: String) {
+    companion object {
+        fun parse(base: String, key: String): Pairing {
+            val uri = URI(base.trim())
+            require(uri.scheme in listOf("https", "http") && !uri.host.isNullOrBlank() &&
+                uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+                "Enter the private Kernel API URL, including /api/ if your dashboard uses it."
+            }
+            require(key.isNotBlank() && key.none { it.isISOControl() }) { "Enter the Kernel API key." }
+            return Pairing(URI(uri.toString().trimEnd('/') + "/"), key.trim())
+        }
+    }
+}
+
+internal data class CompanionStatus(
+    val timestamp: String,
+    val mood: String,
+    val sleep: Boolean,
+    val desktopOnline: Boolean,
+    val devices: List<CompanionDevice>,
+    val androidAlerts: Boolean,
+)
+
+internal data class CompanionDevice(val id: String, val name: String, val state: String, val shortcut: Boolean)
+internal data class StatusNotification(val line: String, val timestamp: String)
+internal data class Alert(val message: String, val timestamp: String, val source: String)
+internal enum class DesiredState { On, Off }
+internal data class ShortcutAction(val deviceId: String?, val desired: DesiredState)
+
+internal class Kernel(private val config: Pairing) {
+    fun status(): CompanionStatus {
+        val json = JSONObject(request("snapshot"))
+        val devices = json.getJSONArray("devices")
+        val sources = json.getJSONArray("sources")
+        val settings = json.optJSONArray("settings")
+        return CompanionStatus(
+            json.getString("timestamp"),
+            json.getString("mood"),
+            json.getJSONObject("automation").getBoolean("sleepMode"),
+            (0 until sources.length()).any {
+                val source = sources.getJSONObject(it)
+                source.optString("kind") == "Computer" && source.optString("state") == "Online"
+            },
+            (0 until devices.length()).map {
+                val device = devices.getJSONObject(it)
+                val state = when {
+                    device.optBoolean("uncertain") -> "Output state uncertain"
+                    device.optBoolean("partial") -> "Partly on"
+                    else -> device.getString("state")
+                }
+                CompanionDevice(
+                    device.getString("device"), device.getString("name"), state,
+                    device.optBoolean("shortcutEligible"),
+                )
+            },
+            settings != null && (0 until settings.length()).any {
+                val setting = settings.getJSONObject(it)
+                setting.optString("setting") == "NotifyAndroid" && setting.optString("value") == "On"
+            },
+        )
+    }
+
+    fun statusNotification(): StatusNotification {
+        val json = JSONObject(request("push"))
+        return StatusNotification(json.getString("statusLine"), json.getString("timestamp"))
+    }
+
+    fun apply(action: ShortcutAction): String {
+        val route = if (action.deviceId == null) "automation/sleep" else {
+            val id = URLEncoder.encode(action.deviceId, Charsets.UTF_8.name()).replace("+", "%20")
+            "devices/$id/desired-state"
+        }
+        val payload = JSONObject().put("action", action.desired.name).toString()
+        return JSONObject(request(route, payload)).getString("message")
+    }
+
+    // Subscribes only while the UI is in the foreground. The caller cancels or lets the
+    // heartbeat timeout close the connection on a network transition.
+    fun alerts(keepGoing: () -> Boolean, receive: (Alert) -> Unit, connected: () -> Unit = {}) {
+        val connection = connect("events/notifications?channel=Android", "text/event-stream")
+        try {
+            ensureSuccess(connection)
+            connected()
+            connection.inputStream.buffered().use { stream ->
+                var isNotification = false
+                var alert: Alert? = null
+                while (keepGoing()) {
+                    val line = stream.readSseLine() ?: break
+                    when {
+                        line == "event: notification" -> isNotification = true
+                        isNotification && line.startsWith("data: ") -> {
+                            val entry = JSONObject(line.substring(6)).getJSONObject("notification")
+                            alert = Alert(entry.getString("message"), entry.getString("timestamp"), entry.getString("source"))
+                        }
+                        line.isEmpty() -> {
+                            alert?.let(receive)
+                            isNotification = false
+                            alert = null
+                        }
+                    }
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun request(path: String, payload: String? = null): String {
+        val connection = connect(path, "application/json")
+        try {
+            if (payload != null) {
+                val bytes = payload.toByteArray(Charsets.UTF_8)
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
+            }
+            ensureSuccess(connection)
+            return connection.inputStream.use { it.readBounded(1024 * 1024) }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun connect(path: String, accept: String) =
+        (config.base.resolve(path).toURL().openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 5000
+            readTimeout = if (accept == "text/event-stream") 25000 else 7000
+            useCaches = false
+            setRequestProperty("Accept", accept)
+            setRequestProperty("X-Api-Key", config.key)
+            setRequestProperty("X-Cortana-Surface", "Android")
+        }
+
+    private fun ensureSuccess(connection: HttpURLConnection) {
+        val code = connection.responseCode
+        if (code in 200..299) return
+        val body = connection.errorStream?.use { it.readBounded(16384) }.orEmpty()
+        val detail = runCatching { JSONObject(body).optString("detail") }.getOrNull()
+        throw KernelFailure(
+            when {
+                code == 401 || code == 403 -> "The Kernel rejected the API key."
+                !detail.isNullOrBlank() -> detail
+                code == 404 -> "That registration or API route is unavailable."
+                code in 300..399 -> "Use the final Kernel API URL. Redirects are disabled."
+                else -> "Kernel request failed (HTTP $code)."
+            },
+        )
+    }
+}
+
+internal class KernelFailure(message: String) : Exception(message)
+
+private fun InputStream.readBounded(limit: Int): String {
+    val bytes = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(4096)
+    while (true) {
+        val size = read(buffer)
+        if (size < 0) return bytes.toString(Charsets.UTF_8.name())
+        if (bytes.size() + size > limit) throw KernelFailure("The Kernel response is too large.")
+        bytes.write(buffer, 0, size)
+    }
+}
+
+private fun InputStream.readSseLine(): String? {
+    val bytes = java.io.ByteArrayOutputStream()
+    while (true) {
+        val next = read()
+        if (next < 0) return null
+        if (next == '\n'.code) return bytes.toString(Charsets.UTF_8.name()).trimEnd('\r')
+        if (bytes.size() >= 65536) throw KernelFailure("The alert is too large.")
+        bytes.write(next)
+    }
+}
