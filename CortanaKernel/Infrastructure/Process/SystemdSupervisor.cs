@@ -16,27 +16,6 @@ public sealed class SystemdSupervisor : IServiceSupervisor
 	{
 		string unit = Unit(service);
 
-		if (action == ServiceAction.Update)
-		{
-			string repo = CortanaEnvironment.Read("CORTANA_REPO") ??
-				Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Cortana");
-			string wrapper = Path.Combine(repo, "CortanaKernel", "Scripts", "cortana");
-			var start = new ProcessStartInfo("systemd-run")
-			{
-				UseShellExecute = false,
-				RedirectStandardOutput = true,
-				RedirectStandardError = true
-			};
-			foreach (string argument in new[] { "--user", "--collect", "--unit=cortana-update", "--",
-				wrapper, "update", service.ToString().ToLowerInvariant() })
-				start.ArgumentList.Add(argument);
-
-			ProcessOutput result = await Shell.Capture(start, Timeout, token);
-			return result.ExitCode == 0 && !result.TimedOut
-				? Result.Ok("Update queued. Follow the cortana-update journal for the result")
-				: Result.Fail<string>($"Could not queue update: {result.Text.Trim()}");
-		}
-
 		string verb = action.ToString().ToLowerInvariant();
 
 		// The Kernel cannot wait for systemctl to stop the Kernel, so it detaches the call

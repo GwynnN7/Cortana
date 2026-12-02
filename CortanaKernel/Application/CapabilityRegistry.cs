@@ -357,7 +357,7 @@ public sealed class CapabilityRegistry
 				(arguments, _, _) => Task.FromResult(schedules.Delete(arguments.Text("id")).ToString()),
 				new AiToolParameter("id", "The schedule id, as shown by GetSchedules", AiParameterType.String, true)),
 
-			Management("ControlService", "Start, stop, restart or update one of Cortana's own services.",
+			Management("ControlService", "Start, stop or restart one of Cortana's own services.",
 				async (arguments, _, token) =>
 				{
 					if (!arguments.TryEnum("service", out ServiceId service))

@@ -33,7 +33,7 @@ public static class ServiceEndpoints
 
 				return ApiResults.From(request, await services.Control(parsed, body.Action, token));
 			})
-			.Access(ApiAccess.Sensitive).WithSummary("Starts, stops, restarts or updates a service");
+			.Access(ApiAccess.Sensitive).WithSummary("Starts, stops or restarts a service");
 
 		group.MapGet("/{service}/journal", async (string service, int? lines, ServiceControlService services, HttpRequest request, CancellationToken token) =>
 			{

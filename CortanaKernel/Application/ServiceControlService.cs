@@ -40,6 +40,8 @@ public sealed class ServiceControlService(IServiceSupervisor supervisor, IEventB
 
 	public async Task<Result<string>> Control(ServiceId service, ServiceAction action, CancellationToken token = default)
 	{
+		if (!Enum.IsDefined(action)) return Result.Fail<string>($"Unknown service action '{action}'");
+
 		_cachedAt = DateTimeOffset.MinValue;
 
 		Result<string> result = await supervisor.Control(service, action, token);

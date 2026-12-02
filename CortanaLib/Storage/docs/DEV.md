@@ -44,13 +44,13 @@ For the browser fixture, set `CORTANA_TEST_BROWSER` to a Brave installation dire
 
 ## Updating the Pi
 
-Push to `main`, then run `cortana update`. The desktop wrapper runs the same command on the Pi over SSH. The Pi fast-forwards its checked-out branch, refreshes the systemd user unit files and restarts Cortana. The units publish on start. Each service writes its app to a fixed directory under `~/.local/share/cortana/apps/` and uses its own build cache under `~/.cache/cortana/`.
+Push to `main`, then run `cortana update` in a shell on the Pi. The Pi fast-forwards its checked-out branch, refreshes the systemd user unit files and restarts Cortana. The units publish on start. Each service writes its app to a fixed directory under `~/.local/share/cortana/apps/` and uses its own build cache under `~/.cache/cortana/`.
 
 ## First rollout checklist
 
 Kernel startup can restore relay outputs and evaluate enabled automation. On the Pi, make a private backup of `~/.config/cortana/`. Review saved channel states and enabled rules before updating. Confirm the physical PC feed and its aliases from the wiring. A verified shared feed still needs an independent shutdown signal before automatic cutoff can be used.
 
-1. Push `main`, then run `cortana update` from the updated desktop wrapper. If you're at the Pi and its wrapper still uses the former release script, refresh the checkout once and call the updated wrapper directly:
+1. Push `main`, then run `cortana update` on the Pi. If the installed wrapper still uses the former release script, refresh the checkout once and call the updated wrapper directly:
 
    ```bash
    cd ~/Cortana

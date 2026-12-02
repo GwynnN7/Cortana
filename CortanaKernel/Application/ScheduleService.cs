@@ -151,7 +151,8 @@ public sealed class ScheduleService(
 
 			case ScheduleActionType.ControlService:
 				if (!Enum.TryParse(target, true, out ServiceId _)) return Fail($"Unknown service '{target}'");
-				if (!Enum.TryParse(value, true, out ServiceAction _)) return Fail($"Unknown service action '{value}'");
+				if (!Enum.TryParse(value, true, out ServiceAction serviceAction) || !Enum.IsDefined(serviceAction))
+					return Fail($"Unknown service action '{value}'");
 				break;
 
 			default:

@@ -68,7 +68,6 @@
                 <div class="btn-row wrap">
                     <button class="btn btn-on btn-small" disabled="@_busy" @onclick="() => Control(service, ServiceAction.Start)">Start</button>
                     <button class="btn btn-small" disabled="@_busy" @onclick="() => Control(service, ServiceAction.Restart)">Restart</button>
-                    <button class="btn btn-small" disabled="@_busy" @onclick="() => Control(service, ServiceAction.Update)">Update</button>
                     <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Control(service, ServiceAction.Stop)">Stop</button>
                 </div>
 

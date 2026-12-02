@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cortana wrapper for the desktop: the agent, the API, deployment to the Pi, and notifications
+# Cortana wrapper for the desktop: the agent, the API, and local notifications
 
 set -uo pipefail
 
@@ -7,8 +7,6 @@ SCRIPT_ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../.
 BASE_PATH="${CORTANA_PATH:-$SCRIPT_ROOT}"
 API_URL="${CORTANA_API:-}"
 API_KEY="${CORTANA_API_KEY:-}"
-PI="${CORTANA_PI:-cortana@192.168.1.117}"
-PI_PATH="${CORTANA_PI_PATH:-~/Cortana/}"
 SERVICE="cortana-desktop"
 AGENT_DIR="${CORTANA_DESKTOP_OUT:-$HOME/.local/share/cortana/desktop}"
 AGENT="$AGENT_DIR/CortanaDesktop"
@@ -37,7 +35,6 @@ ${STRONG}cortana${RESET} ${MUTED}- desktop agent and client${RESET}
   ${ACCENT}service${RESET} [start|stop|restart|build]    the resident agent
   ${ACCENT}git${RESET} status                            show the local checkout status
   ${ACCENT}api${RESET} [route] [-act|-cmd|-val|-msg|-txt|-kind X]  talk to the API directly
-  ${ACCENT}update${RESET}                              pull and restart Cortana on the Pi
   ${ACCENT}notify${RESET} [-t Title]                     send piped input as a desktop notification
   ${ACCENT}idle${RESET} on|off                           report desk idle state, for hypridle to call
 
@@ -146,23 +143,6 @@ handle_git() {
 	esac
 }
 
-# --- update ------------------------------------------------------------------
-
-update_pi() {
-	local remote_repo="${PI_PATH%/}"
-	if [[ "$PI_PATH" == '~/'* ]]; then
-		local relative="${PI_PATH:2}"
-		printf -v remote_repo '"$HOME"/%q' "${relative%/}"
-	else
-		printf -v remote_repo '%q' "$remote_repo"
-	fi
-
-	{
-		printf 'export CORTANA_REPO=%s\n' "$remote_repo"
-		cat "$BASE_PATH/CortanaKernel/Scripts/cortana"
-	} | ssh -o ConnectTimeout=10 "$PI" bash -s -- update
-}
-
 # --- notify ------------------------------------------------------------------
 
 handle_notify() {
@@ -204,8 +184,8 @@ case "$command" in
 	service)                    handle_service "$@" ;;
 	git)                        handle_git "$@" ;;
 	api)                        handle_api "$@" ;;
-	update)                     update_pi ;;
 	notify)                     handle_notify "$@" ;;
 	idle)                       handle_idle "$@" ;;
-	*)                          usage ;;
+	help|-h|--help)              usage ;;
+	*)                          die "Unknown desktop command '$command'" ;;
 esac

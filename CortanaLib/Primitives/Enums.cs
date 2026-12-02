@@ -90,8 +90,7 @@ public enum ServiceAction
 {
 	Start,
 	Stop,
-	Restart,
-	Update
+	Restart
 }
 
 public enum NotificationLevel

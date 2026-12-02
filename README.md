@@ -17,7 +17,7 @@ Set values in `~/.config/cortana/.env` on each participating machine. The .NET p
 | Component | Settings |
 |---|---|
 | Kernel and clients | `CORTANA_API` (Kernel base URL), `CORTANA_API_KEY` (sent in `X-Api-Key`), `CORTANA_API_PORT` (Kernel listener), `CORTANA_TCP_PORT` (station and desktop listener). |
-| Desktop | `CORTANA_KERNEL_HOST` selects the Pi for TCP. Set `CORTANA_PI` to the intended SSH destination for deployment. |
+| Desktop | `CORTANA_KERNEL_HOST` selects the Pi for TCP. |
 | Web | `CORTANA_WEB_PORT` defaults to 5118. `CORTANA_WEB_PASSWORD` enables an optional persistent login. This installation uses owner-managed LAN and Tailscale access. |
 | Optional integrations | `CORTANA_GEMINI_KEY` for AI. `CORTANA_TELEGRAM_TOKEN` and `CORTANA_DISCORD_TOKEN` for the bots. `CORTANA_IGDB_CLIENT` and `CORTANA_IGDB_SECRET` for game lookup. Install `yt-dlp` for YouTube tools. |
 | Pi power | Configure a scoped sudo rule for the intended host commands. The existing password fallback reads `CORTANA_PASSWORD`. |
@@ -34,4 +34,4 @@ Under the same config directory, `CortanaKernel/Network.json` holds profiles wit
 | Android | Build and pair the [Android companion](CortanaAndroid/README.md) with the private Kernel API. |
 | Reverse proxy | The [nginx config](CortanaKernel/Scripts/nginx) serves the dashboard at `/` and the Kernel at `/api/`. The dashboard’s **Docs** page links to the API reference. |
 
-Push your changes, then run `cortana update` on the Pi or from the desktop wrapper. The Pi pulls the tracked branch and restarts its Cortana services. Use `cortana service restart` for the local desktop agent. [First rollout checklist](CortanaLib/Storage/docs/DEV.md#first-rollout-checklist) · [License](LICENSE)
+Push your changes, then run `cortana update` in a shell on the Pi. The Pi pulls the tracked branch and restarts its Cortana services. Use `cortana service restart` for the local desktop agent. [First rollout checklist](CortanaLib/Storage/docs/DEV.md#first-rollout-checklist) · [License](LICENSE)

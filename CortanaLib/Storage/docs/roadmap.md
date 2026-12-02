@@ -24,7 +24,7 @@ Each row links to the implementation scope and acceptance checks in [review.md](
 |---|---|
 | [History and session summaries](review.md#history-and-sessions) | Historical durations survive cadence changes. A desktop session digest and weekday heatmap report coverage. |
 | [Dashboard feedback and accessibility](review.md#dashboard-feedback) | A failed load preserves preferences, a failed save preserves the draft, and dialogs work by keyboard. |
-| [Pi updates](review.md#releases) | A push followed by `cortana update` pulls the new source and restarts the services. |
+| [Pi updates](review.md#releases) | After a push, `cortana update` on the Pi pulls the new source and restarts its services. |
 | [Bounded resource use](review.md#resource-use) | Short-lived AI conversations and verbose processes have bounded memory costs. |
 | [Bot health and feature usage](review.md#integration-health) | Operators can distinguish notification settings, connection health and successful commands. |
 | [Access decisions and package cleanup](review.md#maintenance) | The documented route policy matches runtime. Unused payloads and dependencies have an explicit disposition. |
@@ -52,7 +52,7 @@ All verification below uses loopback services, isolated temporary state or hardw
 
 - `dotnet build Cortana.slnx --no-restore -m:1 -nr:false -p:UseSharedCompilation=false` builds the tracked projects. The local verification suite is built separately from the ignored `Cortana.Tests/` project.
 - `Cortana.Tests/run-isolated.sh` passed 47 tests, including the optional headless browser checks. Set the runtime and browser asset mounts documented in the [developer guide](DEV.md#verify-a-change).
-- The Pi update fixture exercised desktop-to-Pi command routing and confirmed a failed pull ended before touching the units. All four Pi projects published with old generated C# still present under `out/`.
+- The isolated Pi update fixture confirmed a failed pull ended before touching the units. All four Pi projects published with old generated C# still present under `out/`.
 - `./gradlew --no-daemon --offline assembleDebug testDebugUnitTest` passed six Android unit tests in an isolated namespace. The debug APK is under `CortanaAndroid/app/build/outputs/apk/debug/`.
 - Release publishes of Kernel and Desktop retained the shipped prompt. The Desktop package also retained its JPEG.
 

@@ -12,7 +12,7 @@ cortana git                  fast-forward the repository
 cortana start                start the Kernel and Web
 cortana stop                 stop Cortana
 cortana restart              restart Cortana
-cortana update [service]     pull, reload unit definitions and restart
+cortana update               pull, reload unit definitions and restart
 cortana status               status of every service
 cortana log                  recent logs from every service
 cortana install              install and enable the systemd user units
@@ -92,24 +92,16 @@ install_units() {
 }
 
 update() {
-	local service="${1:-kernel}" bot
-	case "$service" in
-		kernel|web|telegram|discord) ;;
-		*) echo "Unknown Cortana service '$service'" >&2; return 2 ;;
-	esac
+	local bot targets=(cortana-kernel cortana-web)
 
 	git -C "$repo" pull --ff-only
 	install_units
 
-	local targets=("cortana-$service")
-	if [[ "$service" == kernel ]]; then
-		targets+=(cortana-web)
-		for bot in cortana-telegram cortana-discord; do
-			if systemctl --user is-active --quiet "$bot" || systemctl --user is-enabled --quiet "$bot"; then
-				targets+=("$bot")
-			fi
-		done
-	fi
+	for bot in cortana-telegram cortana-discord; do
+		if systemctl --user is-active --quiet "$bot" || systemctl --user is-enabled --quiet "$bot"; then
+			targets+=("$bot")
+		fi
+	done
 
 	systemctl --user restart "${targets[@]}"
 	echo "Cortana updated"
@@ -144,7 +136,7 @@ case "${1:-help}" in
 		fi
 		;;
 	update)
-		update "${2:-kernel}"
+		update
 		;;
 	flash)
 		shift
