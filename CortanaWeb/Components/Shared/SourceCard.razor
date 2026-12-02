@@ -23,27 +23,14 @@
             <MediaControls Link="desktop" Playing="Activity?.Playing"/>
         }
 
-        @if (Detail(machine).Count > 0 || machine.Desktop is not null)
+        @if ((machine.Kind == SourceKind.Computer || machine.Id == SourceIds.Raspberry) && SystemFacts(machine) is { Count: > 0 } facts)
         {
-            <details class="machine-details">
-                <summary>System details</summary>
-                <dl>
-                    @foreach (SourceFact fact in Detail(machine))
-                    {
-                        <dt>@fact.Key</dt><dd>@fact.Value</dd>
-                    }
-                    @if (machine.Desktop is { } link)
-                    {
-                        <dt>Connected since</dt><dd>@Time(link.ConnectedSince)</dd>
-                        <dt>Last metrics</dt><dd>@Time(link.LastReadingAt)</dd>
-                        <dt>Last facts</dt><dd>@Time(link.LastFactsAt)</dd>
-                        @if (link.LastCommand is { } command)
-                        {
-                            <dt>Last command</dt><dd>@command.Command · @command.Status · @command.Detail</dd>
-                        }
-                    }
-                </dl>
-            </details>
+            <dl class="system-card" aria-label="System information">
+                @foreach (var (label, value) in facts)
+                {
+                    <div><dt>@label</dt><dd>@value</dd></div>
+                }
+            </dl>
         }
 
         @if (Activity is not null)
@@ -64,10 +51,14 @@
     private static string Name(SourceView source) =>
         source.Facts.FirstOrDefault(fact => fact.Key == "name")?.Value ?? source.Id;
 
-    private static IReadOnlyList<SourceFact> Detail(SourceView source) =>
-        [.. source.Facts.Where(fact => fact.Key != "name")];
+    private static readonly (string Key, string Label)[] SystemFields =
+        [("os", "OS"), ("uptime", "Uptime"), ("memory", "Memory"), ("disk", "Disk")];
 
-    private static string Time(DateTimeOffset? at) => at?.ToLocalTime().ToString("dd MMM HH:mm:ss zzz") ?? "—";
+    private static IReadOnlyList<(string Label, string Value)> SystemFacts(SourceView source) =>
+        [.. from field in SystemFields
+            let fact = source.Facts.FirstOrDefault(entry => entry.Key == field.Key)
+            where fact is { Value.Length: > 0 }
+            select (field.Label, fact!.Value)];
 
     private static string Describe(DesktopActivity activity) => activity switch
     {

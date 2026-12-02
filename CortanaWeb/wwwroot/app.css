@@ -1185,10 +1185,18 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 .session-table th, .session-table td { min-width: 2.4rem; padding: 0.2rem; text-align: center; }
 .session-table caption { color: var(--text-muted); text-align: left; }
 
-.machine-details { margin-top: 1rem; color: var(--text-muted); font-size: .85rem; }
-.machine-details summary { cursor: pointer; }
-.machine-details dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem 1rem; }
-.machine-details dd { margin: 0; overflow-wrap: anywhere; color: var(--text); }
+.system-card {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+    gap: .65rem 1rem;
+    margin: 1rem 0 0;
+    padding: .7rem .85rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-raised);
+}
+.system-card dt { color: var(--text-muted); font-size: .75rem; }
+.system-card dd { margin: 0; color: var(--text); font-size: .9rem; overflow-wrap: anywhere; }
 .now-playing { white-space: normal; overflow-wrap: anywhere; font-size: 1rem; color: var(--text); }
 .media-action { margin-top: .5rem; }
 @media (max-width: 600px) {

@@ -7,7 +7,7 @@
         }
         @foreach (SensorView view in group.Sensors)
         {
-            <Metric Name="@Label(group, view)" Icon="@view.Icon"
+            <Metric Name="@Label(group, view)"
                     Percent="@Percent(view)" Detail="@Reading(view)" Nested="@(group.Title.Length > 0)" Thermal="@IsThermal(view)"/>
         }
     </div>
