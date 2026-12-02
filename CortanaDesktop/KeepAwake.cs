@@ -7,7 +7,6 @@ internal static class KeepAwake
 {
 	private static readonly TimeSpan IpcTimeout = TimeSpan.FromSeconds(3);
 	private static readonly SemaphoreSlim Changes = new(1, 1);
-	private const string Ipc = "caelestia shell idleInhibitor";
 
 	public static async Task<bool> Available() => OperatingSystem.IsLinux()
 		&& await Shell.Capture(Shell.StartInfo("command -v caelestia", redirectStdout: true), IpcTimeout)
@@ -54,5 +53,5 @@ internal static class KeepAwake
 	}
 
 	private static Task<ProcessOutput> Call(string command) =>
-		Shell.Capture(Shell.StartInfo($"{Ipc} {command}", redirectStdout: true), IpcTimeout);
+		Caelestia.Call($"idleInhibitor {command}", IpcTimeout);
 }
