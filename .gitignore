@@ -11,3 +11,5 @@ out
 .vscode
 *.DotSettings.user
 .claude
+
+Cortana.Tests/

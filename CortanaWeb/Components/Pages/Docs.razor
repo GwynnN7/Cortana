@@ -11,7 +11,7 @@
         <h2>API</h2>
     </header>
 
-    <p class="section-hint">Every route the Kernel exposes, with the shapes it returns. Plain text comes back for <code>Accept: text/plain</code>, JSON otherwise</p>
+    <p class="section-hint">Browse Kernel routes and request bodies. For a terminal-friendly response, send <code>Accept: text/plain</code>.</p>
 
     <div class="btn-row btn-row-spaced">
         <a class="btn" href="/api/scalar/v1" target="_blank" rel="noopener">Open the API reference</a>
@@ -21,7 +21,7 @@
 
 <section class="section">
     <header class="section-head">
-        <h2>How it fits together</h2>
+        <h2>Using the house</h2>
     </header>
 
     <div class="docs-grid">
@@ -38,13 +38,12 @@
 @code {
     private static readonly (string Title, string Body)[] Notes =
     [
-        ("Sources", "Hardware announces what it offers. A source declares its devices and sensors, and everything downstream follows that declaration rather than a fixed list"),
-        ("Binds", "A bind points sensors at a device. Sustaining triggers keep it on, the rest are only needed to switch it on"),
-        ("Composites", "A sensor Cortana works out from other sensors. Presence is one: motion may start it, the desk may only keep it going — a machine can be switched on from anywhere, so it never gets to announce you. The hold is what keeps it true after the last input goes quiet. Make one per room and a bind can follow whichever you like"),
-        ("Warnings", "A warning watches sensors against thresholds. It fires 15% past one and clears only when every one is 10% under, so it cannot flap"),
-        ("Notes", "A note is something to act on. Memory is who you are; notes are what you asked for"),
-        ("Memory", "Facts, preferences and events are permanent. A state is where you are right now, replaced by the next one and expiring after however long you said. A day is one evening's wrap-up, and a week of them is kept"),
-        ("History", "Every metric lands in one CSV row per sample, which is why the room and the desk can be correlated at all"),
-        ("Volition", "Unprompted speech is off by default and stays off until enabled on Core. Morning greetings have their own opt-in switch. Quiet is a temporary pause. A silent wrap-up keeps a plain daily digest without calling the model")
+        ("Devices and sensors", "In Hardware, register a device or sensor on a channel reported by the station, desktop or Pi. Devices sharing an output switch together."),
+        ("Binds and presence", "A bind lets readings control a device. For room presence, motion can start the timer and activity at the desk can keep it running."),
+        ("Warnings", "Set thresholds and a cooldown in Hardware. Separate firing and clearing thresholds keep alerts stable near a boundary."),
+        ("Desktop", "Open the computer panel for power and application controls. Run cortana pc in a terminal to see what the Kernel last heard from the agent."),
+        ("History", "In Sensors, choose a metric and time window. Room and desktop readings share timestamps so you can compare them."),
+        ("Notes and memory", "Use Notes for things to do. Memory holds facts, preferences, current state and recent daily summaries."),
+        ("Unprompted messages", "Enable Volition on Core to allow unsolicited speech. Morning greeting has its own switch. Quiet pauses speech temporarily. Silent daily summaries use no model request.")
     ];
 }
