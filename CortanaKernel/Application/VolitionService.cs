@@ -16,7 +16,6 @@ public sealed class VolitionService(
 	AiSettingsStore aiSettings,
 	AutomationService automation,
 	HistoryService history,
-	MemoryStore memories,
 	Lazy<AiService> ai,
 	NotificationService notifications,
 	IEventBus bus) : BackgroundService
@@ -118,27 +117,21 @@ public sealed class VolitionService(
 
 		history.Summarise(DateOnly.FromDateTime(now.LocalDateTime));
 
+		if (!CanSpeak(now) || Random.Shared.NextDouble() >= aiSettings.Number(AiSettingKey.WrapupChance)) return;
+
 		IReadOnlyList<string> digest = history.Digest(now.Date, now);
 		if (digest.Count == 0) return;
 
-		// Keeping the day does not need a model. Only ask one when this wrap-up will actually be said.
-		string summary = $"{now:yyyy-MM-dd}: {string.Join(", ", digest.Take(3))}";
-		if (summary.Length > 400) summary = summary[..397] + "…";
-		bool speak = CanSpeak(now) && Random.Shared.NextDouble() < aiSettings.Number(AiSettingKey.WrapupChance);
-
-		if (speak) summary = await ai.Value.Compose(
+		string summary = await ai.Value.Compose(
 			"This is what the house and the computer recorded today:\n" + string.Join("\n", digest) +
 			Lately(now.Date, 10) +
-			"\nWrite one or two short sentences about how the day went, in your own voice, as a note to yourself about gwynn7. " +
+			"\nWrite one or two short sentences about how the day went, in your own voice, addressing gwynn7 directly. " +
 			"Pick what is actually worth remarking on and leave the rest out, and weigh what he said over what the " +
 			"sensors counted. Do not list numbers he can read himself.",
-			summary, token: token);
+			"", token: token);
 
 		token.ThrowIfCancellationRequested();
-		if (settings.Flag(SettingKey.MemoryEnabled))
-			memories.Remember(summary, MemoryKind.Day, "wrapup", TimeSpan.FromHours(aiSettings.Number(AiSettingKey.MemoryStateHours)));
-
-		if (!speak || !CanSpeak(DateTimeOffset.Now) || !settings.Flag(SettingKey.WrapupEnabled)) return;
+		if (summary.Length == 0 || !CanSpeak(DateTimeOffset.Now) || !settings.Flag(SettingKey.WrapupEnabled)) return;
 
 		if (!store.Update(state => state with { LastSpokeAt = now })) return;
 

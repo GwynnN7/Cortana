@@ -16,7 +16,7 @@ public sealed class MemoryStore(IMemoryRepository repository)
 	/// How long the wrap-ups stay. Long enough to notice a rhythm, short enough not to become history
 	private static readonly TimeSpan DayLifetime = TimeSpan.FromDays(7);
 
-	private List<MemoryEntry> _memories = [.. repository.Load()];
+	private List<MemoryEntry> _memories = [.. repository.Load().Where(entry => entry is not { Kind: MemoryKind.Day, Source: "wrapup" })];
 	private readonly Lock _gate = new();
 
 	/// An expired memory is not a memory. Pruning only runs at midnight, and until it did, a state that
