@@ -1,18 +1,17 @@
 using CortanaLib.Contracts;
+using CortanaLib.Client;
 using CortanaLib.Primitives;
 using CortanaLib.Runtime;
 using CortanaTelegram.Menus;
 using CortanaTelegram.Runtime;
 using Telegram.Bot;
-using Telegram.Bot.Exceptions;
-using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 
 CortanaEnvironment.Load(required: false);
 
-var bot = new TelegramBotClient(CortanaEnvironment.Require("CORTANA_TELEGRAM_TOKEN"));
+var bot = new TelegramPollingClient(CortanaEnvironment.Require("CORTANA_TELEGRAM_TOKEN"), TimeProvider.System);
 TelegramSession.Use(bot);
 
 Dictionary<string, Menu> menus = new()
@@ -28,14 +27,16 @@ Dictionary<int, Menu> byTopic = menus.Values.ToDictionary(menu => menu.Topic);
 
 using var lifetime = new CancellationTokenSource();
 
-bot.StartReceiving(HandleUpdate, HandleError, new ReceiverOptions { DropPendingUpdates = true }, lifetime.Token);
+_ = Task.Run(() => bot.Poll(HandleUpdate, lifetime.Token), lifetime.Token);
+_ = Task.Run(() => BotHeartbeats.Send(TelegramSession.Cortana, () => bot.Health, lifetime.Token), lifetime.Token);
 
 _ = Task.Run(() => LiveMenu.Run(lifetime.Token), lifetime.Token);
 _ = Task.Run(() => FollowNotifications(lifetime.Token), lifetime.Token);
 _ = Task.Run(() => FollowState(lifetime.Token), lifetime.Token);
 
-await TelegramSession.Post("I'm Online", TelegramSession.Topics.Log, silent: true);
-Log.Write("Telegram", "Online");
+Log.Write("Telegram", "Polling started");
+try { await TelegramSession.Post("I'm Online", TelegramSession.Topics.Log, silent: true); }
+catch (Exception ex) { Log.Error("Telegram", $"Startup announcement failed: {ex.GetType().Name}"); }
 
 await ProcessSignals.WaitForShutdown();
 await lifetime.CancelAsync();
@@ -178,17 +179,6 @@ async Task FollowState(CancellationToken token)
 			await Task.Delay(TimeSpan.FromSeconds(5), token);
 		}
 	}
-}
-
-Task HandleError(ITelegramBotClient client, Exception exception, CancellationToken token)
-{
-	Log.Error("Telegram", exception switch
-	{
-		ApiRequestException api => $"API error [{api.ErrorCode}] {api.Message}",
-		_ => exception.Message
-	});
-
-	return Task.CompletedTask;
 }
 
 static InlineKeyboardMarkup HomeKeyboard() =>

@@ -16,4 +16,7 @@
     <ItemGroup>
         <ProjectReference Include="..\CortanaLib\CortanaLib.csproj" />
     </ItemGroup>
+    <ItemGroup>
+      <InternalsVisibleTo Include="Cortana.Tests" />
+    </ItemGroup>
 </Project>

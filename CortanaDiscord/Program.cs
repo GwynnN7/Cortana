@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using CortanaDiscord.Runtime;
 using CortanaLib.Contracts;
+using CortanaLib.Client;
 using CortanaLib.Primitives;
 using CortanaLib.Runtime;
 using Discord;
@@ -14,7 +15,8 @@ CortanaEnvironment.Load(required: false);
 var client = new DiscordSocketClient(new DiscordSocketConfig
 {
 	LogLevel = LogSeverity.Info,
-	GatewayIntents = GatewayIntents.All,
+	GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMembers | GatewayIntents.GuildVoiceStates |
+		GatewayIntents.GuildMessages | GatewayIntents.DirectMessages | GatewayIntents.MessageContent,
 	AlwaysDownloadUsers = true,
 	UseInteractionSnowflakeDate = false
 });
@@ -36,6 +38,7 @@ TimeSpan chatWindow = TimeSpan.FromMinutes(1);
 DateTimeOffset windowCheckedAt = DateTimeOffset.MinValue;
 
 using var lifetime = new CancellationTokenSource();
+BotHeartbeat connection = new(false, null, 0);
 
 client.Log += message =>
 {
@@ -48,8 +51,22 @@ commands.Log += message =>
 	return Task.CompletedTask;
 };
 
-client.Ready += OnReady;
-client.Connected += OnReady;
+client.Ready += () =>
+{
+	Online();
+	return OnReady();
+};
+client.LatencyUpdated += (_, _) =>
+{
+	Online();
+	return Task.CompletedTask;
+};
+client.Disconnected += _ =>
+{
+	BotHeartbeat previous = Volatile.Read(ref connection);
+	Volatile.Write(ref connection, previous with { Connected = false, RecentFailures = previous.RecentFailures + 1 });
+	return Task.CompletedTask;
+};
 client.MessageReceived += OnMessage;
 client.UserVoiceStateUpdated += OnVoiceStateChanged;
 client.UserJoined += OnUserJoined;
@@ -64,6 +81,7 @@ await client.LoginAsync(TokenType.Bot, CortanaEnvironment.Require("CORTANA_DISCO
 await client.StartAsync();
 
 _ = Task.Run(() => FollowNotifications(lifetime.Token), lifetime.Token);
+_ = Task.Run(() => BotHeartbeats.Send(DiscordContext.Cortana, () => Volatile.Read(ref connection), lifetime.Token), lifetime.Token);
 
 await ProcessSignals.WaitForShutdown();
 
@@ -72,6 +90,8 @@ await client.StopAsync();
 await services.DisposeAsync();
 Log.Write("Discord", "Offline");
 return;
+
+void Online() => Volatile.Write(ref connection, new BotHeartbeat(true, DateTimeOffset.UtcNow, 0));
 
 Task OnReady()
 {
