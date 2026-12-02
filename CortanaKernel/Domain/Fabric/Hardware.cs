@@ -19,6 +19,7 @@ public interface IChannelWriter
 public interface IComputerEndpoint
 {
 	bool Connected { get; }
+	bool CanVerifyShutdown { get; }
 
 	Result<string> WakeOnLan();
 

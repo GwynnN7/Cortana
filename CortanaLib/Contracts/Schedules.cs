@@ -57,6 +57,8 @@ public sealed record Schedule
 	public string Owner { get; init; } = "";
 	public DateTimeOffset CreatedAt { get; init; }
 	public DateTimeOffset? LastRun { get; init; }
+	public DateTimeOffset? LastOccurrence { get; init; }
+	public DateTimeOffset? EnabledAt { get; init; }
 	public string? LastResult { get; init; }
 }
 

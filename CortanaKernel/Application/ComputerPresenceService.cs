@@ -9,6 +9,7 @@ namespace CortanaKernel.Application;
 public interface IComputerPresence
 {
 	void Changed(bool connected);
+	void LinkChanged();
 	void ActivityChanged(DesktopActivity activity);
 	void Observed(IReadOnlyDictionary<string, double> values);
 	void Described(IReadOnlyDictionary<string, string> facts);
@@ -32,25 +33,24 @@ public sealed class ComputerPresenceService(
 		if (activity.Set(update)) bus.Publish(new DesktopActivityChanged(update, DateTimeOffset.Now));
 	}
 
+	public void LinkChanged() => bus.Publish(new DesktopLinkChanged(DateTimeOffset.Now));
+
 	public void Changed(bool connected)
 	{
-		if (devices.Machine is not { } machine) return;
-
-		PowerState state = connected ? PowerState.On : PowerState.Off;
-		if (!devices.Set(machine.Id, state)) return;
-
-		bus.Publish(new DeviceStateChanged(machine.Id, state, CommandOrigin.Internal, DateTimeOffset.Now));
-
-		// If the desktop is talking to us its mains supply is obviously live
-		if (connected && machine.PoweredBy is { } supply && devices.Set(supply, PowerState.On))
-			bus.Publish(new DeviceStateChanged(supply, PowerState.On, CommandOrigin.Internal, DateTimeOffset.Now));
-
 		if (connected) fabric.Touch(SourceIds.Computer);
 		else
 		{
 			fabric.Dropped(SourceIds.Computer);
 			activity.Clear();
 		}
+
+		PowerState state = connected ? PowerState.On : PowerState.Off;
+		bool moved = devices.Machine is { } machine && devices.Set(machine.Id, state);
+		if (moved && devices.Machine is { } changed)
+			bus.Publish(new DeviceStateChanged(changed.Id, state, CommandOrigin.Internal, DateTimeOffset.Now));
+
+		LinkChanged();
+		if (!moved) return;
 
 		notifications.Raise(NotificationSource.Computer, connected ? "Computer Online" : "Computer Offline",
 			reason: connected ? "the desktop agent connected" : "the desktop agent disconnected");

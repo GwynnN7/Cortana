@@ -8,7 +8,7 @@ public interface IAiSettingsRepository
 {
 	IReadOnlyDictionary<AiSettingKey, double> Load();
 	string LoadModel();
-	void Save(IReadOnlyDictionary<AiSettingKey, double> values, string model);
+	bool Save(IReadOnlyDictionary<AiSettingKey, double> values, string model);
 }
 
 /// Assistant and telemetry tuning
@@ -57,12 +57,13 @@ public sealed class AiSettingsStore(IAiSettingsRepository repository)
 		get { lock (_gate) return _model; }
 	}
 
-	public void SetModel(string model)
+	public bool SetModel(string model)
 	{
 		lock (_gate)
 		{
+			if (!repository.Save(_values, model)) return false;
 			_model = model;
-			repository.Save(_values, _model);
+			return true;
 		}
 	}
 
@@ -75,13 +76,14 @@ public sealed class AiSettingsStore(IAiSettingsRepository repository)
 	{
 		if (!Bounds.TryGetValue(key, out (double Default, double Min, double Max) bound)) return Result.Fail<string>($"Unknown setting '{key}'");
 
-		if (value < bound.Min || value > bound.Max)
+		if (!double.IsFinite(value) || value < bound.Min || value > bound.Max)
 			return Result.Fail<string>($"{key} must be between {bound.Min:0.##} and {bound.Max:0.##}");
 
 		lock (_gate)
 		{
+			var next = new Dictionary<AiSettingKey, double>(_values) { [key] = value };
+			if (!repository.Save(next, _model)) return Result.Fail<string>("Could not save AI settings");
 			_values[key] = value;
-			repository.Save(_values, _model);
 		}
 
 		Changed?.Invoke(key, value);

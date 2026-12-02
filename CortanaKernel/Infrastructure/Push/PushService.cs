@@ -28,6 +28,7 @@ public sealed class PushService : BackgroundService
 
 	private readonly WebPushClient _client = new();
 	private readonly ConcurrentDictionary<string, PushDeviceRequest> _devices = new();
+	private readonly Lock _deviceGate = new();
 	private readonly Vapid _keys;
 
 	private readonly Fabric _fabric;
@@ -78,21 +79,29 @@ public sealed class PushService : BackgroundService
 	{
 		if (string.IsNullOrWhiteSpace(device.Endpoint)) return Result.Fail<string>("Missing endpoint");
 
-		bool known = _devices.ContainsKey(device.Endpoint);
-		_devices[device.Endpoint] = device;
-		Save();
+		bool known;
+		lock (_deviceGate)
+		{
+			known = _devices.ContainsKey(device.Endpoint);
+			List<PushDeviceRequest> next = [.. _devices.Values.Where(entry => entry.Endpoint != device.Endpoint), device];
+			if (!Save(next)) return Result.Fail<string>("Could not save the browser subscription");
+			_devices[device.Endpoint] = device;
+		}
 
 		_ = RefreshStatus(force: true);
 		return Result.Ok(known ? "This browser was already registered" : "Browser registered");
 	}
 
-	public Result<string> Unsubscribe(string endpoint) =>
-		_devices.TryRemove(endpoint, out _) ? SaveAnd("Browser removed") : Result.Fail<string>("That browser is not registered");
-
-	private Result<string> SaveAnd(string message)
+	public Result<string> Unsubscribe(string endpoint)
 	{
-		Save();
-		return Result.Ok(message);
+		lock (_deviceGate)
+		{
+			if (!_devices.ContainsKey(endpoint)) return Result.Fail<string>("That browser is not registered");
+			if (!Save([.. _devices.Values.Where(entry => entry.Endpoint != endpoint)]))
+				return Result.Fail<string>("Could not remove the browser subscription");
+			_devices.TryRemove(endpoint, out _);
+			return Result.Ok("Browser removed");
+		}
 	}
 
 	// ---------- the status line ----------
@@ -163,7 +172,8 @@ public sealed class PushService : BackgroundService
 			string line = await StatusLine();
 			if (!force && line == _lastStatus) return;
 			// A failed attempt must remain eligible for retry on the next event or safeguard.
-			if (await Deliver("", line, device => device.StatusNotification, StatusTag, _ => false, "/"))
+			WebPushReport report = await Deliver("", line, device => device.StatusNotification, StatusTag, _ => false, "/");
+			if (report.Accepted > 0 && report.Accepted == report.Attempted)
 				_lastStatus = line;
 			else _lastStatus = "";
 		}
@@ -178,14 +188,14 @@ public sealed class PushService : BackgroundService
 		}
 	}
 
-	public async Task ShowMessage(NotificationEntry entry)
+	public Task<WebPushReport> ShowMessage(NotificationEntry entry)
 	{
 		bool Wants(PushDeviceRequest device) =>
 			device.StatusNotification &&
 			(!device.AlertsOnly || entry.Level != NotificationLevel.Info) &&
 			(device.Sources is not { Count: > 0 } sources || sources.Contains(entry.Source.ToString()));
 
-		await Deliver("Cortana", entry.Message, Wants, MessageTag, device => device.Vibrate, "/logs");
+		return Deliver("Cortana", entry.Message, Wants, MessageTag, device => device.Vibrate, "/logs");
 	}
 
 	/// An accepted event replaces the status body for a configured moment, then the newest status is rebuilt from live state
@@ -258,17 +268,19 @@ public sealed class PushService : BackgroundService
 
 	// ---------- delivery ----------
 
-	private async Task<bool> Deliver(string title, string body, Func<PushDeviceRequest, bool> wants, string? tag, Func<PushDeviceRequest, bool> vibrates, string url)
+	private async Task<WebPushReport> Deliver(string title, string body, Func<PushDeviceRequest, bool> wants, string? tag, Func<PushDeviceRequest, bool> vibrates, string url)
 	{
-		if (_devices.IsEmpty || string.IsNullOrWhiteSpace(_keys.PrivateKey)) return false;
+		if (_devices.IsEmpty || string.IsNullOrWhiteSpace(_keys.PrivateKey)) return new WebPushReport(0, 0);
 
 		var details = new VapidDetails(Subject, _keys.PublicKey, _keys.PrivateKey);
-		var stale = new List<string>();
-		bool delivered = true;
+		var stale = new List<PushDeviceRequest>();
+		int attempted = 0;
+		int accepted = 0;
 
 		foreach (PushDeviceRequest device in _devices.Values)
 		{
 			if (!wants(device)) continue;
+			attempted++;
 
 			bool vibrate = vibrates(device);
 
@@ -290,27 +302,39 @@ public sealed class PushService : BackgroundService
 				await _client.SendNotificationAsync(
 					new PushSubscription(device.Endpoint, device.P256dh, device.Auth),
 					JsonSerializer.Serialize(payload), details);
+				accepted++;
 			}
 			catch (WebPushException ex) when (ex.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone)
 			{
-				stale.Add(device.Endpoint);
+				stale.Add(device);
 			}
 			catch (Exception ex)
 			{
-				delivered = false;
 				Log.Error("Push", $"Send failed: {ex.Message}");
 			}
 		}
 
-		if (stale.Count == 0) return delivered;
+		if (stale.Count > 0)
+		{
+			lock (_deviceGate)
+			{
+				string[] expired =
+				[
+					.. stale.Where(device => ReferenceEquals(_devices.GetValueOrDefault(device.Endpoint), device))
+						.Select(device => device.Endpoint)
+				];
+				if (expired.Length > 0 && Save([.. _devices.Values.Where(device => !expired.Contains(device.Endpoint))]))
+				{
+					foreach (string endpoint in expired) _devices.TryRemove(endpoint, out _);
+					Log.Write("Push", $"Dropped {expired.Length} expired browser(s)");
+				}
+			}
+		}
 
-		foreach (string endpoint in stale) _devices.TryRemove(endpoint, out _);
-		Save();
-		Log.Write("Push", $"Dropped {stale.Count} expired browser(s)");
-		return delivered;
+		return new WebPushReport(attempted, accepted);
 	}
 
-	private void Save() => JsonStore.Write(DevicePath, _devices.Values.ToList());
+	private static bool Save(IReadOnlyList<PushDeviceRequest> devices) => JsonStore.Write(DevicePath, devices);
 
 	private sealed record Vapid(string PublicKey, string PrivateKey)
 	{
@@ -319,13 +343,18 @@ public sealed class PushService : BackgroundService
 
 	private static Vapid LoadKeys()
 	{
-		Vapid? stored = JsonStore.Read<Vapid>(KeyPath);
-		if (stored is { PublicKey.Length: > 0, PrivateKey.Length: > 0 }) return stored;
+		Result<Vapid?> stored = JsonStore.ReadResult<Vapid>(KeyPath);
+		if (stored.IsOk && stored.Value is { PublicKey.Length: > 0, PrivateKey.Length: > 0 } keysOnDisk) return keysOnDisk;
+		if (!stored.IsOk || stored.Value is not null)
+		{
+			Log.Error("Push", "VAPID keys are unreadable. Repair Vapid.json and restart the Kernel");
+			return new Vapid();
+		}
 
 		VapidDetails generated = VapidHelper.GenerateVapidKeys();
 		var keys = new Vapid(generated.PublicKey, generated.PrivateKey);
 
-		JsonStore.Write(KeyPath, keys);
+		if (!JsonStore.Write(KeyPath, keys)) return new Vapid();
 		Log.Write("Push", "Generated a new VAPID key pair");
 		return keys;
 	}
@@ -340,7 +369,7 @@ public sealed class WebPushSink(Lazy<PushService> push) : INotificationSink
 		entry.Source == NotificationSource.Cortana ? push.Value.ShowMessage(entry) : push.Value.ShowEvent(entry);
 }
 
-/// Telegram and Discord run in their own processes, so their notifications go out over the event stream
+/// Delivery to external clients on the private event stream
 public sealed class StreamNotificationSink(NotificationChannel channel, CortanaKernel.Application.StateBroadcaster broadcaster) : INotificationSink
 {
 	public NotificationChannel Channel { get; } = channel;

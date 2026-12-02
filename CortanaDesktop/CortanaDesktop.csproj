@@ -14,4 +14,8 @@
       <ProjectReference Include="..\CortanaLib\CortanaLib.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+      <InternalsVisibleTo Include="Cortana.Tests" />
+      <Content Include="../CortanaLib/Storage/cortana.jpg" Link="Storage/cortana.jpg" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
 </Project>

@@ -6,13 +6,13 @@ namespace CortanaKernel.Domain.Fabric;
 public interface IBindRepository
 {
 	IReadOnlyList<Bind> Load();
-	void Save(IReadOnlyList<Bind> binds);
+	bool Save(IReadOnlyList<Bind> binds);
 }
 
 public sealed class BindStore(IBindRepository repository)
 {
 	private readonly Lock _gate = new();
-	private readonly List<Bind> _binds = [.. repository.Load()];
+	private List<Bind> _binds = [.. repository.Load()];
 
 	public IReadOnlyList<Bind> All()
 	{
@@ -39,13 +39,8 @@ public sealed class BindStore(IBindRepository repository)
 
 		lock (_gate)
 		{
-			bool enabled = _binds.FirstOrDefault(bind => bind.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Enabled ?? true;
-
-			_binds.RemoveAll(bind => bind.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
-			_binds.Add(shipped with { Enabled = enabled });
-
-			repository.Save(_binds);
-			return Result.Ok(shipped);
+			bool enabled = _binds.FirstOrDefault(item => item.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Enabled ?? true;
+			return Save(shipped with { Enabled = enabled });
 		}
 	}
 
@@ -69,27 +64,26 @@ public sealed class BindStore(IBindRepository repository)
 
 		lock (_gate)
 		{
-			int existing = _binds.FindIndex(entry => entry.Id.Equals(bind.Id, StringComparison.OrdinalIgnoreCase));
-
-			if (existing >= 0) _binds[existing] = bind;
-			else _binds.Add(bind);
-
-			repository.Save(_binds);
-			return Result.Ok(bind);
+			var next = new List<Bind>(_binds);
+			int index = next.FindIndex(entry => entry.Id.Equals(bind.Id, StringComparison.OrdinalIgnoreCase));
+			if (index >= 0) next[index] = bind;
+			else next.Add(bind);
+			return Commit(next) ? Result.Ok(bind) : Result.Fail<Bind>("Could not save binds");
 		}
 	}
 
-	public IReadOnlyList<string> Purge(string device, string sensor)
+	public Result<IReadOnlyList<string>> Purge(string device, string sensor)
 	{
 		var touched = new List<string>();
 
 		lock (_gate)
 		{
-			foreach (Bind bind in _binds.ToList())
+			var next = new List<Bind>(_binds);
+			foreach (Bind bind in _binds)
 			{
 				if (bind.Device.Equals(device, StringComparison.OrdinalIgnoreCase))
 				{
-					_binds.Remove(bind);
+					next.Remove(bind);
 					touched.Add($"{bind.Id} removed with its device");
 					continue;
 				}
@@ -97,7 +91,7 @@ public sealed class BindStore(IBindRepository repository)
 				Trigger[] kept = [.. bind.Triggers.Where(trigger => !trigger.Sensor.Equals(sensor, StringComparison.OrdinalIgnoreCase))];
 				if (kept.Length == bind.Triggers.Count) continue;
 
-				_binds.Remove(bind);
+				next.Remove(bind);
 
 				if (kept.Length == 0)
 				{
@@ -105,25 +99,31 @@ public sealed class BindStore(IBindRepository repository)
 					continue;
 				}
 
-				_binds.Add(bind with { Triggers = kept });
+				next.Add(bind with { Triggers = kept });
 				touched.Add($"{bind.Id} lost its {sensor} trigger");
 			}
 
-			if (touched.Count > 0) repository.Save(_binds);
+			if (touched.Count > 0 && !Commit(next))
+				return Result.Fail<IReadOnlyList<string>>("Could not save cleanup of binds");
 		}
 
-		return touched;
+		return Result.Ok<IReadOnlyList<string>>(touched);
 	}
 
 	public Result<string> Delete(string id)
 	{
 		lock (_gate)
 		{
-			if (_binds.RemoveAll(bind => bind.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) == 0)
-				return Result.Fail<string>($"No bind with id '{id}'");
-
-			repository.Save(_binds);
-			return Result.Ok("Deleted");
+			List<Bind> next = [.. _binds.Where(entry => !entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase))];
+			if (next.Count == _binds.Count) return Result.Fail<string>($"No bind with id '{id}'");
+			return Commit(next) ? Result.Ok("Deleted") : Result.Fail<string>("Could not save binds");
 		}
+	}
+
+	private bool Commit(List<Bind> next)
+	{
+		if (!repository.Save(next)) return false;
+		_binds = next;
+		return true;
 	}
 }

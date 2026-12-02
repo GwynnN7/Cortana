@@ -37,7 +37,7 @@ public sealed class VolitionService(
 		if (minutes is < 1 or > 1440) return Result.Fail<string>("Between 1 and 1440 minutes, or 0 to turn volition off until enabled");
 
 		DateTimeOffset until = DateTimeOffset.Now.AddMinutes(minutes);
-		store.Update(state => state with { QuietUntil = until });
+		if (!store.Update(state => state with { QuietUntil = until })) return Result.Fail<string>("Could not save quiet time");
 		bus.Publish(new VolitionChanged(DateTimeOffset.Now));
 
 		return Result.Ok(Status);
@@ -45,7 +45,7 @@ public sealed class VolitionService(
 
 	public Result<string> Speak()
 	{
-		store.Update(state => state with { QuietUntil = null });
+		if (!store.Update(state => state with { QuietUntil = null })) return Result.Fail<string>("Could not end quiet time");
 		bus.Publish(new VolitionChanged(DateTimeOffset.Now));
 		return Result.Ok(Enabled ? "Quiet period ended" : "Quiet period ended; volition remains off until enabled");
 	}
@@ -96,15 +96,15 @@ public sealed class VolitionService(
 		if (!VolitionRules.ShouldGreet(store.State, now, morning, automation.View().SleepMode,
 			Enabled, settings.Flag(SettingKey.MorningGreetingEnabled))) return;
 
-		store.Update(state => state with { LastGreeted = DateOnly.FromDateTime(now.LocalDateTime) });
+		if (!store.Update(state => state with { LastGreeted = DateOnly.FromDateTime(now.LocalDateTime) })) return;
 
 		string greeting = await Compose(now, token);
 		token.ThrowIfCancellationRequested();
 		if (!CanSpeak(DateTimeOffset.Now) || !settings.Flag(SettingKey.MorningGreetingEnabled)) return;
 
-		store.Update(state => state with { LastSpokeAt = DateTimeOffset.Now });
+		if (!store.Update(state => state with { LastSpokeAt = DateTimeOffset.Now })) return;
 
-		ai.Value.Append(Conversations.Web, greeting);
+		await ai.Value.Append(Conversations.Web, greeting, token);
 		notifications.Raise(NotificationSource.Cortana, greeting, reason: "the first morning greeting of the day");
 	}
 
@@ -114,7 +114,7 @@ public sealed class VolitionService(
 		if (!settings.Flag(SettingKey.WrapupEnabled)) return;
 		if (!VolitionRules.ShouldWrapUp(store.State, now, aiSettings.Integer(AiSettingKey.WrapupHour))) return;
 
-		store.Update(state => state with { LastWrapped = DateOnly.FromDateTime(now.LocalDateTime) });
+		if (!store.Update(state => state with { LastWrapped = DateOnly.FromDateTime(now.LocalDateTime) })) return;
 
 		history.Summarise(DateOnly.FromDateTime(now.LocalDateTime));
 
@@ -140,9 +140,9 @@ public sealed class VolitionService(
 
 		if (!speak || !CanSpeak(DateTimeOffset.Now) || !settings.Flag(SettingKey.WrapupEnabled)) return;
 
-		store.Update(state => state with { LastSpokeAt = now });
+		if (!store.Update(state => state with { LastSpokeAt = now })) return;
 
-		ai.Value.Append(Conversations.Web, summary);
+		await ai.Value.Append(Conversations.Web, summary, token);
 		notifications.Raise(NotificationSource.Cortana, summary, reason: "the daily wrap-up");
 	}
 

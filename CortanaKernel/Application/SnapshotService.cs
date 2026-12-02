@@ -1,4 +1,5 @@
 using CortanaKernel.Domain.Activity;
+using CortanaKernel.Infrastructure.Network;
 using CortanaKernel.Domain.Automation;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
@@ -13,7 +14,9 @@ public sealed class SnapshotService(
 	SettingsService settings,
 	ServiceControlService services,
 	PluginService plugins,
-	ActivityRegistry activity)
+	ActivityRegistry activity,
+	DesktopComputerEndpoint desktop,
+	IntegrationHealth integrationHealth)
 {
 	private readonly Lock _flavourGate = new();
 	private CortanaLib.Primitives.Mood _flavour = CortanaLib.Primitives.Mood.Calm;
@@ -87,7 +90,7 @@ public sealed class SnapshotService(
 			now,
 			mood,
 			reason,
-			sensors.Sources(),
+			sensors.Sources().Select(source => source.Id.Equals(SourceIds.Computer, StringComparison.OrdinalIgnoreCase) ? source with { Desktop = desktop.View } : source).ToArray(),
 			devices.All(),
 			sensors.All(),
 			automation.View(),
@@ -95,7 +98,8 @@ public sealed class SnapshotService(
 			await devices.HostInformation(token),
 			running,
 			plugins.All(),
-			activity.Current);
+			activity.Current,
+			integrationHealth.Status(running));
 	}
 
 	public MoodInput Situation(IReadOnlyList<ServiceView> running, DateTimeOffset now)

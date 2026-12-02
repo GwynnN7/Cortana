@@ -14,11 +14,13 @@
         <PackageReference Include="Iot.Device.Bindings" Version="4.2.0" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.11" />
         <PackageReference Include="WebPush" Version="1.0.13" />
-        <PackageReference Include="Microsoft.OpenApi" Version="2.12.2" />
         <PackageReference Include="Scalar.AspNetCore" Version="2.16.17" />
     </ItemGroup>
 
     <ItemGroup>
       <ProjectReference Include="..\CortanaLib\CortanaLib.csproj" />
+    </ItemGroup>
+    <ItemGroup>
+      <InternalsVisibleTo Include="Cortana.Tests" />
     </ItemGroup>
 </Project>

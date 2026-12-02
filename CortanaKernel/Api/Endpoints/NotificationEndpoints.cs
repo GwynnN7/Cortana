@@ -37,14 +37,16 @@ public static class NotificationEndpoints
 		RouteGroupBuilder push = app.MapGroup("/push").WithTags("Push");
 
 		push.MapGet("/key", (PushService service, HttpRequest request) =>
-				ApiResults.Ok(request, service.PublicKey, new PushKeyResponse(service.PublicKey)))
+				service.PublicKey.Length > 0
+					? ApiResults.Ok(request, service.PublicKey, new PushKeyResponse(service.PublicKey))
+					: ApiResults.Unavailable(request, "Browser push keys are unavailable"))
 			.Access(ApiAccess.ReadOnly).WithSummary("Public VAPID key a browser needs to subscribe").Produces<PushKeyResponse>();
 
 		push.MapGet("", async (PushService service, HttpRequest request) =>
 			{
 				string line = await service.StatusLine();
 				return ApiResults.Ok(request, $"{service.DeviceCount} browser(s) subscribed\nStatus line: {line}",
-					new PushDevicesResponse(service.DeviceCount, line));
+					new PushDevicesResponse(service.DeviceCount, line, DateTimeOffset.UtcNow));
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("How many browsers are subscribed and what the status line says")
 			.Produces<PushDevicesResponse>();
@@ -60,10 +62,13 @@ public static class NotificationEndpoints
 		push.MapPost("/test", async (PushService service, HttpRequest request) =>
 			{
 				await service.RefreshStatus(force: true);
-				await service.ShowMessage(new NotificationEntry(DateTimeOffset.Now, NotificationSource.Cortana,
+				WebPushReport report = await service.ShowMessage(new NotificationEntry(DateTimeOffset.Now, NotificationSource.Cortana,
 					NotificationLevel.Info, "Reading you loud and clear.", "you asked for a test"));
 
-				return ApiResults.Message(request, $"Sent to {service.DeviceCount} browser(s)");
+				string outcome = $"Web Push accepted {report.Accepted} of {report.Attempted} requests. Confirm display on the receiving device";
+				return report.Accepted > 0
+					? ApiResults.Ok(request, outcome, new { report.Attempted, report.Accepted, Message = outcome })
+					: ApiResults.Unavailable(request, outcome);
 			})
 			.Access(ApiAccess.Sensitive).WithSummary("Pushes the status line and a test message to every registered browser");
 	}

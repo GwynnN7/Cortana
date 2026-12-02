@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using CortanaKernel.Application;
+using CortanaLib.Contracts;
 using System.Text;
 using CortanaKernel.Domain.Common;
 using CortanaLib.Primitives;
@@ -18,6 +20,9 @@ public sealed record ApiAccessMetadata(ApiAccess Access);
 
 public static class ApiAccessExtensions
 {
+	internal static ApiAccess For(Endpoint? endpoint) =>
+		endpoint?.Metadata.GetMetadata<ApiAccessMetadata>()?.Access ?? ApiAccess.ReadOnly;
+
 	public static TBuilder Access<TBuilder>(this TBuilder builder, ApiAccess access) where TBuilder : IEndpointConventionBuilder
 	{
 		builder.WithMetadata(new ApiAccessMetadata(access));
@@ -29,7 +34,7 @@ public sealed class ApiKeyGate
 {
 	private readonly byte[]? _key;
 
-	private ApiKeyGate(string? configured) => _key = string.IsNullOrEmpty(configured) ? null : Encoding.UTF8.GetBytes(configured);
+	internal ApiKeyGate(string? configured) => _key = string.IsNullOrEmpty(configured) ? null : Encoding.UTF8.GetBytes(configured);
 
 	public bool IsConfigured => _key != null;
 
@@ -48,10 +53,76 @@ public sealed class ApiKeyGate
 		var gate = new ApiKeyGate(CortanaEnvironment.Read("CORTANA_API_KEY"));
 
 		Log.Write("Api", gate.IsConfigured
-			? "An API key is required for every route except / and /health"
-			: "CORTANA_API_KEY is not set, so every route except / and /health is disabled");
+			? "An API key is required for application routes"
+			: "CORTANA_API_KEY is not set, so application routes are disabled");
 
 		return gate;
+	}
+}
+
+public static class ApiKeyMiddleware
+{
+	public static IApplicationBuilder UseCortanaApiAccess(this IApplicationBuilder app, ApiKeyGate gate)
+	{
+		return app.Use(async (context, next) =>
+		{
+			Endpoint? endpoint = context.GetEndpoint();
+			ApiAccess access = ApiAccessExtensions.For(endpoint);
+
+			if (endpoint is null || access == ApiAccess.Public || HttpMethods.IsOptions(context.Request.Method))
+			{
+				await next(context);
+				return;
+			}
+
+			if (!gate.IsConfigured)
+			{
+				await Deny(context, StatusCodes.Status503ServiceUnavailable, "CORTANA_API_KEY is not configured on the server, so this route is disabled");
+				return;
+			}
+
+			if (!context.Request.Headers.TryGetValue("X-Api-Key", out StringValues provided) || !gate.Matches(provided))
+			{
+				await Deny(context, StatusCodes.Status401Unauthorized, "A valid X-Api-Key header is required");
+				return;
+			}
+
+			bool count = access == ApiAccess.Sensitive;
+			if (!count)
+			{
+				await next(context);
+				return;
+			}
+
+			bool success = false;
+			try
+			{
+				await next(context);
+				success = context.Response.StatusCode is >= 200 and < 300;
+			}
+			finally
+			{
+				context.RequestServices.GetRequiredService<IntegrationHealth>()
+					.Visit(RequestOrigin.From(context.Request).Surface, success);
+			}
+		});
+	}
+
+	private static async Task Deny(HttpContext context, int status, string detail)
+	{
+		context.Response.StatusCode = status;
+
+		if (context.Request.Headers.Accept.Contains("text/plain"))
+		{
+			context.Response.ContentType = "text/plain";
+			await context.Response.WriteAsync(detail);
+			return;
+		}
+
+		context.Response.ContentType = "application/problem+json";
+		await context.Response.WriteAsJsonAsync(
+			new ProblemResponse(status == StatusCodes.Status401Unauthorized ? "Unauthorized" : "Unavailable", status, detail, context.Request.Path),
+			CortanaEnvironment.WireJson);
 	}
 }
 
@@ -63,7 +134,7 @@ public static class RequestOrigin
 	public static CommandOrigin From(HttpRequest request)
 	{
 		string value = request.Headers.TryGetValue(Header, out StringValues surface) ? surface.ToString() : "";
-		return Enum.TryParse(value, true, out CommandSurface parsed)
+		return Enum.TryParse(value, true, out CommandSurface parsed) && Enum.IsDefined(parsed)
 			? CommandOrigin.User(parsed)
 			: CommandOrigin.User(CommandSurface.Api);
 	}

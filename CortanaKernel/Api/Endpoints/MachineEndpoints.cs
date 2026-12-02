@@ -1,4 +1,5 @@
 using CortanaKernel.Application;
+using CortanaKernel.Infrastructure.Network;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
 using CortanaLib.Runtime;
@@ -51,10 +52,14 @@ public static class MachineEndpoints
 
 		RouteGroupBuilder metrics = app.MapGroup("/metrics").WithTags("Metrics");
 
-		metrics.MapGet("/computer", (SensorService sensors, HttpRequest request) =>
-				sensors.Source(SourceIds.Computer) is { } view
-					? ApiResults.Ok(request, Describe(view, sensors), view)
-					: ApiResults.NotFound(request, "The computer has not reported anything yet"))
+		metrics.MapGet("/computer", (SensorService sensors, DesktopComputerEndpoint desktop, HttpRequest request) =>
+			{
+				if (sensors.Source(SourceIds.Computer) is not { } source)
+					return ApiResults.NotFound(request, "The computer has not reported anything yet");
+
+				SourceView view = source with { Desktop = desktop.View };
+				return ApiResults.Ok(request, Describe(view, sensors), view);
+			})
 			.Access(ApiAccess.ReadOnly).WithSummary("What the desktop says about itself").Produces<SourceView>();
 
 		metrics.MapGet("/raspberry", (SensorService sensors, HttpRequest request) =>
@@ -68,6 +73,17 @@ public static class MachineEndpoints
 	private static string Describe(SourceView view, SensorService sensors)
 	{
 		var lines = new List<string> { $"{view.Id} ({view.State.ToString().ToLowerInvariant()})" };
+
+		if (view.Desktop is { } desktop)
+		{
+			lines.Add($"Connected since: {desktop.ConnectedSince?.ToString("O") ?? "disconnected"}");
+			lines.Add($"Last metrics: {desktop.LastReadingAt?.ToString("O") ?? "never"}");
+			lines.Add($"Last facts: {desktop.LastFactsAt?.ToString("O") ?? "never"}");
+			if (desktop.LastCommand is { } command)
+				lines.Add($"Last command: {command.Command} ({command.Status}) at {command.At:O}: {command.Detail}");
+			if (!desktop.Connected || desktop.LastReadingAt < desktop.ConnectedSince)
+				lines.AddRange(desktop.LastReadings.Select(reading => $"{reading.Key} (last reported): {reading.Value}"));
+		}
 
 		lines.AddRange(view.Facts.Select(fact => $"{fact.Key}: {fact.Value}"));
 		lines.AddRange(sensors.All()

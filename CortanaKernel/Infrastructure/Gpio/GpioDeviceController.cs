@@ -1,7 +1,5 @@
 using System.Device.Gpio;
 using CortanaKernel.Domain.Fabric;
-using CortanaKernel.Domain.Settings;
-using CortanaKernel.Infrastructure.Raspberry;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
 using CortanaLib.Runtime;
@@ -16,16 +14,13 @@ public sealed class GpioDeviceController : IChannelWriter, IDisposable
 	private static readonly TimeSpan PulseWidth = TimeSpan.FromMilliseconds(100);
 
 	private readonly IReadOnlyDictionary<string, int> _pins;
-	private readonly SettingsStore _settings;
 	private readonly Lock _gate = new();
-	private readonly Lock _pulseGate = new();
 	private readonly HashSet<int> _open = [];
 
 	private GpioController? _controller;
 
-	public GpioDeviceController(RaspberryHost host, SettingsStore settings)
+	public GpioDeviceController()
 	{
-		_settings = settings;
 		_pins = Declared() ?? HeaderPins.ToDictionary(pin => $"pin{pin}", pin => pin, StringComparer.OrdinalIgnoreCase);
 
 		try
@@ -60,41 +55,41 @@ public sealed class GpioDeviceController : IChannelWriter, IDisposable
 	{
 		if (!_pins.TryGetValue(channel, out int pin)) return Result.Fail<string>($"{channel} has no output on this machine");
 
-		if (pulse) return Pulse(pin);
+		if (pulse)
+		{
+			lock (_gate) return Pulse(value => Write(pin, value), () => Thread.Sleep(PulseWidth));
+		}
 
 		return Write(pin, state == PowerState.On ? PinValue.High : PinValue.Low);
 	}
 
-	private Result<string> Pulse(int pin)
+	internal static Result<string> Pulse(Func<PinValue, Result<string>> write, Action wait)
 	{
-		_ = Task.Run(() =>
-		{
-			lock (_pulseGate)
-			{
-				Write(pin, PinValue.High);
-				Thread.Sleep(PulseWidth);
-				Write(pin, PinValue.Low);
-			}
-		});
-
-		return Result.Ok("pulsed");
+		Result<string> raised = write(PinValue.High);
+		if (raised.IsOk) wait();
+		Result<string> reset = write(PinValue.Low);
+		if (!reset.IsOk) return Result.Fail<string>($"Pulse reset failed: {reset.Error}");
+		return raised.IsOk ? Result.Ok("pulsed") : raised;
 	}
 
 	private Result<string> Write(int pin, PinValue value)
 	{
 		lock (_gate)
 		{
-			if (_controller == null) return Result.Ok("no hardware");
+			if (_controller == null) return Result.Fail<string>("GPIO controller unavailable");
 
 			try
 			{
-				if (_open.Add(pin)) _controller.OpenPin(pin, PinMode.Output);
-				_controller.Write(pin, value);
+				if (!_open.Contains(pin))
+				{
+					_controller.OpenPin(pin, PinMode.Output, value);
+					_open.Add(pin);
+				}
+				else _controller.Write(pin, value);
 				return Result.Ok("written");
 			}
 			catch (Exception ex)
 			{
-				_open.Remove(pin);
 				Log.Error("Gpio", $"Writing pin {pin} failed: {ex.Message}");
 				return Result.Fail<string>($"The output for pin {pin} did not respond");
 			}

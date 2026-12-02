@@ -170,20 +170,6 @@ public sealed class RaspberryHost : IHostMachine
 		return chosen?.Name ?? "eth0";
 	}
 
-	public static bool Ping(string address)
-	{
-		if (string.IsNullOrWhiteSpace(address)) return false;
-
-		try
-		{
-			using var ping = new Ping();
-			return ping.Send(address, 2000).Status == IPStatus.Success;
-		}
-		catch (Exception)
-		{
-			return false;
-		}
-	}
 
 	private static string ResolveGateway()
 	{

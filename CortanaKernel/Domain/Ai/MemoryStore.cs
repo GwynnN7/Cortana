@@ -6,7 +6,7 @@ namespace CortanaKernel.Domain.Ai;
 public interface IMemoryRepository
 {
 	IReadOnlyList<MemoryEntry> Load();
-	void Save(IReadOnlyList<MemoryEntry> memories);
+	bool Save(IReadOnlyList<MemoryEntry> memories);
 }
 
 public sealed class MemoryStore(IMemoryRepository repository)
@@ -16,7 +16,7 @@ public sealed class MemoryStore(IMemoryRepository repository)
 	/// How long the wrap-ups stay. Long enough to notice a rhythm, short enough not to become history
 	private static readonly TimeSpan DayLifetime = TimeSpan.FromDays(7);
 
-	private readonly List<MemoryEntry> _memories = [.. repository.Load()];
+	private List<MemoryEntry> _memories = [.. repository.Load()];
 	private readonly Lock _gate = new();
 
 	/// An expired memory is not a memory. Pruning only runs at midnight, and until it did, a state that
@@ -40,19 +40,13 @@ public sealed class MemoryStore(IMemoryRepository repository)
 
 		lock (_gate)
 		{
-			// A lapsed memory is not one she holds, and All() no longer shows it, so leaving it sitting in
-			// front of the duplicate check would block that sentence for ever - and with no visible id,
-			// nothing could forget it either. Pruning here rather than only at midnight closes that trap
-			_memories.RemoveAll(memory => memory.ExpiresAt is { } lapsed && lapsed <= now);
+			List<MemoryEntry> next =
+			[
+				.. _memories.Where(memory => (memory.ExpiresAt is not { } lapsed || lapsed > now)
+					&& (kind != MemoryKind.State || memory.Kind != MemoryKind.State))
+			];
 
-			// There is only ever one state, because there is only one place he currently is. Evicting
-			// before the duplicate check is what lets him repeat himself: "still away" an hour later has
-			// to push the expiry out, not be turned away as something already known.
-			// A day is not a state - it used to be stored as one, and every evening's wrap-up quietly
-			// deleted whatever he had said about being away, which is exactly what the morning greeting needed
-			if (kind == MemoryKind.State) _memories.RemoveAll(memory => memory.Kind == MemoryKind.State);
-
-			if (_memories.FirstOrDefault(memory => string.Equals(memory.Text, trimmed, StringComparison.OrdinalIgnoreCase)) is { } existing)
+			if (next.FirstOrDefault(memory => string.Equals(memory.Text, trimmed, StringComparison.OrdinalIgnoreCase)) is { } existing)
 				return Result.Fail<MemoryEntry>($"Already remembered that on {existing.CreatedAt:dd MMM}");
 
 			DateTimeOffset? expires = kind switch
@@ -63,13 +57,9 @@ public sealed class MemoryStore(IMemoryRepository repository)
 			};
 
 			var entry = new MemoryEntry(Guid.NewGuid().ToString("N")[..8], trimmed, kind, source, now, now, 0, expires);
-			_memories.Add(entry);
-
-			if (_memories.Count > Capacity)
-				_memories.RemoveAll(memory => memory.Id == Weakest(now).Id);
-
-			repository.Save(_memories);
-			return Result.Ok(entry);
+			next.Add(entry);
+			if (next.Count > Capacity) next.Remove(next.MinBy(memory => Score(memory, [], now))!);
+			return Commit(next) ? Result.Ok(entry) : Result.Fail<MemoryEntry>("Could not save the memory");
 		}
 	}
 
@@ -90,15 +80,11 @@ public sealed class MemoryStore(IMemoryRepository repository)
 					.Take(limit)
 			];
 
-			for (var i = 0; i < found.Count; i++)
-			{
-				MemoryEntry used = found[i] with { LastUsedAt = now, Uses = found[i].Uses + 1 };
-				_memories[_memories.FindIndex(memory => memory.Id == used.Id)] = used;
-				found[i] = used;
-			}
-
-			if (found.Count > 0) repository.Save(_memories);
-			return found;
+			if (found.Count == 0) return found;
+			Dictionary<string, MemoryEntry> used = found.ToDictionary(memory => memory.Id,
+				memory => memory with { LastUsedAt = now, Uses = memory.Uses + 1 });
+			if (!Commit([.. _memories.Select(memory => used.GetValueOrDefault(memory.Id, memory))])) return found;
+			return [.. found.Select(memory => used[memory.Id])];
 		}
 	}
 
@@ -106,11 +92,9 @@ public sealed class MemoryStore(IMemoryRepository repository)
 	{
 		lock (_gate)
 		{
-			int removed = _memories.RemoveAll(memory => memory.Id == id);
-			if (removed == 0) return Result.Fail<string>($"No memory with id '{id}'");
-
-			repository.Save(_memories);
-			return Result.Ok("Forgotten");
+			List<MemoryEntry> next = [.. _memories.Where(memory => memory.Id != id)];
+			if (next.Count == _memories.Count) return Result.Fail<string>($"No memory with id '{id}'");
+			return Commit(next) ? Result.Ok("Forgotten") : Result.Fail<string>("Could not save memories");
 		}
 	}
 
@@ -120,14 +104,18 @@ public sealed class MemoryStore(IMemoryRepository repository)
 
 		lock (_gate)
 		{
-			int removed = _memories.RemoveAll(memory => memory.ExpiresAt is { } expires && expires <= now);
-			if (removed > 0) repository.Save(_memories);
-			return removed;
+			List<MemoryEntry> next = [.. _memories.Where(memory => memory.ExpiresAt is not { } expires || expires > now)];
+			int removed = _memories.Count - next.Count;
+			return removed > 0 && Commit(next) ? removed : 0;
 		}
 	}
 
-	private MemoryEntry Weakest(DateTimeOffset now) =>
-		_memories.OrderBy(memory => Score(memory, [], now)).First();
+	private bool Commit(List<MemoryEntry> next)
+	{
+		if (!repository.Save(next)) return false;
+		_memories = next;
+		return true;
+	}
 
 	private static double Score(MemoryEntry memory, string[] words, DateTimeOffset now)
 	{

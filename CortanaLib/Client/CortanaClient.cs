@@ -163,6 +163,9 @@ public sealed class CortanaClient
 		GetJson<HistorySeries>($"history/{metric}?hours={hours}" +
 			(until is { } moment ? $"&until={Uri.EscapeDataString(moment.ToString("o"))}" : ""));
 
+	public Task<Result<DesktopSessions>> DesktopSessions(int days, string room = "temperature") =>
+		GetJson<DesktopSessions>($"history/sessions?days={days}&room={Uri.EscapeDataString(room)}");
+
 	public Task<Result<AnalysisResult>> Analyse(AnalysisRequest request) =>
 		PostJson<AnalysisResult>("history/analysis", request);
 
@@ -198,6 +201,9 @@ public sealed class CortanaClient
 
 	public Task<Result<string>> SwitchPlugin(string plugin, SwitchAction action) =>
 		PostText($"plugins/{plugin}", new SwitchRequest(action));
+
+	public Task<Result<string>> ReportBotHealth(BotHeartbeat heartbeat, CancellationToken token) =>
+		PostText("plugins/bot-heartbeat", heartbeat, token);
 
 	public Task<Result<WarningListResponse>> Warnings() => GetJson<WarningListResponse>("warnings");
 

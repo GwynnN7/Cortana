@@ -29,12 +29,22 @@ internal static class Cli
 	{
 		"chat" => Chat(string.Join(' ', args[1..])),
 		"ask" => Ask(string.Join(' ', args[1..])),
-		"pc" => PrintMetrics(Client.ComputerMetricsText()),
+		"pc" when args.Length == 1 => PrintMetrics(Client.ComputerMetricsText()),
+		"pc" when args[1] == "pause" && args.Length == 2 => Media(ComputerCommand.PauseMedia),
+		"pc" when args[1] == "play" && args.Length == 2 => Media(ComputerCommand.PlayMedia),
 		"monitor" => Monitor(args.Contains("--watch")),
 		"status" => Status(),
 		"help" or "--help" or "-h" => Task.FromResult(Help()),
 		_ => Task.FromResult(Unknown(args[0]))
 	};
+
+	private static async Task<int> Media(ComputerCommand command)
+	{
+		Result<string> result = await Client.Computer(command);
+		if (result.IsOk) Console.WriteLine(result.Value);
+		else Console.Error.WriteLine(result.Error);
+		return result.IsOk ? 0 : 1;
+	}
 
 	private static int Help()
 	{
@@ -46,6 +56,7 @@ internal static class Cli
 			  {Accent}ask{Reset} <question>    one-shot question, never stored in any conversation
 			  {Accent}monitor{Reset} [--watch] this machine's performance and temperatures
 			  {Accent}pc{Reset}                what the Kernel last heard from this machine
+			  {Accent}pc{Reset} pause|play     pause or resume the desktop media player
 			  {Accent}status{Reset}            house, sensors, services and this computer
 
 			Run with no arguments to start the resident agent.

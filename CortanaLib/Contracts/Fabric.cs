@@ -54,7 +54,8 @@ public sealed record VirtualDevice(
 	string IconOff = "",
 	bool Pulse = false,
 	string? PoweredBy = null,
-	bool InStatus = false);
+	bool InStatus = false,
+	bool IndependentPower = false);
 
 public sealed record VirtualSensor(
 	string Id,
@@ -118,7 +119,8 @@ public sealed record SourceView(
 	DateTimeOffset? LastSeen,
 	int Outputs,
 	int Inputs,
-	IReadOnlyList<SourceFact> Facts);
+	IReadOnlyList<SourceFact> Facts,
+	DesktopLinkView? Desktop = null);
 
 public sealed record Trigger(
 	string Sensor,

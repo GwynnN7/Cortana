@@ -63,33 +63,60 @@ public static class Shell
 
 	public static async Task<string> Run(string command, TimeSpan timeout)
 	{
-		using var process = new Process { StartInfo = StartInfo(command, redirectStdout: true) };
-		var output = new StringBuilder();
+		ProcessOutput result = await Capture(StartInfo(command, redirectStdout: true), timeout);
+		string text = result.Text.TrimEnd();
+		if (result.Truncated) text += "\n[output truncated]";
+		if (result.TimedOut) text += $"\n[timed out after {timeout.TotalSeconds:0}s]";
+		return text.Length == 0 ? "(no output)" : text.TrimStart('\n');
+	}
 
-		process.OutputDataReceived += (_, e) => { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
-		process.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
+	public static async Task<ProcessOutput> Capture(ProcessStartInfo start, TimeSpan timeout, CancellationToken token = default)
+	{
+		using var process = new Process { StartInfo = start };
+		using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+		deadline.CancelAfter(timeout);
 
+		var combined = new StringBuilder(MaxOutput);
+		var stdout = new StringBuilder(MaxOutput);
+		var gate = new Lock();
+		bool truncated = false;
+		bool timedOut = false;
 		process.Start();
-		process.StandardInput.Close();
-		process.BeginOutputReadLine();
-		process.BeginErrorReadLine();
+		if (start.RedirectStandardInput) process.StandardInput.Close();
 
-		using var cts = new CancellationTokenSource(timeout);
+		async Task Drain(StreamReader stream, bool isStdout)
+		{
+			var buffer = new char[1024];
+			int count;
+			while ((count = await stream.ReadAsync(buffer.AsMemory(), deadline.Token)) > 0)
+			{
+				lock (gate)
+				{
+					int keep = Math.Min(count, MaxOutput - combined.Length);
+					combined.Append(buffer.AsSpan(0, keep));
+					truncated |= keep < count;
+					if (isStdout) stdout.Append(buffer.AsSpan(0, Math.Min(count, MaxOutput - stdout.Length)));
+				}
+			}
+		}
+
+		Task drained = Task.WhenAll(Drain(process.StandardOutput, true), Drain(process.StandardError, false));
+		Task exited = process.WaitForExitAsync(deadline.Token);
 		try
 		{
-			await process.WaitForExitAsync(cts.Token);
+			await Task.WhenAll(drained, exited).WaitAsync(deadline.Token);
 		}
 		catch (OperationCanceledException)
 		{
-			try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
-			lock (output) output.AppendLine($"[timed out after {timeout.TotalSeconds:0}s]");
+			timedOut = true;
+			try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+			await process.WaitForExitAsync();
+			try { await drained; } catch (OperationCanceledException) { }
+			token.ThrowIfCancellationRequested();
 		}
 
-		lock (output)
-		{
-			string text = output.ToString().TrimEnd();
-			if (text.Length == 0) return "(no output)";
-			return text.Length > MaxOutput ? string.Concat(text.AsSpan(0, MaxOutput), "\n[output truncated]") : text;
-		}
+		return new ProcessOutput(process.ExitCode, combined.ToString(), stdout.ToString(), truncated, timedOut);
 	}
 }
+
+public sealed record ProcessOutput(int ExitCode, string Text, string StandardOutput, bool Truncated, bool TimedOut);

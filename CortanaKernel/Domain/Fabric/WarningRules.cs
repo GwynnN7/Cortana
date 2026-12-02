@@ -7,13 +7,13 @@ namespace CortanaKernel.Domain.Fabric;
 public interface IWarningRepository
 {
 	IReadOnlyList<Warning> Load();
-	void Save(IReadOnlyList<Warning> warnings);
+	bool Save(IReadOnlyList<Warning> warnings);
 }
 
 public sealed class WarningStore(IWarningRepository repository)
 {
 	private readonly Lock _gate = new();
-	private readonly List<Warning> _warnings = [.. repository.Load()];
+	private List<Warning> _warnings = [.. repository.Load()];
 
 	public IReadOnlyList<Warning> All()
 	{
@@ -26,8 +26,7 @@ public sealed class WarningStore(IWarningRepository repository)
 		{
 			if (_warnings.Count > 0) return;
 
-			_warnings.AddRange(defaults);
-			repository.Save(_warnings);
+			Commit([.. defaults]);
 		}
 	}
 
@@ -38,13 +37,8 @@ public sealed class WarningStore(IWarningRepository repository)
 
 		lock (_gate)
 		{
-			bool enabled = _warnings.FirstOrDefault(warning => warning.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Enabled ?? true;
-
-			_warnings.RemoveAll(warning => warning.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
-			_warnings.Add(shipped with { Enabled = enabled });
-
-			repository.Save(_warnings);
-			return Result.Ok(shipped);
+			bool enabled = _warnings.FirstOrDefault(item => item.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Enabled ?? true;
+			return Save(shipped with { Enabled = enabled });
 		}
 	}
 
@@ -67,26 +61,24 @@ public sealed class WarningStore(IWarningRepository repository)
 
 		lock (_gate)
 		{
-			_warnings.RemoveAll(entry => entry.Id.Equals(warning.Id, StringComparison.OrdinalIgnoreCase));
-			_warnings.Add(warning);
-
-			repository.Save(_warnings);
-			return Result.Ok(warning);
+			List<Warning> next = [.. _warnings.Where(entry => !entry.Id.Equals(warning.Id, StringComparison.OrdinalIgnoreCase)), warning];
+			return Commit(next) ? Result.Ok(warning) : Result.Fail<Warning>("Could not save warnings");
 		}
 	}
 
-	public IReadOnlyList<string> Purge(string sensor)
+	public Result<IReadOnlyList<string>> Purge(string sensor)
 	{
 		var touched = new List<string>();
 
 		lock (_gate)
 		{
-			foreach (Warning warning in _warnings.ToList())
+			var next = new List<Warning>(_warnings);
+			foreach (Warning warning in _warnings)
 			{
 				Trigger[] kept = [.. warning.Triggers.Where(trigger => !trigger.Sensor.Equals(sensor, StringComparison.OrdinalIgnoreCase))];
 				if (kept.Length == warning.Triggers.Count) continue;
 
-				_warnings.Remove(warning);
+				next.Remove(warning);
 
 				if (kept.Length == 0)
 				{
@@ -94,26 +86,32 @@ public sealed class WarningStore(IWarningRepository repository)
 					continue;
 				}
 
-				_warnings.Add(warning with { Triggers = kept });
+				next.Add(warning with { Triggers = kept });
 				touched.Add($"{warning.Id} lost its {sensor} trigger");
 			}
 
-			if (touched.Count > 0) repository.Save(_warnings);
+			if (touched.Count > 0 && !Commit(next))
+				return Result.Fail<IReadOnlyList<string>>("Could not save cleanup of warnings");
 		}
 
-		return touched;
+		return Result.Ok<IReadOnlyList<string>>(touched);
 	}
 
 	public Result<string> Delete(string id)
 	{
 		lock (_gate)
 		{
-			if (_warnings.RemoveAll(entry => entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) == 0)
-				return Result.Fail<string>($"No warning with id '{id}'");
-
-			repository.Save(_warnings);
-			return Result.Ok("Deleted");
+			List<Warning> next = [.. _warnings.Where(entry => !entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase))];
+			if (next.Count == _warnings.Count) return Result.Fail<string>($"No warning with id '{id}'");
+			return Commit(next) ? Result.Ok("Deleted") : Result.Fail<string>("Could not save warnings");
 		}
+	}
+
+	private bool Commit(List<Warning> next)
+	{
+		if (!repository.Save(next)) return false;
+		_warnings = next;
+		return true;
 	}
 }
 

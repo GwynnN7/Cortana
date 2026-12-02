@@ -19,22 +19,14 @@ public static class ScheduleEndpoints
 
 		group.MapGet("/{id}", (string id, ScheduleService schedules, HttpRequest request) =>
 			{
-				Schedule? schedule = schedules.Get(id);
-				if (schedule == null) return ApiResults.NotFound(request, $"Schedule '{id}' not found");
-
-				var view = new ScheduleView(schedule, CortanaKernel.Domain.Scheduling.ScheduleTiming.NextRun(schedule, DateTimeOffset.Now));
+				if (schedules.Get(id) is not { } schedule) return ApiResults.NotFound(request, $"Schedule '{id}' not found");
+				ScheduleView view = schedules.View(schedule);
 				return ApiResults.Ok(request, Describe(view), view);
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("One schedule").Produces<ScheduleView>();
 
 		group.MapPost("", (CreateScheduleRequest body, ScheduleService schedules, HttpRequest request) =>
-				schedules.Create(body).Match(
-					schedule =>
-					{
-						var view = new ScheduleView(schedule, CortanaKernel.Domain.Scheduling.ScheduleTiming.NextRun(schedule, DateTimeOffset.Now));
-						return ApiResults.Ok(request, Describe(view), view);
-					},
-					error => ApiResults.BadRequest(request, error)))
+				ApiResults.From(request, schedules.Create(body).Map(schedules.View), Describe))
 			.Access(ApiAccess.Sensitive).WithSummary("Creates a schedule that runs an action at a time, on an interval, or when something happens")
 			.Produces<ScheduleView>();
 
@@ -44,11 +36,8 @@ public static class ScheduleEndpoints
 				{
 					case "enable":
 					case "disable":
-						Schedule? updated = schedules.SetEnabled(id, body.Command.Equals("enable", StringComparison.OrdinalIgnoreCase));
-						if (updated == null) return ApiResults.NotFound(request, $"Schedule '{id}' not found");
-
-						var view = new ScheduleView(updated, CortanaKernel.Domain.Scheduling.ScheduleTiming.NextRun(updated, DateTimeOffset.Now));
-						return ApiResults.Ok(request, Describe(view), view);
+						if (schedules.Get(id) is null) return ApiResults.NotFound(request, $"Schedule '{id}' not found");
+						return ApiResults.From(request, schedules.SetEnabled(id, body.Command.Equals("enable", StringComparison.OrdinalIgnoreCase)).Map(schedules.View), Describe);
 
 					case "run":
 						return ApiResults.From(request, await schedules.RunNow(id));
@@ -60,9 +49,9 @@ public static class ScheduleEndpoints
 			.Access(ApiAccess.Sensitive).WithSummary("Runs a schedule now, or turns it on and off");
 
 		group.MapDelete("/{id}", (string id, ScheduleService schedules, HttpRequest request) =>
-				schedules.Delete(id)
-					? ApiResults.Message(request, $"Schedule '{id}' deleted")
-					: ApiResults.NotFound(request, $"Schedule '{id}' not found"))
+				schedules.Get(id) is null
+					? ApiResults.NotFound(request, $"Schedule '{id}' not found")
+					: ApiResults.From(request, schedules.Delete(id)))
 			.Access(ApiAccess.Sensitive).WithSummary("Removes a schedule");
 	}
 

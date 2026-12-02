@@ -44,7 +44,7 @@ public sealed class GeminiProvider(ModelCatalogue catalogue, AiSettingsStore set
 			if (!name.Replace(" ", "").Equals(cleaned, StringComparison.OrdinalIgnoreCase) &&
 				!family.ToString().Equals(cleaned, StringComparison.OrdinalIgnoreCase)) continue;
 
-			settings.SetModel(family.ToString());
+			if (!settings.SetModel(family.ToString())) return Result.Fail<string>("Could not save the selected model");
 			return Result.Ok($"Model set to {name} ({catalogue.Current(family)})");
 		}
 

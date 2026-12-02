@@ -1,5 +1,4 @@
 using CortanaKernel.Domain.Settings;
-using System.Collections.Concurrent;
 using CortanaKernel.Domain.Ai;
 using CortanaKernel.Domain.Common;
 using CortanaLib.Contracts;
@@ -27,7 +26,7 @@ public sealed class AiService(
 	private const string ReadOnlyNote =
 		"- In this conversation your tools are read-only: you can look at the house and the computer but not change them. If someone asks you to switch something, say you cannot from here.";
 
-	private readonly ConcurrentDictionary<string, SemaphoreSlim> _turnLocks = new();
+	private readonly ConversationTurns _turns = new();
 
 	public bool IsConfigured => provider.IsConfigured;
 
@@ -93,24 +92,26 @@ public sealed class AiService(
 			? message.Text[(message.Author.Length + 2)..]
 			: message.Text;
 
-	/// Cortana speaking first: the turn is stored so the dashboard shows it like any other
-	public void Append(string conversation, string text)
-	{
-		Conversation? current = conversations.Load(conversation);
-		DateTimeOffset now = DateTimeOffset.Now;
+	/// Store an unsolicited turn with the same ordering as a normal chat turn.
+	public Task<bool> Append(string conversation, string text, CancellationToken token) =>
+		_turns.Run(conversation, () =>
+		{
+			Conversation? current = conversations.Load(conversation);
+			DateTimeOffset now = DateTimeOffset.Now;
 
-		conversations.Save(new Conversation(conversation,
-			[.. current?.Messages ?? [], new ChatMessage(ChatRole.Assistant, text, now)], now));
+			bool saved = conversations.Save(new Conversation(conversation,
+				[.. current?.Messages ?? [], new ChatMessage(ChatRole.Assistant, text, now)], now));
+			if (saved) bus.Publish(new ConversationUpdated(conversation, now));
+			return Task.FromResult(saved);
+		}, token);
 
-		bus.Publish(new ConversationUpdated(conversation, now));
-	}
-
-	public void Forget(string conversation)
-	{
-		conversations.Delete(conversation);
-		bus.Publish(new ConversationUpdated(conversation, DateTimeOffset.Now));
-	}
-
+	public Task<Result<string>> Forget(string conversation, CancellationToken token) =>
+		_turns.Run(conversation, () =>
+		{
+			if (!conversations.Delete(conversation)) return Task.FromResult(Result.Fail<string>("Could not delete the conversation"));
+			bus.Publish(new ConversationUpdated(conversation, DateTimeOffset.Now));
+			return Task.FromResult(Result.Ok($"Conversation '{conversation}' forgotten"));
+		}, token);
 
 	public IReadOnlyList<MemoryEntry> Memories() => memories.All();
 
@@ -186,22 +187,20 @@ public sealed class AiService(
 		if (!provider.IsConfigured) return Result.Fail<string>("No language model is configured");
 		if (string.IsNullOrWhiteSpace(request.Message)) return Result.Fail<string>("Nothing to answer");
 
-		// Turns inside one conversation are sequential, separate conversations run independently
-		SemaphoreSlim gate = _turnLocks.GetOrAdd(request.Conversation, _ => new SemaphoreSlim(1, 1));
-		await gate.WaitAsync(token);
-
 		try
 		{
-			return await Exchange(request, origin, tools, model, token);
+			// A one-shot ask has no shared history to protect.
+			return await _turns.Run(request.Remember ? request.Conversation : null,
+				() => Exchange(request, origin, tools, model, token), token);
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			throw;
 		}
 		catch (Exception ex)
 		{
 			Log.Error("Ai", ex.Message);
 			return Result.Fail<string>("I could not reach my language model");
-		}
-		finally
-		{
-			gate.Release();
 		}
 	}
 
@@ -250,7 +249,9 @@ public sealed class AiService(
 		int keep = settings.Integer(AiSettingKey.RememberedExchanges) * 2;
 		if (messages.Count > keep) messages = [.. messages.Skip(messages.Count - keep)];
 
-		conversations.Save(new Conversation(request.Conversation, messages, DateTimeOffset.Now));
+		if (!conversations.Save(new Conversation(request.Conversation, messages, DateTimeOffset.Now)))
+			return Result.Fail<string>("The assistant replied, but the conversation could not be saved");
+
 		bus.Publish(new ConversationUpdated(request.Conversation, DateTimeOffset.Now));
 
 		return reply;

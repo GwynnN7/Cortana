@@ -72,7 +72,10 @@ public enum ComputerCommand
 	RunShellCommand,
 	LaunchApplication,
 	CloseApplication,
-	SetActivityDetail
+	SetActivityDetail,
+	PauseMedia,
+	PlayMedia,
+	Remind
 }
 
 public enum ServiceId
@@ -118,7 +121,8 @@ public enum NotificationChannel
 {
 	Web,
 	Telegram,
-	Discord
+	Discord,
+	Android
 }
 
 /// Every persisted runtime setting the user can change
@@ -144,7 +148,8 @@ public enum SettingKey
 	HistoryEnabled,
 	WrapupEnabled,
 	VolitionEnabled,
-	MorningGreetingEnabled
+	MorningGreetingEnabled,
+	NotifyAndroid
 }
 
 public enum VideoQuality
@@ -171,5 +176,6 @@ public enum CommandSurface
 	Automation,
 	Scheduler,
 	Startup,
-	Internal
+	Internal,
+	Android
 }

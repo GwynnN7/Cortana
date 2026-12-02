@@ -34,9 +34,14 @@ public static class DeviceEndpoints
 				if (!devices.Known(device)) return ApiResults.NotFound(request, $"Unknown device '{device}'");
 
 				return ApiResults.From(request, devices.Switch(device, action, origin),
-					value => ($"{devices.Describe(device)?.Name ?? device} switched {value}", devices.Describe(device)!));
+					value => ($"{devices.Describe(device)?.Name ?? device}: {value}", devices.Describe(device)!));
 			})
 			.Access(ApiAccess.Sensitive).WithSummary("Switches a device on, off or toggles it")
 			.Produces<DeviceView>();
+
+		group.MapPost("/{id}/desired-state", (string id, SwitchRequest body, DeviceService devices, HttpRequest request) =>
+				ApiResults.From(request, devices.SetDesiredState(id, body.Action, RequestOrigin.From(request))))
+			.Access(ApiAccess.Sensitive).WithSummary("Sets the desired state of a non-pulsed registration by ID");
+
 	}
 }

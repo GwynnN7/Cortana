@@ -22,6 +22,12 @@ public static class PluginEndpoints
 			.Access(ApiAccess.ReadOnly)
 			.WithSummary("Every feature Cortana runs, and whether it is active").Produces<PluginListResponse>();
 
+		group.MapPost("/bot-heartbeat", (BotHeartbeat body, IntegrationHealth health, HttpRequest request) =>
+				health.Report(RequestOrigin.From(request).Surface, body)
+					? ApiResults.Message(request, "Heartbeat recorded")
+					: ApiResults.BadRequest(request, "Only a bot surface can report connection health"))
+			.Access(ApiAccess.ReadOnly).WithSummary("Records bot connection telemetry");
+
 		group.MapPost("/{plugin}", (string plugin, SwitchRequest? body, PluginService plugins, HttpRequest request) =>
 				ApiResults.From(request, plugins.Switch(plugin, body?.Action ?? SwitchAction.Toggle)))
 			.Access(ApiAccess.Sensitive).WithSummary("Turns one feature on or off");

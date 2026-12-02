@@ -10,6 +10,7 @@ public static class Wire
 	public const string Facts = "facts";
 	public const string Ping = "ping";
 	public const string Reply = "reply";
+	public const string ReminderResult = "reminder-result";
 	public const string Activity = "activity";
 	public const string Command = "command";
 	public const string Welcome = "welcome";
@@ -23,7 +24,8 @@ public sealed record SourceHello(
 	SourceKind Kind,
 	IReadOnlyList<string> Outputs,
 	IReadOnlyList<string> Inputs,
-	IReadOnlyDictionary<string, string>? Facts = null);
+	IReadOnlyDictionary<string, string>? Facts = null,
+	IReadOnlyList<string>? Capabilities = null);
 
 /// How a source updates what it says about itself, without reconnecting
 public sealed record SourceDescription(
@@ -37,10 +39,42 @@ public sealed record SourceReading(
 public sealed record SourceWelcome(
 	string Type,
 	bool Accepted,
-	string Detail);
+	string Detail,
+	bool TypedFacts = false);
 
 public sealed record SourceCommand(
 	string Type,
 	string Id,
 	string Device,
 	string State);
+
+public sealed record AgentCommand(string Id, string Command, string Argument, DateTimeOffset? ExpiresAt = null);
+
+public sealed record AgentReply(string Type, string Id, string Text, DesktopCommandStatus? Status = null);
+
+public sealed record AgentActivity(string Type, DesktopActivity Activity);
+
+public enum DesktopCommandStatus
+{
+	Sent,
+	Completed,
+	Disconnected,
+	TimedOut,
+	Failed,
+	Unsupported,
+	NoPlayer,
+	Canceled,
+	Dismissed,
+	Expired
+}
+
+public sealed record DesktopCommandOutcome(string Command, DesktopCommandStatus Status, string Detail, DateTimeOffset At);
+
+public sealed record DesktopLinkView(
+	bool Connected,
+	DateTimeOffset? ConnectedSince,
+	DateTimeOffset? LastReadingAt,
+	DateTimeOffset? LastFactsAt,
+	IReadOnlyDictionary<string, double> LastReadings,
+	DesktopCommandOutcome? LastCommand,
+	IReadOnlyList<string> Capabilities);

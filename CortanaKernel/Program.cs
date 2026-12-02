@@ -23,7 +23,6 @@ using CortanaKernel.Infrastructure.Raspberry;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
 using CortanaLib.Runtime;
-using Microsoft.Extensions.Primitives;
 using Scalar.AspNetCore;
 
 CortanaEnvironment.Load();
@@ -110,12 +109,16 @@ builder.Services.AddSingleton<AiService>();
 
 builder.Services.AddSingleton<INotificationSink, WebPushSink>();
 builder.Services.AddSingleton<INotificationSink>(provider =>
+	new StreamNotificationSink(NotificationChannel.Android, provider.GetRequiredService<StateBroadcaster>()));
+builder.Services.AddSingleton<INotificationSink>(provider =>
 	new StreamNotificationSink(NotificationChannel.Telegram, provider.GetRequiredService<StateBroadcaster>()));
 builder.Services.AddSingleton<INotificationSink>(provider =>
 	new StreamNotificationSink(NotificationChannel.Discord, provider.GetRequiredService<StateBroadcaster>()));
 
 // ---------- long-running work ----------
 builder.Services.AddSingleton<AutomationService>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IntegrationHealth>();
 builder.Services.AddSingleton<ScheduleService>();
 builder.Services.AddSingleton<MetricsService>();
 builder.Services.AddSingleton<HistoryService>();
@@ -135,33 +138,10 @@ ApiKeyGate gate = ApiKeyGate.FromEnvironment();
 
 app.UseRouting();
 app.UseCors("Cortana");
-app.Use(async (context, next) =>
-{
-	ApiAccess access = context.GetEndpoint()?.Metadata.GetMetadata<ApiAccessMetadata>()?.Access ?? ApiAccess.Public;
+app.UseCortanaApiAccess(gate);
 
-	if (access == ApiAccess.Public || HttpMethods.IsOptions(context.Request.Method))
-	{
-		await next(context);
-		return;
-	}
-
-	if (!gate.IsConfigured)
-	{
-		await Deny(context, StatusCodes.Status503ServiceUnavailable, "CORTANA_API_KEY is not configured on the server, so this route is disabled");
-		return;
-	}
-
-	if (!context.Request.Headers.TryGetValue("X-Api-Key", out StringValues provided) || !gate.Matches(provided))
-	{
-		await Deny(context, StatusCodes.Status401Unauthorized, "A valid X-Api-Key header is required");
-		return;
-	}
-
-	await next(context);
-});
-
-app.MapOpenApi();
-app.MapScalarApiReference();
+app.MapOpenApi().Access(ApiAccess.Public);
+app.MapScalarApiReference().Access(ApiAccess.Public);
 
 app.MapHomeEndpoints();
 app.MapDeviceEndpoints();
@@ -210,20 +190,3 @@ app.Services.GetRequiredService<DeviceService>().Restore();
 await app.RunAsync();
 Log.Write("Kernel", "Stopped");
 return;
-
-static async Task Deny(HttpContext context, int status, string detail)
-{
-	context.Response.StatusCode = status;
-
-	if (context.Request.Headers.Accept.Contains("text/plain"))
-	{
-		context.Response.ContentType = "text/plain";
-		await context.Response.WriteAsync(detail);
-		return;
-	}
-
-	context.Response.ContentType = "application/problem+json";
-	await context.Response.WriteAsJsonAsync(
-		new ProblemResponse(status == StatusCodes.Status401Unauthorized ? "Unauthorized" : "Unavailable", status, detail, context.Request.Path),
-		CortanaEnvironment.WireJson);
-}

@@ -56,9 +56,9 @@ public sealed class PluginService(
 			new("push", "Push", "The status notification",
 				settings.Flag(SettingKey.NotifyWeb), true,
 				settings.Flag(SettingKey.NotifyWeb) ? "web push on" : "web push off"),
-			new("telegram", "Telegram", "The Telegram bot",
+			new("telegram", "Telegram notifications", "Outbound alerts",
 				settings.Flag(SettingKey.NotifyTelegram), true, ""),
-			new("discord", "Discord", "The Discord bot",
+			new("discord", "Discord notifications", "Outbound alerts",
 				settings.Flag(SettingKey.NotifyDiscord), true, "")
 		];
 	}

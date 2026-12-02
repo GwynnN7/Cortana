@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using CortanaLib.Primitives;
+using CortanaLib.Contracts;
 using CortanaLib.Runtime;
 
 namespace CortanaDesktop;
@@ -9,6 +10,8 @@ internal static class DesktopOs
 {
 	private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(18);
 	private static readonly bool OnWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+
+	public static Task<AgentReply> ExecuteMedia(string id, ComputerCommand command) => MediaControl.Local.Execute(id, command);
 
 	public static async Task<string> Execute(ComputerCommand command, string argument)
 	{

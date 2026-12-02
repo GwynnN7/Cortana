@@ -17,7 +17,8 @@ public sealed class HistoryService(
 	ActivityRegistry activity,
 	MemoryStore memories,
 	AiSettingsStore aiSettings,
-	SettingsStore flags) : BackgroundService
+	SettingsStore flags,
+	TimeProvider clock) : BackgroundService
 {
 	private const int MaxSamples = 240;
 
@@ -95,7 +96,8 @@ public sealed class HistoryService(
 				repository.Append(Sample());
 				if (DateTimeOffset.Now.Hour == 0 && DateTimeOffset.Now.Minute < every.TotalMinutes)
 				{
-					Summarise(DateOnly.FromDateTime(DateTimeOffset.Now.LocalDateTime).AddDays(-1));
+					Result<DaySummary> summary = Summarise(DateOnly.FromDateTime(clock.GetLocalNow().Date).AddDays(-1));
+					if (!summary.IsOk) Log.Error("History", summary.Error);
 					repository.Prune(aiSettings.Integer(AiSettingKey.HistoryRetentionDays));
 
 					int forgotten = memories.Prune();
@@ -109,122 +111,133 @@ public sealed class HistoryService(
 		}
 	}
 
-	/// Everything worth saying about a stretch of the day, in plain lines an LLM can read
+	/// Everything worth saying about a stretch of the day, in plain lines an LLM can read.
 	public IReadOnlyList<string> Digest(DateTimeOffset from, DateTimeOffset to)
 	{
-		double every = Math.Clamp(aiSettings.Integer(AiSettingKey.HistorySampleMinutes), 1, 60);
+		IReadOnlyList<HistorySample> rows = Rows(from, to);
+		ObservedInterval[] intervals = [.. ObservedHistory.Intervals(rows, from, to)];
 		var lines = new List<string>();
 
 		foreach (VirtualSensor sensor in sensors.Registered)
 		{
-			IReadOnlyList<HistoryPoint> points = repository.Read(sensor.Id, from, to);
-			if (points.Count < 2) continue;
-
 			if (sensor.Kind == ReadingKind.Boolean)
 			{
-				double minutes = points.Count(point => point.Value >= 0.5) * every;
+				double minutes = ObservedHistory.Minutes(intervals, sensor.Id, value => value >= 0.5);
 				if (minutes > 0) lines.Add($"{sensor.Name.ToLowerInvariant()} for {Spell(minutes)}");
 				continue;
 			}
 
+			double[] values = Values(rows.Where(row => row.At >= from && row.At < to), sensor.Id);
+			if (values.Length < 2) continue;
 			string unit = sensor.Unit;
-			lines.Add($"{sensor.Name.ToLowerInvariant()} from {Units.Number(points.Min(point => point.Value))}{unit} " +
-				$"to {Units.Number(points.Max(point => point.Value))}{unit}, " +
-				$"averaging {Units.Number(points.Average(point => point.Value))}{unit}");
+			lines.Add($"{sensor.Name.ToLowerInvariant()} from {Units.Number(values.Min())}{unit} " +
+				$"to {Units.Number(values.Max())}{unit}, averaging {Units.Number(values.Average())}{unit}");
 		}
 
 		foreach (VirtualDevice device in sensors.RegisteredDevices)
 		{
-			IReadOnlyList<HistoryPoint> points = repository.Read(device.Id, from, to);
-			double minutes = points.Count(point => point.Value >= 0.5) * every;
-
+			double minutes = ObservedHistory.Minutes(intervals, device.Id, value => value >= 0.5);
 			if (minutes > 0) lines.Add($"{device.Name.ToLowerInvariant()} on for {Spell(minutes)}");
 		}
 
 		foreach (ActivityCategory category in Enum.GetValues<ActivityCategory>())
 		{
-			double minutes = repository.Read("activity", from, to)
-				.Count(point => Math.Abs(point.Value - (int)category) < 0.5) * every;
-
+			double minutes = ObservedHistory.Minutes(intervals, "activity", value => Math.Abs(value - (int)category) < 0.5);
 			if (minutes > 0) lines.Add($"{category.ToString().ToLowerInvariant()} for {Spell(minutes)}");
 		}
 
-		double music = repository.Read("music", from, to).Count(point => point.Value >= 0.5) * every;
+		double music = ObservedHistory.Minutes(intervals, "music", value => value >= 0.5);
 		if (music > 0) lines.Add($"music playing for {Spell(music)}");
 
+		if (rows.Count == 0) return lines;
+		HistoryCoverage coverage = ObservedHistory.Coverage(rows, intervals, from, to);
+		lines.Add($"Recorded coverage: {coverage.ObservedMinutes:0.#} of {coverage.WindowMinutes:0.#} minutes; {coverage.UncertainTimestamps} uncertain timestamps");
 		return lines;
 	}
 
-	/// The day reduced to numbers and kept, because a rhythm needs a series and prose is not one
-	public DaySummary Summarise(DateOnly day)
-	{
-		var from = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), DateTimeOffset.Now.Offset);
-		DateTimeOffset to = from.AddDays(1);
-		double every = Math.Clamp(aiSettings.Integer(AiSettingKey.HistorySampleMinutes), 1, 60);
+	public Result<DaySummary> Summarise(DateOnly day) => Summarise(day, repository.ReadDay(day));
 
-		IReadOnlyList<HistoryPoint> presence = repository.Read(SensorIds.Presence, from, to);
-		IReadOnlyList<HistoryPoint> computer = repository.Read(DeviceIds.Computer, from, to);
-		IReadOnlyList<HistoryPoint> sleep = repository.Read(SensorIds.Sleep, from, to);
-		IReadOnlyList<HistoryPoint> music = repository.Read("music", from, to);
+	private Result<DaySummary> Summarise(DateOnly day, IReadOnlyList<HistorySample> rows)
+	{
+		TimeZoneInfo zone = clock.LocalTimeZone;
+		var (from, to) = ObservedHistory.Day(day, zone);
+		ObservedInterval[] intervals = [.. ObservedHistory.Intervals(rows, from, to)];
+
+		double Minutes(string metric) => ObservedHistory.Minutes(intervals, metric, value => value >= 0.5);
+		int? Transition(string metric, bool rising) => ObservedHistory.Transition(intervals, metric, zone, rising);
 
 		var byActivity = new Dictionary<string, double>();
 		foreach (ActivityCategory category in Enum.GetValues<ActivityCategory>())
 		{
-			double minutes = repository.Read("activity", from, to)
-				.Count(point => Math.Abs(point.Value - (int)category) < 0.5) * every;
-
-			if (minutes > 0) byActivity[category.ToString()] = Math.Round(minutes, 1);
+			double minutes = ObservedHistory.Minutes(intervals, "activity", value => Math.Abs(value - (int)category) < 0.5);
+			if (minutes > 0) byActivity[category.ToString()] = minutes;
 		}
 
 		var byDevice = new Dictionary<string, double>();
 		foreach (VirtualDevice device in sensors.RegisteredDevices)
 		{
-			double minutes = DayRhythm.Minutes(repository.Read(device.Id, from, to), every);
+			double minutes = Minutes(device.Id);
 			if (minutes > 0) byDevice[device.Id] = minutes;
 		}
 
 		var averages = new Dictionary<string, double>();
 		foreach (VirtualSensor sensor in sensors.Registered.Where(entry => entry.Kind == ReadingKind.Number))
 		{
-			IReadOnlyList<HistoryPoint> points = repository.Read(sensor.Id, from, to);
-			if (points.Count > 1) averages[sensor.Id] = Math.Round(points.Average(point => point.Value), 1);
+			double[] values = Values(rows, sensor.Id);
+			if (values.Length > 1) averages[sensor.Id] = Math.Round(values.Average(), 1);
 		}
 
 		var summary = new DaySummary(day, day.DayOfWeek,
-			DayRhythm.Rose(presence), DayRhythm.Fell(presence),
-			DayRhythm.Rose(computer), DayRhythm.Fell(computer),
-			DayRhythm.Rose(sleep),
-			DayRhythm.Minutes(presence, every),
-			DayRhythm.Minutes(computer, every),
-			DayRhythm.Minutes(music, every),
-			byActivity, byDevice, averages);
+			Transition(SensorIds.Presence, true), Transition(SensorIds.Presence, false),
+			Transition(DeviceIds.Computer, true), Transition(DeviceIds.Computer, false),
+			Transition(SensorIds.Sleep, true),
+			Minutes(SensorIds.Presence), Minutes(DeviceIds.Computer), Minutes("music"),
+			byActivity, byDevice, averages, ObservedHistory.Coverage(rows, intervals, from, to));
 
-		rhythm.Save(summary);
-		return summary;
+		return rhythm.Save(summary) ? Result.Ok(summary) : Result.Fail<DaySummary>($"Could not save history summary for {day}");
 	}
 
 	public IReadOnlyList<DaySummary> Days(int days = 30) => rhythm.Load(days);
 
-	/// Days already on disk were never summarised, so a fresh rhythm can be given its head start
-	public int Backfill(int days)
+	public Result<string> Backfill(int days)
 	{
-		DateOnly today = DateOnly.FromDateTime(DateTimeOffset.Now.LocalDateTime);
+		DateOnly today = DateOnly.FromDateTime(clock.GetLocalNow().Date);
 		var written = 0;
 
 		for (var back = 1; back <= Math.Clamp(days, 1, 400); back++)
 		{
 			DateOnly day = today.AddDays(-back);
-			var from = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), DateTimeOffset.Now.Offset);
+			IReadOnlyList<HistorySample> rows = repository.ReadDay(day);
+			if (rows.Count < 2) continue;
 
-			if (repository.Read(SensorIds.Presence, from, from.AddDays(1)).Count < 2
-				&& repository.Read(DeviceIds.Computer, from, from.AddDays(1)).Count < 2) continue;
-
-			Summarise(day);
+			Result<DaySummary> summary = Summarise(day, rows);
+			if (!summary.IsOk) return Result.Fail<string>($"{summary.Error}. {written} day(s) saved");
 			written++;
 		}
 
-		return written;
+		return Result.Ok($"{written} day(s) summarised from what is on disk");
 	}
+
+	public Result<DesktopSessions> Sessions(int days, string roomMetric)
+	{
+		if (Resolve(roomMetric) is not { } metric) return Result.Fail<DesktopSessions>(Unknown(roomMetric));
+		DateTimeOffset to = clock.GetUtcNow();
+		DateTimeOffset from = to.AddDays(-Math.Clamp(days, 1, 30));
+		return Result.Ok(ObservedHistory.Desktop(Rows(from, to), from, to, clock.LocalTimeZone, metric, Unit(metric)));
+	}
+
+	private IReadOnlyList<HistorySample> Rows(DateTimeOffset from, DateTimeOffset to)
+	{
+		TimeZoneInfo zone = clock.LocalTimeZone;
+		var rows = new List<HistorySample>();
+		DateOnly first = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(from, zone).Date);
+		DateOnly last = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(to, zone).Date);
+		for (DateOnly day = first; day <= last; day = day.AddDays(1)) rows.AddRange(repository.ReadDay(day));
+		return rows;
+	}
+
+	private static double[] Values(IEnumerable<HistorySample> rows, string metric) =>
+		[.. rows.Select(row => row.Values.GetValueOrDefault(metric)).OfType<double>()];
 
 	/// How today compares with the usual for this weekday, which is what makes a remark worth making
 	public RhythmView Rhythm(string metric, int weeks = 8)
@@ -351,8 +364,8 @@ public sealed class HistoryService(
 		foreach (VirtualSensor sensor in sensors.Registered)
 			values[sensor.Id] = sensors.Read(sensor.Id)?.Value;
 
-		foreach (VirtualDevice device in sensors.RegisteredDevices)
-			values[device.Id] = devices.State(device.Id) == PowerState.On ? 1 : 0;
+		foreach (DeviceView device in devices.All())
+			values[device.Device] = device.Uncertain ? null : device.State == PowerState.On ? 1 : 0;
 
 		values["activity"] = activity.Current is { } doing ? (int)doing.Category : null;
 		values["music"] = activity.Current?.Playing is { } playing ? playing.Paused ? 0 : 1 : null;

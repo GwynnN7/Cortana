@@ -5,7 +5,7 @@ namespace CortanaKernel.Domain.Volition;
 public interface IVolitionRepository
 {
 	VolitionState Load();
-	void Save(VolitionState state);
+	bool Save(VolitionState state);
 }
 
 public sealed class VolitionStore(IVolitionRepository repository)
@@ -18,12 +18,14 @@ public sealed class VolitionStore(IVolitionRepository repository)
 		get { lock (_gate) return _state; }
 	}
 
-	public void Update(Func<VolitionState, VolitionState> change)
+	public bool Update(Func<VolitionState, VolitionState> change)
 	{
 		lock (_gate)
 		{
-			_state = change(_state);
-			repository.Save(_state);
+			VolitionState next = change(_state);
+			if (!repository.Save(next)) return false;
+			_state = next;
+			return true;
 		}
 	}
 }

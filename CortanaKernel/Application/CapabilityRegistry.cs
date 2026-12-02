@@ -354,7 +354,7 @@ public sealed class CapabilityRegistry
 				new AiToolParameter("minimumIntervalSeconds", "For a repeating Event trigger: ignore matching events this soon after the last run", AiParameterType.Integer, false)),
 
 			Management("DeleteSchedule", "Delete a saved schedule by its id.",
-				(arguments, _, _) => Task.FromResult(schedules.Delete(arguments.Text("id")) ? "Deleted" : "No schedule with that id"),
+				(arguments, _, _) => Task.FromResult(schedules.Delete(arguments.Text("id")).ToString()),
 				new AiToolParameter("id", "The schedule id, as shown by GetSchedules", AiParameterType.String, true)),
 
 			Management("ControlService", "Start, stop, restart or update one of Cortana's own services.",

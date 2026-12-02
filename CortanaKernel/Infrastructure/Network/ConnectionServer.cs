@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Text;
 using System.Text.Json;
 using CortanaKernel.Domain.Fabric;
 using CortanaLib.Contracts;
@@ -12,167 +11,104 @@ namespace CortanaKernel.Infrastructure.Network;
 public sealed class ConnectionServer(DesktopComputerEndpoint desktop, StationSource station, Fabric fabric) : BackgroundService
 {
 	private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
-
-	private Socket? _server;
+	private const int MaxHello = 8192;
 
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
 		int port = int.Parse(CortanaEnvironment.Require("CORTANA_TCP_PORT"));
 
-		_server = new Socket(SocketType.Stream, ProtocolType.Tcp);
-		_server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-		_server.Bind(new IPEndPoint(IPAddress.Any, port));
-		_server.Listen(8);
+		using var server = new Socket(SocketType.Stream, ProtocolType.Tcp);
+		server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+		server.Bind(new IPEndPoint(IPAddress.Any, port));
+		server.Listen(8);
 
 		Log.Write("Network", $"Listening for the desktop and the station on port {port}");
 
 		while (!stoppingToken.IsCancellationRequested)
 		{
-			Socket socket;
-			try
-			{
-				socket = await _server.AcceptAsync(stoppingToken);
-			}
-			catch (OperationCanceledException)
-			{
-				return;
-			}
-			catch (Exception ex)
-			{
-				Log.Error("Network", $"Stopped accepting connections: {ex.Message}");
-				return;
-			}
-
-			_ = Task.Run(() => Handshake(socket, stoppingToken), stoppingToken);
+			Socket socket = await server.AcceptAsync(stoppingToken);
+			_ = Task.Run(() => Handshake(socket, stoppingToken));
 		}
 	}
 
-	private async Task Handshake(Socket socket, CancellationToken token)
+	internal async Task Handshake(Socket socket, CancellationToken token)
 	{
+		var peer = new JsonSocket(socket);
+		var bound = false;
+
 		try
 		{
-			byte[] buffer = new byte[1024];
+			socket.SendTimeout = 2000;
 			using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
 			cts.CancelAfter(HandshakeTimeout);
 
-			int received = await socket.ReceiveAsync(buffer, SocketFlags.None, cts.Token);
-			if (received == 0)
+			string? frame = await peer.Read(MaxHello, cts.Token, adjacentObjects: true);
+			if (frame is null) return;
+
+			var hello = JsonSerializer.Deserialize<SourceHello>(frame, CortanaEnvironment.WireJson);
+			if (hello is not { Type: Wire.Hello, Magic: Wire.Magic, Version: > 0, Outputs: not null, Inputs: not null }
+				|| string.IsNullOrWhiteSpace(hello.Source)
+				|| !Enum.IsDefined(hello.Kind)
+				|| hello.Source.Equals(SourceIds.Raspberry, StringComparison.OrdinalIgnoreCase)
+				|| hello.Source.Equals(SourceIds.Kernel, StringComparison.OrdinalIgnoreCase)
+				|| (hello.Kind == SourceKind.Computer) != hello.Source.Equals(SourceIds.Computer, StringComparison.OrdinalIgnoreCase))
 			{
-				socket.Close();
+				peer.Send("FIN");
 				return;
 			}
 
-			string message = Encoding.UTF8.GetString(buffer, 0, received);
-
-			if (Announced(message) is { } hello)
+			peer.Send(JsonSerializer.Serialize(new SourceWelcome(Wire.Welcome, true, "announced", TypedFacts: true), CortanaEnvironment.WireJson));
+			void Announce()
 			{
-				string rest = message[(message.IndexOf('\n') + 1)..];
 				fabric.Announce(new SourceDescriptor(hello.Source, hello.Kind, hello.Outputs, hello.Inputs));
 				fabric.Describe(hello.Source, hello.Facts);
-
-				await socket.SendAsync(Encoding.UTF8.GetBytes(
-					JsonSerializer.Serialize(new SourceWelcome(Wire.Welcome, true, "announced"), CortanaEnvironment.WireJson) + "\n"),
-					SocketFlags.None, token);
-
-				Log.Write("Network", $"{hello.Source} announced {hello.Outputs.Count} output(s) and {hello.Inputs.Count} input(s)");
-
-				if (hello.Kind == SourceKind.Computer) desktop.Bind(socket, rest);
-				else station.Bind(socket, rest, hello.Source);
-				return;
 			}
 
-			Log.Write("Network", $"Rejected a client that did not announce itself: '{Truncate(message)}'");
-			await socket.SendAsync(Encoding.UTF8.GetBytes("FIN\n"), SocketFlags.None, token);
-			socket.Close();
+			Log.Write("Network", $"{hello.Source} announced {hello.Outputs.Count} output(s) and {hello.Inputs.Count} input(s)");
+			if (hello.Kind == SourceKind.Computer) desktop.Bind(peer, hello, Announce, token);
+			else station.Bind(peer, hello.Source, Announce, token);
+
+			bound = true;
 		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested) { }
 		catch (Exception ex)
 		{
-			Log.Error("Network", $"Handshake failed: {ex.Message}");
-			try { socket.Close(); } catch { /* already gone */ }
+			Log.Write("Network", $"Handshake failed: {ex.Message}");
 		}
-	}
-
-	private static SourceHello? Announced(string message)
-	{
-		int newline = message.IndexOf('\n');
-		string first = (newline < 0 ? message : message[..newline]).Trim();
-
-		if (!first.StartsWith('{') || !first.Contains(Wire.Magic, StringComparison.OrdinalIgnoreCase)) return null;
-
-		try
+		finally
 		{
-			SourceHello? hello = JsonSerializer.Deserialize<SourceHello>(first, CortanaEnvironment.WireJson);
-
-			if (hello is null || hello.Magic != Wire.Magic || hello.Source.Length == 0) return null;
-			if (hello.Version > Wire.Version) Log.Write("Network", $"{hello.Source} speaks version {hello.Version}, this Kernel speaks {Wire.Version}");
-
-			return hello;
+			if (!bound) peer.Close();
 		}
-		catch (JsonException ex)
-		{
-			Log.Write("Network", $"Malformed announcement: {ex.Message}");
-			return null;
-		}
-	}
-
-	private static string Truncate(string value) => value.Length <= 40 ? value : string.Concat(value.AsSpan(0, 40), "...");
-
-	public override void Dispose()
-	{
-		_server?.Close();
-		_server = null;
-		base.Dispose();
 	}
 }
 
-/// Shared plumbing for a long-lived client socket
-public abstract class SocketClient
+/// One long-lived connection. Reading starts after the owner has installed it as current.
+public abstract class SocketClient(JsonSocket socket, string name, CancellationToken stoppingToken)
 {
 	private static readonly TimeSpan DropAfter = TimeSpan.FromSeconds(30);
-	private static readonly TimeSpan WatchdogInterval = TimeSpan.FromSeconds(5);
+	private int _closed;
+	private int _parseFailures;
+	private string? _lastFailure;
 
-	private readonly Lock _gate = new();
-	private readonly CancellationTokenSource _lifetime = new();
-	private readonly string _name;
+	public bool Alive => Volatile.Read(ref _closed) == 0;
 
-	private Socket? _socket;
-	private DateTime _lastSeen = DateTime.UtcNow;
+	protected abstract void OnFrame(string frame);
+	protected virtual void OnClosing() { }
+	protected abstract void OnClosed();
 
-	protected SocketClient(Socket socket, string name, string? pending)
-	{
-		_name = name;
-		_socket = socket;
-		_socket.SendTimeout = 2000;
-
-		if (!string.IsNullOrEmpty(pending)) SafeRead(pending);
-
-		_ = Task.Run(ReadLoop);
-		_ = Task.Run(WatchdogLoop);
-	}
-
-	public bool Alive
-	{
-		get { lock (_gate) return _socket != null; }
-	}
-
-	protected abstract void OnData(string chunk);
-
-	protected virtual void OnClosed() { }
+	public void Start(int maxFrame, bool adjacentObjects = false) => _ = ReadLoop(maxFrame, adjacentObjects);
 
 	protected bool Send(string message)
 	{
+		if (!Alive) return false;
 		try
 		{
-			Socket? socket;
-			lock (_gate) socket = _socket;
-			if (socket == null) return false;
-
-			socket.Send(Encoding.UTF8.GetBytes(message));
+			socket.Send(message);
 			return true;
 		}
 		catch (Exception ex)
 		{
-			Log.Error(_name, $"Write failed: {ex.Message}");
+			Log.Write(name, $"Write failed: {ex.Message}");
 			Close();
 			return false;
 		}
@@ -180,75 +116,52 @@ public abstract class SocketClient
 
 	public void Close()
 	{
-		lock (_gate)
-		{
-			if (_socket == null) return;
-
-			try { _socket.Shutdown(SocketShutdown.Both); } catch { /* already gone */ }
-			_socket.Close();
-			_socket = null;
-		}
-
-		try { _lifetime.Cancel(); } catch (ObjectDisposedException) { }
-		OnClosed();
+		if (Interlocked.Exchange(ref _closed, 1) != 0) return;
+		socket.Close();
+		OnClosing();
 	}
 
-	private async Task ReadLoop()
+	private async Task ReadLoop(int maxFrame, bool adjacentObjects)
 	{
-		byte[] buffer = new byte[4096];
-
+		using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
 		try
 		{
-			while (!_lifetime.IsCancellationRequested)
+			while (Alive)
 			{
-				Socket? socket;
-				lock (_gate) socket = _socket;
-				if (socket == null) break;
+				deadline.CancelAfter(DropAfter);
+				string? frame = await socket.Read(maxFrame, deadline.Token, adjacentObjects);
+				deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+				if (frame is null || !Alive) break;
 
-				int received = await socket.ReceiveAsync(buffer, SocketFlags.None, _lifetime.Token);
-				if (received == 0) break;
-
-				_lastSeen = DateTime.UtcNow;
-				SafeRead(Encoding.UTF8.GetString(buffer, 0, received));
+				try
+				{
+					OnFrame(frame);
+				}
+				catch (JsonException ex)
+				{
+					_lastFailure = ex.Message;
+					_parseFailures++;
+					if (_parseFailures == 100) ReportParseFailures();
+				}
 			}
 		}
-		catch (OperationCanceledException) { }
-		catch (Exception ex)
+		catch (Exception ex) when (ex is not OperationCanceledException && Alive)
 		{
-			Log.Write(_name, $"The read loop ended: {ex.Message}");
+			Log.Write(name, $"The read loop ended: {ex.Message}");
 		}
+		catch (Exception) when (!Alive || deadline.IsCancellationRequested) { }
 		finally
 		{
+			ReportParseFailures();
 			Close();
+			OnClosed();
 		}
 	}
 
-	private async Task WatchdogLoop()
+	private void ReportParseFailures()
 	{
-		try
-		{
-			while (!_lifetime.IsCancellationRequested)
-			{
-				await Task.Delay(WatchdogInterval, _lifetime.Token);
-				if (DateTime.UtcNow - _lastSeen <= DropAfter) continue;
-
-				Log.Write(_name, $"Silent for {DropAfter.TotalSeconds:0}s, dropping the connection");
-				Close();
-				return;
-			}
-		}
-		catch (OperationCanceledException) { }
-	}
-
-	private void SafeRead(string chunk)
-	{
-		try
-		{
-			OnData(chunk);
-		}
-		catch (Exception ex)
-		{
-			Log.Error(_name, $"Could not handle a message: {ex.Message}");
-		}
+		if (_parseFailures == 0) return;
+		Log.Write(name, $"Ignored {_parseFailures} malformed frame(s). Last failure: {_lastFailure}");
+		_parseFailures = 0;
 	}
 }

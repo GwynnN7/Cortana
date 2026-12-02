@@ -1,7 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.Net.Sockets;
-using System.Text;
 using System.Text.Json;
 using CortanaKernel.Application;
 using CortanaKernel.Domain.Fabric;
@@ -12,194 +9,221 @@ using CortanaLib.Runtime;
 
 namespace CortanaKernel.Infrastructure.Network;
 
-/// Wire format between the Kernel and the desktop agent
-public sealed record AgentCommand(string Id, string Command, string Argument);
-
-public sealed record AgentMessage(string Type, string Id = "", string Text = "", DesktopActivity? Activity = null,
-	IReadOnlyDictionary<string, double>? Values = null, IReadOnlyDictionary<string, string>? Facts = null);
-
-public sealed class DesktopComputerEndpoint(IComputerPresence presence, RaspberryHost host) : IComputerEndpoint
+public sealed class DesktopComputerEndpoint : IComputerEndpoint
 {
 	private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(25);
-	private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1.5);
-	private static readonly TimeSpan MaxShutdownWait = TimeSpan.FromSeconds(100);
+	private static readonly TimeSpan ReminderLifetime = TimeSpan.FromSeconds(25);
 
+	private readonly IComputerPresence _presence;
+	private readonly Func<Result<string>> _wake;
 	private readonly Lock _gate = new();
-	private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _pending = new();
+	private readonly Lock _viewGate = new();
+	private volatile AgentConnection? _connection;
+	private long _generation;
+	private volatile DesktopLinkView _view = new(false, null, null, null, new Dictionary<string, double>(), null, []);
 
-	private AgentConnection? _connection;
+	public DesktopComputerEndpoint(IComputerPresence presence, RaspberryHost host)
+		: this(presence, () => host.WakeComputer(host.Profile.DesktopMac)) { }
 
-	public bool Connected
+	internal DesktopComputerEndpoint(IComputerPresence presence, Func<Result<string>> wake)
 	{
-		get { lock (_gate) return _connection is { Alive: true }; }
+		_presence = presence;
+		_wake = wake;
 	}
 
-	public void Bind(Socket socket, string pending)
+	public bool CanVerifyShutdown => false;
+
+	public bool Connected => _connection is { Alive: true };
+
+	public DesktopLinkView View
+	{
+		get
+		{
+			DesktopLinkView view = _view;
+			return Connected && view.Connected ? view : view with { Connected = false, ConnectedSince = null, Capabilities = [] };
+		}
+	}
+
+	internal void Bind(JsonSocket socket, SourceHello hello, Action announce, CancellationToken token)
 	{
 		AgentConnection? previous;
-		var connection = new AgentConnection(socket, pending, Dispatch, Dropped);
+		var connection = new AgentConnection(socket, hello.Capabilities ?? [], Dispatch, Dropped, token);
 
 		lock (_gate)
 		{
-			previous = _connection;
-			_connection = connection;
+			announce();
+			lock (_viewGate)
+			{
+				previous = _connection;
+				_connection = connection;
+				_generation++;
+				var now = DateTimeOffset.UtcNow;
+				_view = _view with
+				{
+					Connected = true,
+					ConnectedSince = now,
+					LastFactsAt = hello.Facts is { Count: > 0 } ? now : _view.LastFactsAt,
+					Capabilities = connection.Capabilities
+				};
+			}
+			_presence.Changed(true);
 		}
 
 		previous?.Close();
-		presence.Changed(true);
+		connection.Start(65536);
 	}
 
-	public void Disconnect()
-	{
-		AgentConnection? previous;
-		lock (_gate)
-		{
-			previous = _connection;
-			_connection = null;
-		}
-
-		previous?.Close();
-	}
-
-	public Result<string> WakeOnLan() => host.WakeComputer(host.Profile.DesktopMac);
+	public Result<string> WakeOnLan() => _wake();
 
 	public async Task<Result<string>> Send(ComputerCommand command, string argument, CancellationToken token = default)
 	{
 		AgentConnection? connection;
-		lock (_gate) connection = _connection;
+		long generation;
+		lock (_viewGate)
+		{
+			connection = _connection;
+			generation = _generation;
+		}
 
-		if (connection is not { Alive: true }) return Result.Fail<string>("The computer is not connected");
+		Result<string> Finish(DesktopCommandStatus status, string detail)
+		{
+			bool current;
+			lock (_viewGate)
+			{
+				current = _generation == generation;
+				if (current) _view = _view with { LastCommand = new(command.ToString(), status, detail, DateTimeOffset.UtcNow) };
+			}
+			if (current) _presence.LinkChanged();
 
-		var id = Guid.NewGuid().ToString("N")[..8];
-		var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-		_pending[id] = completion;
+			return status is DesktopCommandStatus.Sent or DesktopCommandStatus.Completed
+				? Result.Ok(detail)
+				: Result.Fail<string>(detail);
+		}
+
+		if (token.IsCancellationRequested) return Finish(DesktopCommandStatus.Canceled, "The command was canceled");
+		if (connection is not { Alive: true }) return Finish(DesktopCommandStatus.Disconnected, "The computer is not connected");
+
+		if (command is ComputerCommand.PauseMedia or ComputerCommand.PlayMedia
+			&& !connection.Capabilities.Contains(command.ToString(), StringComparer.OrdinalIgnoreCase))
+			return Finish(DesktopCommandStatus.Unsupported, "This desktop agent does not advertise media controls");
+
+		bool reminder = command == ComputerCommand.Remind;
+		if (reminder && (string.IsNullOrWhiteSpace(argument) || argument.Length > 500))
+			return Finish(DesktopCommandStatus.Failed, "Enter a reminder of up to 500 characters");
+
+		bool actionAvailable = reminder && connection.Capabilities.Contains(nameof(ComputerCommand.Remind), StringComparer.OrdinalIgnoreCase);
+		ComputerCommand sent = reminder && !actionAvailable ? ComputerCommand.Notify : command;
+		DateTimeOffset? expiresAt = actionAvailable ? DateTimeOffset.UtcNow + ReminderLifetime : null;
+		var id = Guid.NewGuid().ToString("N");
+		var completion = new TaskCompletionSource<AgentReply?>(TaskCreationOptions.RunContinuationsAsynchronously);
+		connection.Pending[id] = new PendingReply(completion, expiresAt);
 
 		try
 		{
-			if (!connection.Send(new AgentCommand(id, command.ToString(), argument)))
-				return Result.Fail<string>("Could not reach the computer");
+			if (!connection.Write(new AgentCommand(id, sent.ToString(), argument, expiresAt)))
+				return Finish(DesktopCommandStatus.Disconnected, "Could not reach the computer");
 
-			// Fire-and-forget commands do not keep the caller waiting for powering down
-			if (command is ComputerCommand.Shutdown or ComputerCommand.Suspend or ComputerCommand.Reboot
+			// A power command can stop the agent before it can reply.
+			if (sent is ComputerCommand.Shutdown or ComputerCommand.Suspend or ComputerCommand.Reboot
 				or ComputerCommand.BootIntoOtherOperatingSystem or ComputerCommand.Notify)
-				return Result.Ok($"{command} sent to the computer");
+				return Finish(DesktopCommandStatus.Sent, reminder
+					? "Plain notification sent. The agent has no reminder action"
+					: $"{command} sent to the computer");
 
-			using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-			cts.CancelAfter(ReplyTimeout);
-			await using CancellationTokenRegistration registration = cts.Token.Register(() => completion.TrySetCanceled());
-
-			return Result.Ok(await completion.Task);
+			AgentReply? reply = await completion.Task.WaitAsync(actionAvailable ? ReminderLifetime + TimeSpan.FromSeconds(2) : ReplyTimeout, token);
+			return reply is null
+				? Finish(DesktopCommandStatus.Disconnected, "The computer disconnected before replying")
+				: Finish(reply.Status ?? DesktopCommandStatus.Completed, reply.Text);
+		}
+		catch (TimeoutException)
+		{
+			return Finish(DesktopCommandStatus.TimedOut, "The computer did not reply in time");
 		}
 		catch (OperationCanceledException)
 		{
-			return Result.Fail<string>("The computer did not answer, it may have just disconnected");
+			return Finish(DesktopCommandStatus.Canceled, "The command was canceled");
 		}
 		finally
 		{
-			_pending.TryRemove(id, out _);
+			connection.Pending.TryRemove(id, out _);
 		}
 	}
 
-	/// The agent process dies before powering down, so also ping the address and then wait out a configured time
-	public async Task WaitUntilPoweredOff(TimeSpan grace, CancellationToken token = default)
-	{
-		string address = host.Profile.DesktopIp;
+	public Task WaitUntilPoweredOff(TimeSpan grace, CancellationToken token = default) =>
+		Task.FromException(new InvalidOperationException("The desktop cannot verify OS shutdown. Its supply has been left on"));
 
-		await Task.Delay(TimeSpan.FromSeconds(1), token);
-		await WaitForPowerOff(() => Connected || RaspberryHost.Ping(address), grace, MaxShutdownWait, PollInterval, token);
-	}
-
-	private static async Task WaitForPowerOff(Func<bool> online, TimeSpan grace, TimeSpan timeout,
-		TimeSpan poll, CancellationToken token = default)
+	private void Dispatch(AgentConnection connection, string frame)
 	{
-		long start = Stopwatch.GetTimestamp();
-		while (online())
+		using JsonDocument document = JsonDocument.Parse(frame);
+		JsonElement root = document.RootElement;
+		if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("type", out JsonElement type) || type.ValueKind != JsonValueKind.String)
+			throw new JsonException("Missing frame type");
+
+		lock (_gate)
 		{
-			if (Stopwatch.GetElapsedTime(start) >= timeout)
-				throw new TimeoutException("The computer did not shut down; its power has been left on");
-			await Task.Delay(poll, token);
-		}
+			if (!ReferenceEquals(_connection, connection) || !connection.Alive) return;
 
-		await Task.Delay(grace, token);
-		if (online()) throw new InvalidOperationException("The computer came back online; its power has been left on");
-	}
-
-	private void Dispatch(AgentMessage message)
-	{
-		switch (message.Type)
-		{
-			case "reply" when _pending.TryRemove(message.Id, out TaskCompletionSource<string>? completion):
-				completion.TrySetResult(message.Text);
-				break;
-			case "activity" when message.Activity is not null:
-				presence.ActivityChanged(message.Activity);
-				break;
-			case Wire.Reading when message.Values is not null:
-				presence.Observed(message.Values);
-				break;
-			case Wire.Facts when message.Facts is not null:
-				presence.Described(message.Facts);
-				break;
+			switch (type.GetString())
+			{
+				case Wire.Reply or Wire.ReminderResult
+					when root.Deserialize<AgentReply>(CortanaEnvironment.WireJson) is { Id: not null, Text: not null } reply:
+					if (!connection.Pending.TryGetValue(reply.Id, out PendingReply? pending)
+						|| (reply.Type == Wire.ReminderResult) != pending.ExpiresAt.HasValue
+						|| !connection.Pending.TryRemove(reply.Id, out _)) break;
+					if (pending.ExpiresAt is { } expires && expires <= DateTimeOffset.UtcNow)
+						reply = reply with { Status = DesktopCommandStatus.Expired, Text = "The reminder expired" };
+					pending.Completion.TrySetResult(reply);
+					break;
+				case Wire.Activity when root.Deserialize<AgentActivity>(CortanaEnvironment.WireJson)?.Activity is { } activity:
+					_presence.ActivityChanged(activity);
+					break;
+				case Wire.Reading when root.Deserialize<SourceReading>(CortanaEnvironment.WireJson)?.Values is { Count: > 0 } values:
+					lock (_viewGate)
+					{
+						if (values.Any(value => value.Key is not ("at_desk" or "locked")))
+							_view = _view with { LastReadingAt = DateTimeOffset.UtcNow, LastReadings = values };
+					}
+					_presence.Observed(values);
+					break;
+				case Wire.Facts when root.Deserialize<SourceDescription>(CortanaEnvironment.WireJson)?.Values is { Count: > 0 } facts:
+					lock (_viewGate) _view = _view with { LastFactsAt = DateTimeOffset.UtcNow };
+					_presence.Described(facts);
+					_presence.LinkChanged();
+					break;
+			}
 		}
 	}
 
 	private void Dropped(AgentConnection connection)
 	{
-		bool wasCurrent;
 		lock (_gate)
 		{
-			wasCurrent = ReferenceEquals(_connection, connection);
-			if (wasCurrent) _connection = null;
+			lock (_viewGate)
+			{
+				if (!ReferenceEquals(_connection, connection)) return;
+				_connection = null;
+				_view = _view with { Connected = false, ConnectedSince = null, Capabilities = [] };
+			}
+			_presence.Changed(false);
 		}
-
-		foreach (TaskCompletionSource<string> completion in _pending.Values) completion.TrySetCanceled();
-		_pending.Clear();
-
-		if (wasCurrent) presence.Changed(false);
 	}
 
-	private sealed class AgentConnection(Socket socket, string pending, Action<AgentMessage> dispatch, Action<AgentConnection> dropped)
-		: SocketClient(socket, "Computer", pending)
+	private sealed record PendingReply(TaskCompletionSource<AgentReply?> Completion, DateTimeOffset? ExpiresAt);
+
+	private sealed class AgentConnection(JsonSocket socket, IReadOnlyList<string> capabilities, Action<AgentConnection, string> dispatch,
+		Action<AgentConnection> dropped, CancellationToken token) : SocketClient(socket, "Computer", token)
 	{
-		private readonly StringBuilder _buffer = new();
+		public IReadOnlyList<string> Capabilities { get; } = capabilities;
 
-		public bool Send(AgentCommand command) => Send(JsonSerializer.Serialize(command, CortanaEnvironment.WireJson) + "\n");
+		public ConcurrentDictionary<string, PendingReply> Pending { get; } = new();
 
-		protected override void OnData(string chunk)
+		public bool Write(AgentCommand command) => Send(JsonSerializer.Serialize(command, CortanaEnvironment.WireJson));
+
+		protected override void OnFrame(string frame) => dispatch(this, frame);
+
+		protected override void OnClosing()
 		{
-			lock (_buffer)
-			{
-				_buffer.Append(chunk);
-				string text = _buffer.ToString();
-
-				int newline;
-				var consumed = 0;
-				while ((newline = text.IndexOf('\n', consumed)) >= 0)
-				{
-					string line = text[consumed..newline].Trim('\r', ' ');
-					consumed = newline + 1;
-					if (line.Length > 0) Handle(line);
-				}
-
-				_buffer.Remove(0, consumed);
-				if (_buffer.Length > 65536) _buffer.Clear();
-			}
-		}
-
-		private void Handle(string line)
-		{
-			// Anything that is not a JSON object doesn't count
-			if (!line.StartsWith('{')) return;
-
-			try
-			{
-				AgentMessage? message = JsonSerializer.Deserialize<AgentMessage>(line, CortanaEnvironment.WireJson);
-				if (message != null && message.Type != "ping") dispatch(message);
-			}
-			catch (JsonException ex)
-			{
-				Log.Write("Computer", $"Dropping a malformed message: {ex.Message}");
-			}
+			foreach (PendingReply reply in Pending.Values) reply.Completion.TrySetResult(null);
 		}
 
 		protected override void OnClosed() => dropped(this);

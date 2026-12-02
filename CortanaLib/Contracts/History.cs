@@ -1,6 +1,6 @@
 namespace CortanaLib.Contracts;
 
-public sealed record HistoryPoint(DateTimeOffset At, double Value);
+public sealed record HistoryPoint(DateTimeOffset At, double Value, bool TimeUncertain = false);
 
 public sealed record HistorySeries(
 	string Metric,
@@ -91,7 +91,8 @@ public sealed record DaySummary(
 	double MusicMinutes,
 	IReadOnlyDictionary<string, double> ActivityMinutes,
 	IReadOnlyDictionary<string, double> DeviceMinutes,
-	IReadOnlyDictionary<string, double> SensorAverages);
+	IReadOnlyDictionary<string, double> SensorAverages,
+	HistoryCoverage? Coverage = null);
 
 public sealed record RhythmView(
 	string Metric,
@@ -101,3 +102,14 @@ public sealed record RhythmView(
 	string Summary);
 
 public sealed record DaySummaryListResponse(IReadOnlyList<DaySummary> Days);
+
+
+public sealed record HistoryCoverage(double ObservedMinutes, double WindowMinutes, int UncertainTimestamps);
+
+public sealed record DesktopSession(ActivityCategory Category, DateTimeOffset Start, DateTimeOffset End,
+	double ObservedMinutes, string RoomMetric, string RoomUnit, double? RoomChange);
+
+public sealed record DesktopHour(DayOfWeek Weekday, int Hour, double ObservedMinutes, double CodingMinutes, double GamingMinutes);
+
+public sealed record DesktopSessions(DateTimeOffset From, DateTimeOffset To, HistoryCoverage Coverage,
+	IReadOnlyList<DesktopSession> Sessions, IReadOnlyList<DesktopHour> Hours);

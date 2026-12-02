@@ -38,6 +38,8 @@ public static class FabricEndpoints
 
 		registrations.MapGet("", (Fabric fabric, HttpRequest request) =>
 			{
+				if (fabric.RegistrationIssue is { } issue) return ApiResults.Unavailable(request, issue);
+
 				var all = new Registrations(
 					[.. fabric.Devices(_ => null).Select(view => fabric.Device(view.Device)!)],
 					fabric.Declared,
@@ -72,27 +74,40 @@ public static class FabricEndpoints
 				Result<string> removed = fabric.Unregister(id);
 				if (!removed.IsOk) return ApiResults.From(request, removed);
 
-				string[] cascade = [.. binds.Purge(id, id), .. alerts.Purge(id)];
+				Result<IReadOnlyList<string>> bindCleanup = binds.Purge(id, id);
+				Result<IReadOnlyList<string>> warningCleanup = alerts.Purge(id);
 				automation.Engine.Evaluate();
+				if (!bindCleanup.IsOk || !warningCleanup.IsOk)
+				{
+					string failure = string.Join(". ", new[] { bindCleanup.Error, warningCleanup.Error }.Where(error => error.Length > 0));
+					return ApiResults.Unavailable(request, $"{removed.Value}. {failure}");
+				}
 
+				string[] cascade = [.. bindCleanup.Value, .. warningCleanup.Value];
 				return ApiResults.From(request, Result.Ok(cascade.Length == 0
 					? removed.Value
 					: $"{removed.Value}, and {string.Join("; ", cascade)}"));
 			})
 			.Access(ApiAccess.Sensitive).WithSummary("Remove a virtual device or sensor, and anything bound to it");
 
-		app.MapGet("/layout", (JsonLayoutRepository layout, HttpRequest request) =>
+		app.MapGet("/layout", (JsonLayoutRepository layout, Fabric fabric, HttpRequest request) =>
 			{
-				DashboardLayout current = layout.Load();
+				Result<DashboardLayout?> stored = layout.Load();
+				if (!stored.IsOk) return ApiResults.Unavailable(request, "Could not read the dashboard layout");
+
+				DashboardLayout current = stored.Value ?? new DashboardLayout(
+					[.. fabric.Registered.Where(sensor => sensor.Source == SourceIds.Station).Select(sensor => sensor.Id)],
+					[.. fabric.RegisteredDevices.Select(device => device.Id)]);
 				return ApiResults.Ok(request, $"{current.Sensors.Count} sensors, {current.Devices.Count} devices on the dashboard", current);
 			})
 			.Access(ApiAccess.ReadOnly).WithTags("Fabric").WithSummary("What the dashboard shows").Produces<DashboardLayout>();
 
 		app.MapPost("/layout", (DashboardLayout body, JsonLayoutRepository layout, HttpRequest request) =>
-			{
-				layout.Save(body);
-				return ApiResults.Message(request, "Dashboard updated");
-			})
+				body is not { Devices: not null, Sensors: not null }
+					? ApiResults.BadRequest(request, "Provide devices and sensors for the dashboard")
+					: layout.Save(body)
+						? ApiResults.Message(request, "Dashboard updated")
+						: ApiResults.Unavailable(request, "Could not save the dashboard layout"))
 			.Access(ApiAccess.Sensitive).WithTags("Fabric").WithSummary("Choose what the dashboard shows");
 
 		RouteGroupBuilder warnings = app.MapGroup("/warnings").WithTags("Fabric");

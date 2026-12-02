@@ -9,7 +9,18 @@ namespace CortanaKernel.Infrastructure.Persistence;
 /// One CSV per day. Small, greppable and fast enough for a few months of samples
 public sealed class CsvHistoryRepository : IHistoryRepository
 {
-	private static readonly string Folder = KernelFiles.Path("History");
+	private readonly string _folder;
+	private readonly TimeZoneInfo _zone;
+	private readonly Action<string, string, bool> _replace;
+
+	public CsvHistoryRepository(TimeProvider clock) : this(KernelFiles.Path("History"), clock.LocalTimeZone, File.Move) { }
+
+	internal CsvHistoryRepository(string folder, TimeZoneInfo zone, Action<string, string, bool>? replace = null)
+	{
+		_folder = folder;
+		_zone = zone;
+		_replace = replace ?? File.Move;
+	}
 
 	private readonly Lock _gate = new();
 
@@ -33,24 +44,24 @@ public sealed class CsvHistoryRepository : IHistoryRepository
 
 	public void Append(HistorySample sample)
 	{
-		string path = PathFor(DateOnly.FromDateTime(sample.At.LocalDateTime));
+		string path = PathFor(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(sample.At, _zone).Date));
 		string[] wanted = [.. sample.Values.Keys];
 
 		lock (_gate)
 		{
-			Directory.CreateDirectory(Folder);
+			Directory.CreateDirectory(_folder);
 
 			string[] columns = File.Exists(path) ? Columns(path) : [];
 			string[] missing = [.. wanted.Where(column => !columns.Contains(column, StringComparer.OrdinalIgnoreCase))];
 
-			if (missing.Length > 0)
+			if (missing.Length > 0 || !File.Exists(path))
 			{
 				columns = [.. columns, .. missing];
 				Widen(path, columns);
 			}
 
 			using var writer = new StreamWriter(path, append: true, Encoding.UTF8);
-			writer.WriteLine(string.Join(",", new[] { sample.At.ToString("s", CultureInfo.InvariantCulture) }
+			writer.WriteLine(string.Join(",", new[] { sample.At.ToString("O", CultureInfo.InvariantCulture) }
 				.Concat(columns.Select(column => sample.Values.GetValueOrDefault(column) is { } value
 					? Math.Round(value, 1).ToString(CultureInfo.InvariantCulture)
 					: ""))));
@@ -58,32 +69,35 @@ public sealed class CsvHistoryRepository : IHistoryRepository
 	}
 
 	/// A day already on disk keeps its rows, they just gain empty cells for the new columns
-	private static void Widen(string path, string[] columns)
+	private void Widen(string path, string[] columns)
 	{
-		string header = "timestamp," + string.Join(",", columns);
-
-		if (!File.Exists(path))
+		string temporary = path + $".{Guid.NewGuid():N}.tmp";
+		try
 		{
-			File.WriteAllText(path, header + Environment.NewLine, Encoding.UTF8);
-			return;
+			using (var writer = new StreamWriter(temporary, append: false, Encoding.UTF8))
+			{
+				writer.WriteLine("timestamp," + string.Join(",", columns));
+				if (File.Exists(path))
+				{
+					foreach (string line in File.ReadLines(path).Skip(1))
+					{
+						if (line.Length == 0) continue;
+						int commas = line.Count(character => character == ',');
+						writer.WriteLine(line + new string(',', Math.Max(0, columns.Length - commas)));
+					}
+				}
+			}
+
+			_replace(temporary, path, true);
 		}
-
-		string[] lines = File.ReadAllLines(path);
-		var rebuilt = new List<string> { header };
-
-		foreach (string line in lines.Skip(1))
+		finally
 		{
-			if (line.Length == 0) continue;
-
-			int cells = line.Split(',').Length;
-			rebuilt.Add(line + new string(',', Math.Max(0, columns.Length + 1 - cells)));
+			File.Delete(temporary);
 		}
-
-		File.WriteAllLines(path, rebuilt, Encoding.UTF8);
 	}
 
-	private static IEnumerable<string> Files() =>
-		Directory.Exists(Folder) ? Directory.EnumerateFiles(Folder, "*.csv").OrderByDescending(file => file) : [];
+	private IEnumerable<string> Files() =>
+		Directory.Exists(_folder) ? Directory.EnumerateFiles(_folder, "*.csv").OrderByDescending(file => file) : [];
 
 	private static string[] Columns(string path)
 	{
@@ -102,50 +116,73 @@ public sealed class CsvHistoryRepository : IHistoryRepository
 	{
 		var points = new List<HistoryPoint>();
 		string wanted = metric.Trim();
+		DateOnly first = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(from, _zone).Date);
+		DateOnly last = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(to, _zone).Date);
+		for (DateOnly day = first; day <= last; day = day.AddDays(1))
+			foreach (HistorySample sample in ReadDay(day))
+				if (sample.At >= from && sample.At <= to && sample.Values.GetValueOrDefault(wanted) is { } value)
+					points.Add(new HistoryPoint(sample.At, value, sample.TimeUncertain));
 
-		for (DateOnly day = DateOnly.FromDateTime(from.LocalDateTime); day <= DateOnly.FromDateTime(to.LocalDateTime); day = day.AddDays(1))
+		return points;
+	}
+
+	public IReadOnlyList<HistorySample> ReadDay(DateOnly day)
+	{
+		string path = PathFor(day);
+		var rows = new List<HistorySample>();
+		lock (_gate)
 		{
-			string path = PathFor(day);
-			if (!File.Exists(path)) continue;
+			if (!File.Exists(path)) return rows;
 
 			try
 			{
-				lock (_gate)
+				using var reader = new StreamReader(path, Encoding.UTF8);
+				string[] columns = reader.ReadLine()?.Split(',') ?? [];
+				while (reader.ReadLine() is { } line)
 				{
-					string[] lines = File.ReadAllLines(path);
-					if (lines.Length < 2) continue;
+					string[] cells = line.Split(',');
+					if (!Timestamp(cells[0], out DateTimeOffset at, out bool uncertain)) continue;
 
-					int column = Array.FindIndex(lines[0].TrimStart('﻿').Split(','),
-						name => name.Equals(wanted, StringComparison.OrdinalIgnoreCase));
-					if (column < 1) continue;
+					var values = new Dictionary<string, double?>(StringComparer.OrdinalIgnoreCase);
+					for (int index = 1; index < Math.Min(columns.Length, cells.Length); index++)
+						if (double.TryParse(cells[index], NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value))
+							values[columns[index]] = value;
 
-					foreach (string line in lines.Skip(1))
-					{
-						string[] cells = line.Split(',');
-						if (cells.Length <= column) continue;
-						if (!DateTimeOffset.TryParse(cells[0], CultureInfo.InvariantCulture, out DateTimeOffset at)) continue;
-						if (at < from || at > to) continue;
-						if (!double.TryParse(cells[column], CultureInfo.InvariantCulture, out double value)) continue;
-
-						points.Add(new HistoryPoint(at, value));
-					}
+					rows.Add(new HistorySample(at, values, uncertain));
 				}
 			}
-			catch (IOException) { }
+			catch (IOException ex)
+			{
+				Log.Error("History", $"Could not read '{day}': {ex.Message}");
+			}
 		}
 
-		return points;
+		return rows;
+	}
+
+	private bool Timestamp(string text, out DateTimeOffset at, out bool uncertain)
+	{
+		uncertain = false;
+		if (DateTime.TryParseExact(text, "s", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime wall))
+		{
+			uncertain = _zone.IsAmbiguousTime(wall) || _zone.IsInvalidTime(wall);
+			TimeSpan offset = _zone.IsAmbiguousTime(wall) ? _zone.GetAmbiguousTimeOffsets(wall).Max() : _zone.GetUtcOffset(wall);
+			at = new DateTimeOffset(wall, offset);
+			return true;
+		}
+
+		return DateTimeOffset.TryParseExact(text, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out at);
 	}
 
 	public void Prune(int retentionDays)
 	{
 		try
 		{
-			if (!Directory.Exists(Folder)) return;
+			if (!Directory.Exists(_folder)) return;
 
 			DateOnly cutoff = DateOnly.FromDateTime(DateTime.Now).AddDays(-Math.Clamp(retentionDays, 1, 3650));
 
-			foreach (string file in Directory.EnumerateFiles(Folder, "*.csv"))
+			foreach (string file in Directory.EnumerateFiles(_folder, "*.csv"))
 			{
 				if (!DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(file), "yyyy-MM-dd", out DateOnly day)) continue;
 				if (day < cutoff) File.Delete(file);
@@ -161,7 +198,7 @@ public sealed class CsvHistoryRepository : IHistoryRepository
 	{
 		try
 		{
-			return Directory.Exists(Folder) ? Directory.EnumerateFiles(Folder, "*.csv").Sum(file => new FileInfo(file).Length) : 0;
+			return Directory.Exists(_folder) ? Directory.EnumerateFiles(_folder, "*.csv").Sum(file => new FileInfo(file).Length) : 0;
 		}
 		catch (Exception)
 		{
@@ -169,5 +206,5 @@ public sealed class CsvHistoryRepository : IHistoryRepository
 		}
 	}
 
-	private static string PathFor(DateOnly day) => Path.Combine(Folder, $"{day:yyyy-MM-dd}.csv");
+	private string PathFor(DateOnly day) => Path.Combine(_folder, $"{day:yyyy-MM-dd}.csv");
 }

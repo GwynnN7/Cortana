@@ -9,7 +9,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-      <Content Include="Storage/**" Exclude="Storage/docs/**" CopyToOutputDirectory="PreserveNewest" />
+      <Content Include="Storage/prompt.txt" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>
@@ -17,4 +17,7 @@
       <PackageReference Include="QRCoder" Version="1.8.0" />
     </ItemGroup>
 
+    <ItemGroup>
+      <InternalsVisibleTo Include="Cortana.Tests" />
+    </ItemGroup>
 </Project>

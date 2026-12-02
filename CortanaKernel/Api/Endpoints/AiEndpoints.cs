@@ -31,11 +31,8 @@ public static class AiEndpoints
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Everything said in one conversation").Produces<ConversationResponse>();
 
-		group.MapDelete("/{conversation}", (string conversation, AiService ai, HttpRequest request) =>
-			{
-				ai.Forget(conversation);
-				return ApiResults.Message(request, $"Conversation '{conversation}' forgotten");
-			})
+		group.MapDelete("/{conversation}", async (string conversation, AiService ai, HttpRequest request, CancellationToken token) =>
+				ApiResults.From(request, await ai.Forget(conversation, token)))
 			.Access(ApiAccess.Sensitive).WithSummary("Forgets one conversation");
 
 		group.MapGet("/prompt", (AiService ai, HttpRequest request) => ApiResults.Message(request, ai.SystemPrompt))

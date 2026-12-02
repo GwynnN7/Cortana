@@ -38,7 +38,7 @@ public static class HistoryEndpoints
 			.Produces<DaySummaryListResponse>();
 
 		group.MapPost("/days", (int? days, HistoryService history, HttpRequest request) =>
-				ApiResults.Message(request, $"{history.Backfill(days ?? 60)} day(s) summarised from what is on disk"))
+				ApiResults.From(request, history.Backfill(days ?? 60)))
 			.Access(ApiAccess.Sensitive).WithSummary("Summarises the days already recorded, for a rhythm to learn from");
 
 		group.MapGet("/rhythm/{metric}", (string metric, int? weeks, HistoryService history, HttpRequest request) =>
@@ -49,6 +49,12 @@ public static class HistoryEndpoints
 			.Access(ApiAccess.ReadOnly)
 			.WithSummary("Today against the usual for this weekday: up, bed, computerOn, computerOff or sleep")
 			.Produces<RhythmView>();
+
+		group.MapGet("/sessions", (int? days, string? room, HistoryService history, HttpRequest request) =>
+				ApiResults.From(request, history.Sessions(days ?? 7, room ?? "temperature"), sessions =>
+					$"{sessions.Sessions.Count} sessions, {sessions.Coverage.ObservedMinutes:0.#} observed minutes"))
+			.Access(ApiAccess.ReadOnly).WithSummary("Coding and gaming sessions with weekday and hour coverage")
+			.Produces<DesktopSessions>();
 
 		group.MapGet("/{metric}", (string metric, int? hours, DateTimeOffset? until, HistoryService history, HttpRequest request) =>
 				ApiResults.From(request, history.Series(metric, hours ?? 24, until), series =>

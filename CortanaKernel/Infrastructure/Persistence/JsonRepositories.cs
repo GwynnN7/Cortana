@@ -34,7 +34,8 @@ public sealed class JsonSettingsRepository : ISettingsRepository
 		return values;
 	}
 
-	public void Save(IReadOnlyDictionary<SettingKey, string> values) => JsonStore.Write(File, values);
+	public bool Save(IReadOnlyDictionary<SettingKey, string> values) =>
+		JsonStore.Write(File, values.ToDictionary(entry => entry.Key.ToString(), entry => entry.Value));
 }
 
 public sealed class JsonAiSettingsRepository : IAiSettingsRepository
@@ -60,7 +61,7 @@ public sealed class JsonAiSettingsRepository : IAiSettingsRepository
 
 	public string LoadModel() => JsonStore.ReadOrNew<Stored>(File).Model;
 
-	public void Save(IReadOnlyDictionary<AiSettingKey, double> values, string model) =>
+	public bool Save(IReadOnlyDictionary<AiSettingKey, double> values, string model) =>
 		JsonStore.Write(File, new Stored(values.ToDictionary(entry => entry.Key.ToString(), entry => entry.Value), model));
 }
 
@@ -70,7 +71,7 @@ public sealed class JsonScheduleRepository : IScheduleRepository
 
 	public IReadOnlyList<Schedule> Load() => JsonStore.Read<List<Schedule>>(File) ?? [];
 
-	public void Save(IReadOnlyList<Schedule> schedules) => JsonStore.Write(File, schedules);
+	public bool Save(IReadOnlyList<Schedule> schedules) => JsonStore.Write(File, schedules);
 }
 
 /// One file per conversation, so `chat` survives a Kernel restart and conversations stay independent
@@ -87,18 +88,19 @@ public sealed class JsonConversationRepository : IConversationRepository
 
 	public Conversation? Load(string id) => JsonStore.Read<Conversation>(PathFor(id));
 
-	public void Save(Conversation conversation) => JsonStore.Write(PathFor(conversation.Id), conversation);
+	public bool Save(Conversation conversation) => JsonStore.Write(PathFor(conversation.Id), conversation);
 
-	public void Delete(string id)
+	public bool Delete(string id)
 	{
 		try
 		{
-			string path = PathFor(id);
-			if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+			System.IO.File.Delete(PathFor(id));
+			return true;
 		}
 		catch (Exception ex)
 		{
 			Log.Error("Conversations", $"Could not delete '{id}': {ex.Message}");
+			return false;
 		}
 	}
 
@@ -140,7 +142,7 @@ public sealed class JsonMemoryRepository : IMemoryRepository
 
 	public IReadOnlyList<MemoryEntry> Load() => JsonStore.Read<List<MemoryEntry>>(Store) ?? [];
 
-	public void Save(IReadOnlyList<MemoryEntry> memories) => JsonStore.Write(Store, memories);
+	public bool Save(IReadOnlyList<MemoryEntry> memories) => JsonStore.Write(Store, memories);
 }
 
 /// One JSON array of days. A year is a few hundred small rows, so it is read whole
@@ -160,7 +162,7 @@ public sealed class JsonRhythmRepository : IRhythmRepository
 		}
 	}
 
-	public void Save(DaySummary day)
+	public bool Save(DaySummary day)
 	{
 		lock (_gate)
 		{
@@ -169,7 +171,7 @@ public sealed class JsonRhythmRepository : IRhythmRepository
 			all.RemoveAll(entry => entry.Day == day.Day);
 			all.Add(day);
 
-			JsonStore.Write(Store, all.OrderByDescending(entry => entry.Day).Take(Keep).OrderBy(entry => entry.Day).ToList());
+			return JsonStore.Write(Store, all.OrderByDescending(entry => entry.Day).Take(Keep).OrderBy(entry => entry.Day).ToList());
 		}
 	}
 }
@@ -180,7 +182,7 @@ public sealed class JsonNoteRepository : INoteRepository
 
 	public IReadOnlyList<Note> Load() => JsonStore.Read<List<Note>>(Store) ?? [];
 
-	public void Save(IReadOnlyList<Note> notes) => JsonStore.Write(Store, notes);
+	public bool Save(IReadOnlyList<Note> notes) => JsonStore.Write(Store, notes);
 }
 
 public sealed class JsonVolitionRepository : IVolitionRepository
@@ -189,7 +191,7 @@ public sealed class JsonVolitionRepository : IVolitionRepository
 
 	public VolitionState Load() => JsonStore.Read<VolitionState>(Store) ?? new VolitionState();
 
-	public void Save(VolitionState state) => JsonStore.Write(Store, state);
+	public bool Save(VolitionState state) => JsonStore.Write(Store, state);
 }
 
 public sealed class JsonFabricRepository : IFabricRepository
@@ -204,18 +206,20 @@ public sealed class JsonFabricRepository : IFabricRepository
 
 	/// A file written before composites existed has no `composites` key at all, and a positional record
 	/// leaves that null rather than empty, so every list is normalised on the way in
-	public Registrations LoadRegistrations()
+	public Result<Registrations> LoadRegistrations()
 	{
-		JsonObject? stored = JsonStore.Read<JsonObject>(Registered);
+		Result<JsonObject?> stored = JsonStore.ReadResult<JsonObject>(Registered);
 		try
 		{
-			return DecodeRegistrations(stored);
+			if (stored.IsOk) return Result.Ok(DecodeRegistrations(stored.Value));
+			Log.Error("Storage", stored.Error);
 		}
-		catch (JsonException ex)
+		catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
 		{
-			Log.Write("Storage", $"Could not read registrations: {ex.Message}");
-			return new Registrations([], [], []);
+			Log.Error("Storage", $"Could not read registrations: {ex.Message}");
 		}
+
+		return Result.Fail<Registrations>("Registrations are unreadable. Repair Registrations.json and restart the Kernel");
 	}
 
 	/// Preserve the user's reporting/holding choices, including the older boolean format. The next
@@ -258,12 +262,18 @@ public sealed class JsonFabricRepository : IFabricRepository
 		return result with { Composites = [.. result.Composites, presence] };
 	}
 
-	public void SaveRegistrations(Registrations registrations) => JsonStore.Write(Registered, registrations);
+	public bool SaveRegistrations(Registrations registrations) => JsonStore.Write(Registered, registrations);
 
-	public IReadOnlyDictionary<string, PowerState> LoadChannels() =>
-		JsonStore.Read<Dictionary<string, PowerState>>(Channels) ?? [];
+	public Result<IReadOnlyDictionary<string, PowerState>> LoadChannels()
+	{
+		Result<Dictionary<string, PowerState>?> stored = JsonStore.ReadResult<Dictionary<string, PowerState>>(Channels);
+		if (stored.IsOk) return Result.Ok<IReadOnlyDictionary<string, PowerState>>(stored.Value ?? []);
 
-	public void SaveChannels(IReadOnlyDictionary<string, PowerState> channels) =>
+		Log.Error("Storage", stored.Error);
+		return Result.Fail<IReadOnlyDictionary<string, PowerState>>("Output state is unreadable. Repair Channels.json and restart the Kernel");
+	}
+
+	public bool SaveChannels(IReadOnlyDictionary<string, PowerState> channels) =>
 		JsonStore.Write(Channels, channels);
 }
 
@@ -273,7 +283,7 @@ public sealed class JsonBindRepository : IBindRepository
 
 	public IReadOnlyList<Bind> Load() => JsonStore.Read<List<Bind>>(Store) ?? FabricDefaults.Binds;
 
-	public void Save(IReadOnlyList<Bind> binds) => JsonStore.Write(Store, binds);
+	public bool Save(IReadOnlyList<Bind> binds) => JsonStore.Write(Store, binds);
 }
 
 public sealed class JsonWarningRepository : IWarningRepository
@@ -282,14 +292,24 @@ public sealed class JsonWarningRepository : IWarningRepository
 
 	public IReadOnlyList<Warning> Load() => JsonStore.Read<List<Warning>>(Store) ?? [];
 
-	public void Save(IReadOnlyList<Warning> warnings) => JsonStore.Write(Store, warnings);
+	public bool Save(IReadOnlyList<Warning> warnings) => JsonStore.Write(Store, warnings);
 }
 
 public sealed class JsonLayoutRepository
 {
-	private static readonly string Store = KernelFiles.Path("Layout.json");
+	private readonly string _path;
 
-	public DashboardLayout Load() => JsonStore.Read<DashboardLayout>(Store) ?? new DashboardLayout([], []);
+	public JsonLayoutRepository() : this(KernelFiles.Path("Layout.json")) { }
 
-	public void Save(DashboardLayout layout) => JsonStore.Write(Store, layout);
+	internal JsonLayoutRepository(string path) => _path = path;
+
+	public Result<DashboardLayout?> Load()
+	{
+		Result<DashboardLayout?> result = JsonStore.ReadResult<DashboardLayout>(_path);
+		return result.IsOk && result.Value is { } layout && (layout.Devices is null || layout.Sensors is null)
+			? Result.Fail<DashboardLayout?>("Layout is missing devices or sensors")
+			: result;
+	}
+
+	public bool Save(DashboardLayout layout) => Load().IsOk && JsonStore.Write(_path, layout);
 }

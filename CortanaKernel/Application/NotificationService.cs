@@ -54,6 +54,7 @@ public sealed class NotificationService(
 		NotificationChannel.Web => settings.Flag(SettingKey.NotifyWeb),
 		NotificationChannel.Telegram => settings.Flag(SettingKey.NotifyTelegram),
 		NotificationChannel.Discord => settings.Flag(SettingKey.NotifyDiscord),
+		NotificationChannel.Android => settings.Flag(SettingKey.NotifyAndroid),
 		_ => false
 	};
 

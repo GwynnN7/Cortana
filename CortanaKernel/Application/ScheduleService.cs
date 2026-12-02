@@ -13,22 +13,26 @@ public sealed class ScheduleService(
 	SettingsService settings,
 	ServiceControlService services,
 	NotificationService notifications,
-	IEventBus bus) : BackgroundService
+	IEventBus bus,
+	TimeProvider clock) : BackgroundService
 {
-	private static readonly TimeSpan MissedGrace = TimeSpan.FromHours(1);
-	private static readonly TimeSpan MaxSleep = TimeSpan.FromMinutes(5);
+	private static readonly TimeSpan MaxSleep = TimeSpan.FromSeconds(30);
 
 	private readonly Lock _gate = new();
-	private readonly SemaphoreSlim _wakeup = new(0);
+	private readonly SemaphoreSlim _wakeup = new(0, 1);
 	private Dictionary<string, Schedule> _schedules = new();
 
-	public IReadOnlyList<Schedule> All()
+	private DateTimeOffset Now => clock.GetUtcNow();
+	private TimeZoneInfo Zone => clock.LocalTimeZone;
+
+	public IReadOnlyList<Schedule> All() => [.. Views().Select(view => view.Schedule)];
+
+	public IReadOnlyList<ScheduleView> Views()
 	{
-		lock (_gate) return [.. _schedules.Values.OrderBy(schedule => ScheduleTiming.NextRun(schedule, DateTimeOffset.Now) ?? DateTimeOffset.MaxValue)];
+		lock (_gate) return [.. _schedules.Values.Select(View).OrderBy(view => view.NextRun ?? DateTimeOffset.MaxValue)];
 	}
 
-	public IReadOnlyList<ScheduleView> Views() =>
-		[.. All().Select(schedule => new ScheduleView(schedule, ScheduleTiming.NextRun(schedule, DateTimeOffset.Now)))];
+	public ScheduleView View(Schedule schedule) => new(schedule, ScheduleTiming.NextRun(schedule, Now, Zone));
 
 	public Schedule? Get(string id)
 	{
@@ -62,49 +66,56 @@ public sealed class ScheduleService(
 			RunOnce = request.RunOnce,
 			MinimumIntervalSeconds = Math.Max(0, request.MinimumIntervalSeconds),
 			Owner = request.Owner,
-			CreatedAt = DateTimeOffset.Now
+			CreatedAt = Now
 		};
 
 		lock (_gate)
 		{
-			_schedules[schedule.Id] = schedule;
-			Persist();
+			if (!Save(schedule.Id, schedule)) return Result.Fail<Schedule>("Could not save schedule");
 		}
 
 		Wake();
 		return Result.Ok(schedule);
 	}
 
-	public bool Delete(string id)
+	public Result<string> Delete(string id)
 	{
 		lock (_gate)
 		{
-			if (!_schedules.Remove(id)) return false;
-			Persist();
+			if (!_schedules.ContainsKey(id)) return Result.Fail<string>($"Schedule '{id}' not found");
+			if (!Save(id, null)) return Result.Fail<string>("Could not delete schedule");
 		}
 
 		Wake();
-		return true;
+		return Result.Ok($"Schedule '{id}' deleted");
 	}
 
-	public Schedule? SetEnabled(string id, bool enabled)
+	public Result<Schedule> SetEnabled(string id, bool enabled)
 	{
 		lock (_gate)
 		{
-			if (!_schedules.TryGetValue(id, out Schedule? schedule)) return null;
+			if (!_schedules.TryGetValue(id, out Schedule? schedule)) return Result.Fail<Schedule>($"Schedule '{id}' not found");
+			if (schedule.Enabled == enabled) return Result.Ok(schedule);
 
-			Schedule updated = schedule with { Enabled = enabled };
-			_schedules[id] = updated;
-			Persist();
+			Schedule updated = schedule with { Enabled = enabled, EnabledAt = enabled ? Now : schedule.EnabledAt };
+			if (!Save(id, updated)) return Result.Fail<Schedule>("Could not save schedule");
 			Wake();
-			return updated;
+			return Result.Ok(updated);
 		}
 	}
 
 	public async Task<Result<string>> RunNow(string id)
 	{
-		Schedule? schedule = Get(id);
-		return schedule == null ? Result.Fail<string>($"Schedule '{id}' not found") : await Execute(schedule);
+		Schedule claimed;
+		lock (_gate)
+		{
+			if (!_schedules.TryGetValue(id, out Schedule? schedule)) return Result.Fail<string>($"Schedule '{id}' not found");
+			claimed = Claim(schedule, Now);
+			if (!Save(id, claimed)) return Result.Fail<string>("Could not record the schedule run");
+		}
+
+		Wake();
+		return await Execute(claimed);
 	}
 
 	private Result<ScheduleAction> BuildAction(ScheduleActionType type, string target, string value)
@@ -203,6 +214,7 @@ public sealed class ScheduleService(
 		Result<string> result;
 		try
 		{
+			token.ThrowIfCancellationRequested();
 			result = await Dispatch(schedule.Action, token);
 		}
 		catch (Exception ex)
@@ -217,19 +229,12 @@ public sealed class ScheduleService(
 
 		lock (_gate)
 		{
-			if (_schedules.TryGetValue(schedule.Id, out Schedule? current))
-			{
-				_schedules[schedule.Id] = current with
-				{
-					LastRun = DateTimeOffset.Now,
-					LastResult = outcome,
-					Enabled = current.Enabled && !(current.RunOnce && current.Trigger == ScheduleTrigger.Event)
-				};
-				Persist();
-			}
+			if (_schedules.TryGetValue(schedule.Id, out Schedule? current) && current.LastRun == schedule.LastRun
+				&& !Save(schedule.Id, current with { LastResult = outcome }))
+				Log.Error("Schedule", $"Could not save the outcome for '{schedule.Name}'");
 		}
 
-		bus.Publish(new ScheduleTriggered(schedule.Id, schedule.Name, outcome, DateTimeOffset.Now));
+		bus.Publish(new ScheduleTriggered(schedule.Id, schedule.Name, outcome, Now));
 		return result;
 	}
 
@@ -237,25 +242,35 @@ public sealed class ScheduleService(
 
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
-		lock (_gate) _schedules = repository.Load().ToDictionary(schedule => schedule.Id);
-
+		Load();
 		SubscribeToEvents();
-		await RunMissed(stoppingToken);
 
 		while (!stoppingToken.IsCancellationRequested)
 		{
-			try
-			{
-				await _wakeup.WaitAsync(TimeUntilNext(), stoppingToken);
-			}
-			catch (OperationCanceledException)
-			{
-				return;
-			}
-
-			int fired = await FireDue(stoppingToken);
-			if (fired == 0) await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+			await FireDue(stoppingToken);
+			await WaitForNext(stoppingToken);
 		}
+	}
+
+	internal void Load()
+	{
+		lock (_gate) _schedules = repository.Load().ToDictionary(schedule => schedule.Id);
+	}
+
+	private async Task WaitForNext(CancellationToken token)
+	{
+		DateTimeOffset now = Now;
+		DateTimeOffset? next = Views().Select(view => view.NextRun).FirstOrDefault(at => at is not null);
+		TimeSpan delay = next is { } due ? due - now : MaxSleep;
+		delay = TimeSpan.FromSeconds(Math.Clamp(delay.TotalSeconds, 1, MaxSleep.TotalSeconds));
+
+		using var stopWaiting = CancellationTokenSource.CreateLinkedTokenSource(token);
+		Task wake = _wakeup.WaitAsync(stopWaiting.Token);
+		Task timer = Task.Delay(delay, clock, stopWaiting.Token);
+		await Task.WhenAny(wake, timer);
+		stopWaiting.Cancel();
+		try { await Task.WhenAll(wake, timer); }
+		catch (OperationCanceledException) when (stopWaiting.IsCancellationRequested) { }
 	}
 
 	private void SubscribeToEvents()
@@ -277,115 +292,70 @@ public sealed class ScheduleService(
 		});
 	}
 
-	/// Event schedules fire for every matching fact, unless they are one-shot or still inside their minimum interval
+	/// Event schedules share the same durable claim boundary as timer-driven work.
 	private void Raise(ScheduleEvent trigger)
 	{
-		DateTimeOffset now = DateTimeOffset.Now;
-		List<Schedule> due;
-
-		lock (_gate)
-		{
-			due = [.. _schedules.Values.Where(schedule => ScheduleTiming.ShouldFireOnEvent(schedule, trigger, now))];
-			if (due.Count == 0) return;
-
-			due = Claim(due);
-			Persist();
-		}
-
 		_ = Task.Run(async () =>
 		{
-			foreach (Schedule schedule in due) await Execute(schedule);
+			string[] ids;
+			lock (_gate) ids = [.. _schedules.Keys];
+
+			foreach (string id in ids)
+			{
+				Schedule? claimed;
+				lock (_gate)
+				{
+					DateTimeOffset now = Now;
+					if (!_schedules.TryGetValue(id, out Schedule? schedule) || !ScheduleTiming.ShouldFireOnEvent(schedule, trigger, now))
+						continue;
+					claimed = Claim(schedule, now);
+					if (!Save(id, claimed)) continue;
+				}
+
+				await Execute(claimed);
+			}
 		});
 	}
 
-	/// A Once schedule that came due while the Kernel was down runs if it is still recent, and is otherwise recorded as missed
-	private async Task RunMissed(CancellationToken token)
-	{
-		List<Schedule> missed;
-		lock (_gate)
+	private static Schedule Claim(Schedule schedule, DateTimeOffset now, DateTimeOffset? occurrence = null) =>
+		schedule with
 		{
-			DateTimeOffset cutoff = DateTimeOffset.Now - MissedGrace;
+			LastRun = now,
+			LastOccurrence = occurrence ?? schedule.LastOccurrence,
+			LastResult = "Claimed",
+			Enabled = schedule.Enabled && !(schedule.RunOnce && schedule.Trigger == ScheduleTrigger.Event)
+		};
 
-			missed =
-			[
-				.. _schedules.Values.Where(schedule =>
-					schedule.Enabled && schedule.Trigger == ScheduleTrigger.Once && schedule.LastRun == null &&
-					schedule.At != null && schedule.At <= DateTimeOffset.Now)
-			];
+	internal async Task<int> FireDue(CancellationToken token)
+	{
+		string[] ids;
+		lock (_gate) ids = [.. _schedules.Keys];
 
-			foreach (Schedule stale in missed.Where(schedule => schedule.At < cutoff).ToList())
+		int count = 0;
+		foreach (string id in ids)
+		{
+			if (token.IsCancellationRequested) break;
+			Schedule? claimed;
+			lock (_gate)
 			{
-				Log.Write("Schedule", $"Dropping '{stale.Name}', it was due at {stale.At} which is outside the grace window");
-				_schedules[stale.Id] = stale with { LastRun = DateTimeOffset.Now, LastResult = "Missed while offline" };
-				missed.Remove(stale);
+				DateTimeOffset now = Now;
+				if (!_schedules.TryGetValue(id, out Schedule? current) || ScheduleTiming.Due(current, now, Zone) is not { } occurrence)
+					continue;
+
+				if (current.Trigger == ScheduleTrigger.Once && now - occurrence > ScheduleTiming.MissedGrace)
+				{
+					Save(id, current with { LastRun = now, LastResult = "Missed while offline" });
+					continue;
+				}
+
+				claimed = Claim(current, now, occurrence);
+				if (!Save(id, claimed)) continue;
 			}
 
-			missed = Claim(missed);
-			Persist();
+			await Execute(claimed, token);
+			count++;
 		}
-
-		foreach (Schedule schedule in missed) await Execute(schedule, token);
-	}
-
-	private List<Schedule> Claim(List<Schedule> due)
-	{
-		DateTimeOffset now = DateTimeOffset.Now;
-		var claimed = new List<Schedule>(due.Count);
-
-		foreach (Schedule schedule in due)
-		{
-			if (!_schedules.TryGetValue(schedule.Id, out Schedule? current)) continue;
-
-			Schedule updated = current with { LastRun = now };
-			_schedules[schedule.Id] = updated;
-			claimed.Add(updated);
-		}
-
-		return claimed;
-	}
-
-	private TimeSpan TimeUntilNext()
-	{
-		DateTimeOffset now = DateTimeOffset.Now;
-		DateTimeOffset? soonest = null;
-
-		lock (_gate)
-			foreach (Schedule schedule in _schedules.Values)
-			{
-				DateTimeOffset? next = ScheduleTiming.NextRun(schedule, now);
-				if (next != null && (soonest == null || next < soonest)) soonest = next;
-			}
-
-		if (soonest == null) return MaxSleep;
-
-		TimeSpan delta = soonest.Value - now;
-		if (delta <= TimeSpan.Zero) return TimeSpan.Zero;
-		return delta < MaxSleep ? delta : MaxSleep;
-	}
-
-	private async Task<int> FireDue(CancellationToken token)
-	{
-		DateTimeOffset now = DateTimeOffset.Now;
-		List<Schedule> due;
-
-		lock (_gate)
-		{
-			due =
-			[
-				.. _schedules.Values
-					.Where(schedule => schedule.Enabled && schedule.Trigger != ScheduleTrigger.Event)
-					.Where(schedule => ScheduleTiming.NextRun(schedule, now) is { } next && next <= now)
-			];
-
-			if (due.Count > 0)
-			{
-				due = Claim(due);
-				Persist();
-			}
-		}
-
-		foreach (Schedule schedule in due) await Execute(schedule, token);
-		return due.Count;
+		return count;
 	}
 
 	private void Wake()
@@ -393,5 +363,18 @@ public sealed class ScheduleService(
 		try { _wakeup.Release(); } catch (SemaphoreFullException) { /* already awake */ }
 	}
 
-	private void Persist() => repository.Save([.. _schedules.Values]);
+	private bool Save(string id, Schedule? updated)
+	{
+		List<Schedule> next = [.. _schedules.Values.Where(schedule => schedule.Id != id)];
+		if (updated is not null) next.Add(updated);
+		if (!repository.Save(next))
+		{
+			Log.Error("Schedule", $"Could not persist '{id}'");
+			return false;
+		}
+
+		if (updated is null) _schedules.Remove(id);
+		else _schedules[id] = updated;
+		return true;
+	}
 }

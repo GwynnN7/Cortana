@@ -8,36 +8,51 @@ public interface IFabricRepository
 {
 	IReadOnlyList<SourceDescriptor> LoadSources();
 	void SaveSources(IReadOnlyList<SourceDescriptor> sources);
-	Registrations LoadRegistrations();
-	void SaveRegistrations(Registrations registrations);
-	IReadOnlyDictionary<string, PowerState> LoadChannels();
-	void SaveChannels(IReadOnlyDictionary<string, PowerState> channels);
+	Result<Registrations> LoadRegistrations();
+	bool SaveRegistrations(Registrations registrations);
+	Result<IReadOnlyDictionary<string, PowerState>> LoadChannels();
+	bool SaveChannels(IReadOnlyDictionary<string, PowerState> channels);
 }
 
 public sealed record Reading(double Value, DateTimeOffset At);
 
-public sealed class Fabric(IFabricRepository repository)
+public sealed class Fabric
 {
 	private readonly Lock _gate = new();
 
-	private readonly Dictionary<string, SourceDescriptor> _sources =
-		repository.LoadSources().ToDictionary(source => source.Id, StringComparer.OrdinalIgnoreCase);
-
-	private readonly List<VirtualDevice> _devices = [.. repository.LoadRegistrations().Devices];
-	private readonly List<VirtualSensor> _sensors = [.. repository.LoadRegistrations().Sensors];
-	private readonly List<Composite> _composites = [.. repository.LoadRegistrations().Composites];
+	private readonly IFabricRepository repository;
+	private readonly Dictionary<string, SourceDescriptor> _sources;
+	private readonly List<VirtualDevice> _devices;
+	private readonly List<VirtualSensor> _sensors;
+	private readonly List<Composite> _composites;
+	public string? RegistrationIssue { get; }
+	public string? ChannelIssue { get; }
 
 	private readonly Dictionary<string, DateTimeOffset> _seen = new(StringComparer.OrdinalIgnoreCase);
-	/// State belongs to the channel, so two devices sharing an output never disagree about it.
-	/// An output cannot be read back, so what was last written is kept and re-asserted on startup
-	private readonly Dictionary<string, PowerState> _states =
-		new(repository.LoadChannels(), StringComparer.OrdinalIgnoreCase);
+	private readonly Dictionary<string, PowerState> _states;
+	private readonly HashSet<string> _uncertain = new(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<string, Reading> _readings = new(StringComparer.OrdinalIgnoreCase);
 
 	/// What each source says about itself. Live, not persisted: it arrives with the connection
 	private readonly Dictionary<string, List<SourceFact>> _facts = new(StringComparer.OrdinalIgnoreCase);
 
 	private bool _seeded;
+
+	public Fabric(IFabricRepository repository)
+	{
+		this.repository = repository;
+		_sources = repository.LoadSources().ToDictionary(source => source.Id, StringComparer.OrdinalIgnoreCase);
+		Result<Registrations> registrations = repository.LoadRegistrations();
+		if (!registrations.IsOk) RegistrationIssue = registrations.Error;
+		Registrations registered = registrations.IsOk ? registrations.Value : new Registrations([], [], []);
+		_devices = [.. registered.Devices];
+		_sensors = [.. registered.Sensors];
+		_composites = [.. registered.Composites];
+
+		Result<IReadOnlyDictionary<string, PowerState>> channels = repository.LoadChannels();
+		if (!channels.IsOk) ChannelIssue = channels.Error;
+		_states = channels.IsOk ? new(channels.Value, StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase);
+	}
 
 	public IReadOnlyList<SourceDescriptor> Sources
 	{
@@ -69,6 +84,7 @@ public sealed class Fabric(IFabricRepository repository)
 			}
 
 			if (added) repository.SaveSources([.. _sources.Values]);
+			if (RegistrationIssue is not null) return;
 
 			VirtualDevice[] freshDevices =
 			[
@@ -111,7 +127,10 @@ public sealed class Fabric(IFabricRepository repository)
 	{
 		lock (_gate)
 		{
-			bool changed = !_sources.TryGetValue(source.Id, out SourceDescriptor? existing) || existing != source;
+			bool changed = !_sources.TryGetValue(source.Id, out SourceDescriptor? existing)
+				|| existing.Kind != source.Kind
+				|| !existing.Outputs.SequenceEqual(source.Outputs, StringComparer.OrdinalIgnoreCase)
+				|| !existing.Inputs.SequenceEqual(source.Inputs, StringComparer.OrdinalIgnoreCase);
 
 			_sources[source.Id] = source;
 			_seen[source.Id] = DateTimeOffset.Now;
@@ -213,6 +232,7 @@ public sealed class Fabric(IFabricRepository repository)
 	{
 		lock (_gate)
 		{
+			if (RegistrationIssue is { } issue) return Result.Fail<Composite>(issue);
 			if (string.IsNullOrWhiteSpace(composite.Id) || string.IsNullOrWhiteSpace(composite.Name))
 				return Result.Fail<Composite>("A composite needs an id and a name");
 
@@ -246,10 +266,12 @@ public sealed class Fabric(IFabricRepository repository)
 			if (CompositeRules.Cycles(composite, _composites))
 				return Result.Fail<Composite>($"'{composite.Id}' would end up reading itself");
 
-			_composites.RemoveAll(entry => entry.Id.Equals(composite.Id, StringComparison.OrdinalIgnoreCase));
-			_composites.Add(composite);
+			List<Composite> next = [.. _composites.Where(entry => !Same(entry.Id, composite.Id)), composite];
+			if (!repository.SaveRegistrations(new Registrations(_devices, _sensors, next)))
+				return Result.Fail<Composite>("Could not save registrations");
 
-			Save();
+			_composites.Clear();
+			_composites.AddRange(next);
 			return Result.Ok(composite);
 		}
 	}
@@ -268,26 +290,59 @@ public sealed class Fabric(IFabricRepository repository)
 		}
 	}
 
+	private static bool Same(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+
+	private bool IsComputer(ChannelRef channel) =>
+		_sources.TryGetValue(channel.Source, out SourceDescriptor? source) && source.Kind == SourceKind.Computer;
+
 	public Result<VirtualDevice> Register(VirtualDevice device)
 	{
 		lock (_gate)
 		{
-			if (device.Id.Length == 0 || device.Channels.Count == 0)
+			if (RegistrationIssue is { } issue) return Result.Fail<VirtualDevice>(issue);
+			if (string.IsNullOrWhiteSpace(device.Id) || device.Channels is not { Count: > 0 })
 				return Result.Fail<VirtualDevice>("A device needs an id and at least one channel");
 
 			foreach (ChannelRef channel in device.Channels)
 			{
-				if (!_sources.TryGetValue(channel.Source, out SourceDescriptor? source))
-					return Result.Fail<VirtualDevice>($"No source called '{channel.Source}'");
+				if (channel is null || string.IsNullOrWhiteSpace(channel.Source)
+					|| !_sources.TryGetValue(channel.Source, out SourceDescriptor? source))
+					return Result.Fail<VirtualDevice>($"Unknown output source '{channel?.Source}'");
 
 				if (!source.Outputs.Contains(channel.Channel, StringComparer.OrdinalIgnoreCase))
 					return Result.Fail<VirtualDevice>($"'{channel.Source}' has no output called '{channel.Channel}'");
 			}
 
-			_devices.RemoveAll(entry => entry.Id.Equals(device.Id, StringComparison.OrdinalIgnoreCase));
-			_devices.Add(device);
+			bool computer = device.Channels.Any(IsComputer);
+			VirtualDevice? previous = _devices.FirstOrDefault(entry => Same(entry.Id, device.Id));
+			if (computer && (device.Channels.Count != 1 || device.Pulse ||
+				_devices.Any(entry => !Same(entry.Id, device.Id) && entry.Channels.Any(IsComputer))))
+				return Result.Fail<VirtualDevice>("Use one desktop agent channel for the computer registration");
+			if (previous is not null && previous.Channels.Any(IsComputer) && !computer)
+				return Result.Fail<VirtualDevice>("Keep the desktop agent channel on the computer registration");
 
-			Save();
+			if (!computer && (device.IndependentPower || device.PoweredBy is not null))
+				return Result.Fail<VirtualDevice>("Supply settings apply to the computer registration");
+
+			if (device.PoweredBy is { } supply)
+			{
+				VirtualDevice? feed = _devices.FirstOrDefault(entry => Same(entry.Id, supply));
+				if (device.IndependentPower || feed is null || Same(feed.Id, device.Id)
+					|| feed.Pulse || feed.Channels.Any(IsComputer))
+					return Result.Fail<VirtualDevice>("Choose an existing, non-pulsed output device as the supply");
+				device = device with { PoweredBy = feed.Id };
+			}
+
+			if (_devices.Any(entry => Same(entry.PoweredBy, device.Id)) &&
+				(device.Pulse || computer || previous is null || !previous.Channels.SequenceEqual(device.Channels)))
+				return Result.Fail<VirtualDevice>("Assign the computer's supply before changing this device's wiring");
+
+			List<VirtualDevice> next = [.. _devices.Where(entry => !Same(entry.Id, device.Id)), device];
+			if (!repository.SaveRegistrations(new Registrations(next, _sensors, _composites)))
+				return Result.Fail<VirtualDevice>("Could not save registrations");
+
+			_devices.Clear();
+			_devices.AddRange(next);
 			return Result.Ok(device);
 		}
 	}
@@ -296,6 +351,7 @@ public sealed class Fabric(IFabricRepository repository)
 	{
 		lock (_gate)
 		{
+			if (RegistrationIssue is { } issue) return Result.Fail<VirtualSensor>(issue);
 			if (sensor.Id.Length == 0 || sensor.Source.Length == 0 || sensor.Channel.Length == 0)
 				return Result.Fail<VirtualSensor>("A sensor needs an id, a source and a channel");
 
@@ -308,10 +364,12 @@ public sealed class Fabric(IFabricRepository repository)
 			if (_composites.Any(entry => entry.Id.Equals(sensor.Id, StringComparison.OrdinalIgnoreCase)))
 				return Result.Fail<VirtualSensor>($"'{sensor.Id}' is already a composite");
 
-			_sensors.RemoveAll(entry => entry.Id.Equals(sensor.Id, StringComparison.OrdinalIgnoreCase));
-			_sensors.Add(sensor);
+			List<VirtualSensor> next = [.. _sensors.Where(entry => !Same(entry.Id, sensor.Id)), sensor];
+			if (!repository.SaveRegistrations(new Registrations(_devices, next, _composites)))
+				return Result.Fail<VirtualSensor>("Could not save registrations");
 
-			Save();
+			_sensors.Clear();
+			_sensors.AddRange(next);
 			return Result.Ok(sensor);
 		}
 	}
@@ -320,20 +378,32 @@ public sealed class Fabric(IFabricRepository repository)
 	{
 		lock (_gate)
 		{
+			if (RegistrationIssue is { } issue) return Result.Fail<string>(issue);
 			string[] dependents = [.. _composites.Where(composite => composite.Inputs.Any(input =>
 				input.Sensor.Equals(id, StringComparison.OrdinalIgnoreCase))).Select(composite => composite.Name)];
 			if (dependents.Length > 0)
 				return Result.Fail<string>($"Used by composites: {string.Join(", ", dependents)}. Edit or remove those first");
 
-			int removed = _devices.RemoveAll(entry => entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
-				+ _sensors.RemoveAll(entry => entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
-				+ _composites.RemoveAll(entry => entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+			if (_devices.Any(entry => Same(entry.PoweredBy, id)))
+				return Result.Fail<string>("Assign the computer's supply before removing this device");
 
-			if (removed == 0) return Result.Fail<string>($"Nothing registered as '{id}'");
+			List<VirtualDevice> devices = [.. _devices.Where(entry => !Same(entry.Id, id))];
+			List<VirtualSensor> sensors = [.. _sensors.Where(entry => !Same(entry.Id, id))];
+			List<Composite> composites = [.. _composites.Where(entry => !Same(entry.Id, id))];
 
+			if (devices.Count == _devices.Count && sensors.Count == _sensors.Count && composites.Count == _composites.Count)
+				return Result.Fail<string>($"Nothing registered as '{id}'");
+			if (!repository.SaveRegistrations(new Registrations(devices, sensors, composites)))
+				return Result.Fail<string>("Could not save registrations");
+
+			_devices.Clear();
+			_devices.AddRange(devices);
+			_sensors.Clear();
+			_sensors.AddRange(sensors);
+			_composites.Clear();
+			_composites.AddRange(composites);
 			_readings.Remove(id);
 
-			Save();
 			return Result.Ok($"'{id}' removed");
 		}
 	}
@@ -442,21 +512,30 @@ public sealed class Fabric(IFabricRepository repository)
 	}
 
 	/// Writes straight to the outputs and reports every device whose belief moved with them
-	public IReadOnlyList<(string Device, PowerState State)> SetChannels(IReadOnlyList<ChannelRef> channels, PowerState state)
+	public (IReadOnlyList<(string Device, PowerState State)> Changed, bool Saved) ReconcileChannels(
+		IReadOnlyList<ChannelRef> confirmed, PowerState state, IReadOnlyList<ChannelRef> uncertain)
 	{
 		lock (_gate)
 		{
-			Dictionary<string, PowerState> before = _devices.ToDictionary(device => device.Id, device => Believed(device.Id));
+			var touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach (ChannelRef channel in confirmed)
+			{
+				string key = $"{channel.Source}/{channel.Channel}";
+				_states[key] = state;
+				_uncertain.Remove(key);
+				touched.Add(key);
+			}
 
-			foreach (ChannelRef channel in channels) _states[$"{channel.Source}/{channel.Channel}"] = state;
+			foreach (ChannelRef channel in uncertain)
+			{
+				string key = $"{channel.Source}/{channel.Channel}";
+				_uncertain.Add(key);
+				touched.Add(key);
+			}
 
-			repository.SaveChannels(_states);
-
-			return
-			[
-				.. _devices.Select(device => (device.Id, State: Believed(device.Id)))
-					.Where(entry => before[entry.Id] != entry.State)
-			];
+			return (
+				[.. _devices.Where(device => Keys(device.Id).Any(touched.Contains)).Select(device => (device.Id, Believed(device.Id)))],
+				confirmed.Count == 0 || repository.SaveChannels(_states));
 		}
 	}
 
@@ -500,21 +579,21 @@ public sealed class Fabric(IFabricRepository repository)
 
 	public IReadOnlyList<DeviceView> Devices(Func<string, DateTimeOffset?> holdUntil)
 	{
-		(string Id, string Name, string IconOn, string IconOff, string Source, PowerState State, bool Partial)[] snapshot;
+		(string Id, string Name, string IconOn, string IconOff, string Source, PowerState State, bool Partial, bool Uncertain, bool ShortcutEligible)[] snapshot;
 
 		lock (_gate)
 			snapshot =
 			[
 				.. _devices.Select(device => (device.Id, device.Name, device.IconOn, device.IconOff,
 					device.Channels.Count > 0 ? device.Channels[0].Source : "",
-					Believed(device.Id), Divided(device.Id)))
+					Believed(device.Id), Divided(device.Id), Keys(device.Id).Any(_uncertain.Contains), !device.Pulse && !device.Channels.Any(IsComputer)))
 			];
 
 		return
 		[
 			.. snapshot.Select(device => new DeviceView(device.Id, device.Name,
 				device.State == PowerState.On || device.IconOff.Length == 0 ? device.IconOn : device.IconOff,
-				device.Source, device.State, holdUntil(device.Id), device.Partial))
+				device.Source, device.State, holdUntil(device.Id), device.Partial, device.Uncertain, device.ShortcutEligible))
 		];
 	}
 

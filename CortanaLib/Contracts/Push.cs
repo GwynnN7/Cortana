@@ -12,4 +12,6 @@ public sealed record PushDeviceRequest(
 
 public sealed record PushKeyResponse(string PublicKey);
 
-public sealed record PushDevicesResponse(int Devices, string StatusLine);
+public sealed record PushDevicesResponse(int Devices, string StatusLine, DateTimeOffset? Timestamp = null);
+
+public sealed record WebPushReport(int Attempted, int Accepted);

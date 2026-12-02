@@ -18,6 +18,8 @@ public sealed record CompositeReadingsChanged(DateTimeOffset At) : IDomainEvent;
 
 public sealed record SensorAvailabilityChanged(bool Online, DateTimeOffset At) : IDomainEvent;
 
+public sealed record DesktopLinkChanged(DateTimeOffset At) : IDomainEvent;
+
 public sealed record ComputerConnectionChanged(bool Connected, DateTimeOffset At) : IDomainEvent;
 
 public sealed record SleepModeChanged(bool Active, bool Automatic, string Reason, DateTimeOffset At) : IDomainEvent;

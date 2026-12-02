@@ -17,8 +17,8 @@ public sealed record Conversation(string Id, IReadOnlyList<ChatMessage> Messages
 public interface IConversationRepository
 {
 	Conversation? Load(string id);
-	void Save(Conversation conversation);
-	void Delete(string id);
+	bool Save(Conversation conversation);
+	bool Delete(string id);
 	IReadOnlyList<string> Ids();
 }
 

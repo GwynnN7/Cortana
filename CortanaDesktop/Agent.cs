@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Text;
 using System.Text.Json;
 using CortanaLib.Client;
 using CortanaLib.Contracts;
@@ -8,10 +7,6 @@ using CortanaLib.Primitives;
 using CortanaLib.Runtime;
 
 namespace CortanaDesktop;
-
-internal sealed record AgentCommand(string Id, string Command, string Argument);
-
-internal sealed record AgentMessage(string Type, string Id = "", string Text = "", DesktopActivity? Activity = null);
 
 /// Keeps one socket to the Kernel open, answers commands and pushes this machine's metrics
 internal static class Agent
@@ -21,7 +16,8 @@ internal static class Agent
 	private static readonly TimeSpan MetricsInterval = TimeSpan.FromSeconds(30);
 
 	private static readonly Lock Gate = new();
-	private static Socket? _socket;
+	private static JsonSocket? _socket;
+	private static bool _typedFacts;
 
 	public static async Task<int> Run()
 	{
@@ -36,7 +32,7 @@ internal static class Agent
 
 		while (true)
 		{
-			if (Connect(host, port)) await ReadLoop();
+			if (await Connect(host, port)) await ReadLoop();
 			await Task.Delay(Reconnect);
 		}
 	}
@@ -60,18 +56,29 @@ internal static class Agent
 		}
 	}
 
-	private static bool Connect(string host, int port)
+	private static async Task<bool> Connect(string host, int port)
 	{
 		try
 		{
-			Disconnect();
-
 			var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { SendTimeout = 2000 };
-			socket.Connect(new IPEndPoint(IPAddress.Parse(host), port));
+			var peer = new JsonSocket(socket);
+			try
+			{
+				SourceHello hello = await Hello();
+				socket.Connect(new IPEndPoint(IPAddress.Parse(host), port));
+				peer.Send(JsonSerializer.Serialize(hello, CortanaEnvironment.WireJson));
+			}
+			catch
+			{
+				peer.Close();
+				throw;
+			}
 
-			lock (Gate) _socket = socket;
-
-			Send(JsonSerializer.Serialize(Hello(), CortanaEnvironment.WireJson));
+			lock (Gate)
+			{
+				_socket = peer;
+				_typedFacts = false;
+			}
 			_ = DesktopOs.Execute(ComputerCommand.Notify, "Cortana connected");
 			Activity.Resend(Report);
 			return true;
@@ -79,42 +86,20 @@ internal static class Agent
 		catch (Exception ex)
 		{
 			Log.Write("Agent", $"Could not connect: {ex.Message}");
-			Disconnect();
 			return false;
 		}
 	}
 
 	private static async Task ReadLoop()
 	{
-		Socket? socket;
-		lock (Gate) socket = _socket;
-		if (socket == null) return;
-
-		byte[] buffer = new byte[4096];
-		var pending = new StringBuilder();
+		JsonSocket? peer;
+		lock (Gate) peer = _socket;
+		if (peer is null) return;
 
 		try
 		{
-			while (true)
-			{
-				int received = await socket.ReceiveAsync(buffer, SocketFlags.None);
-				if (received == 0) break;
-
-				pending.Append(Encoding.UTF8.GetString(buffer, 0, received));
-				string text = pending.ToString();
-
-				int newline;
-				var consumed = 0;
-				while ((newline = text.IndexOf('\n', consumed)) >= 0)
-				{
-					string line = text[consumed..newline].Trim('\r', ' ');
-					consumed = newline + 1;
-					if (line.Length > 0) Handle(line);
-				}
-
-				pending.Remove(0, consumed);
-				if (pending.Length > 65536) pending.Clear();
-			}
+			while (await peer.Read(65536) is { } frame)
+				Handle(peer, frame);
 		}
 		catch (Exception ex)
 		{
@@ -122,20 +107,32 @@ internal static class Agent
 		}
 		finally
 		{
-			Disconnect();
+			Disconnect(peer);
 			_ = DesktopOs.Execute(ComputerCommand.Notify, "Cortana disconnected");
 		}
 	}
 
-	private static void Handle(string line)
+	private static void Handle(JsonSocket peer, string line)
 	{
-		// The handshake reply and anything else that is not a command are ignored
 		if (!line.StartsWith('{')) return;
 
 		AgentCommand? command;
 		try
 		{
-			command = JsonSerializer.Deserialize<AgentCommand>(line, CortanaEnvironment.WireJson);
+			using JsonDocument document = JsonDocument.Parse(line);
+			JsonElement root = document.RootElement;
+			if (root.TryGetProperty("type", out JsonElement type) && type.ValueKind == JsonValueKind.String
+				&& type.GetString() == Wire.Welcome)
+			{
+				bool typedFacts = root.Deserialize<SourceWelcome>(CortanaEnvironment.WireJson) is { Accepted: true, TypedFacts: true };
+				lock (Gate)
+				{
+					if (ReferenceEquals(_socket, peer)) _typedFacts = typedFacts;
+				}
+				return;
+			}
+
+			command = root.Deserialize<AgentCommand>(CortanaEnvironment.WireJson);
 		}
 		catch (JsonException ex)
 		{
@@ -143,20 +140,32 @@ internal static class Agent
 			return;
 		}
 
-		if (command == null || !Enum.TryParse(command.Command, true, out ComputerCommand parsed)) return;
+		if (command is not { Id: not null, Argument: not null }
+			|| !Enum.TryParse(command.Command, true, out ComputerCommand parsed) || !Enum.IsDefined(parsed)) return;
 
 		_ = Task.Run(async () =>
 		{
-			string result = await DesktopOs.Execute(parsed, command.Argument);
-			Send(JsonSerializer.Serialize(new AgentMessage("reply", command.Id, result), CortanaEnvironment.WireJson));
+			AgentReply reply = parsed switch
+			{
+				ComputerCommand.Remind => await DesktopReminder.Local.Show(command),
+				_ when MediaControl.Handles(parsed) => await DesktopOs.ExecuteMedia(command.Id, parsed),
+				_ => new AgentReply(Wire.Reply, command.Id, await DesktopOs.Execute(parsed, command.Argument))
+			};
+			Send(JsonSerializer.Serialize(reply, CortanaEnvironment.WireJson), peer);
 		});
 	}
 
-	private static SourceHello Hello() => new(
-		Wire.Hello, Wire.Magic, Wire.Version, SourceIds.Computer, SourceKind.Computer,
-		[DeviceIds.Computer],
-		["cpu", "cpu_temp", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked"],
-		Facts(MachineMetrics.Collect()));
+	private static async Task<SourceHello> Hello()
+	{
+		Task<IReadOnlyList<string>> media = MediaControl.Local.Capabilities();
+		Task<bool> reminders = DesktopReminder.Local.Available();
+		IReadOnlyList<string> capabilities = await media;
+		if (await reminders) capabilities = [.. capabilities, nameof(ComputerCommand.Remind)];
+
+		return new SourceHello(Wire.Hello, Wire.Magic, Wire.Version, SourceIds.Computer, SourceKind.Computer,
+			[DeviceIds.Computer], ["cpu", "cpu_temp", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked"],
+			Facts(MachineMetrics.Collect()), capabilities);
+	}
 
 	/// The slow things that describe this machine rather than measure it
 	private static Dictionary<string, string> Facts(MachineSample sample) => new()
@@ -181,7 +190,7 @@ internal static class Agent
 
 	private static void Report(DesktopActivity activity)
 	{
-		Send(JsonSerializer.Serialize(new AgentMessage("activity", Activity: activity), CortanaEnvironment.WireJson));
+		Send(JsonSerializer.Serialize(new AgentActivity(Wire.Activity, activity), CortanaEnvironment.WireJson));
 
 		Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, new Dictionary<string, double>
 		{
@@ -192,7 +201,7 @@ internal static class Agent
 
 	private static async Task KeepAliveLoop()
 	{
-		string ping = JsonSerializer.Serialize(new AgentMessage("ping"), CortanaEnvironment.WireJson);
+		string ping = JsonSerializer.Serialize(new { Type = Wire.Ping }, CortanaEnvironment.WireJson);
 
 		while (true)
 		{
@@ -213,8 +222,18 @@ internal static class Agent
 			{
 				MachineSample sample = MachineMetrics.Collect();
 
-				Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, Readings(sample)), CortanaEnvironment.WireJson));
-				Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, Facts(sample)), CortanaEnvironment.WireJson));
+				JsonSocket? peer;
+				bool typedFacts;
+				lock (Gate)
+				{
+					peer = _socket;
+					typedFacts = _typedFacts;
+				}
+				if (peer is null) continue;
+
+				Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, Readings(sample)), CortanaEnvironment.WireJson), peer);
+				// Old Kernels read v1 facts as doubles. Initial hello facts still work there.
+				if (typedFacts) Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, Facts(sample)), CortanaEnvironment.WireJson), peer);
 			}
 			catch (Exception ex)
 			{
@@ -223,30 +242,27 @@ internal static class Agent
 		}
 	}
 
-	private static void Send(string message)
+	private static void Send(string message, JsonSocket? peer = null)
 	{
-		Socket? socket;
-		lock (Gate) socket = _socket;
-		if (socket == null) return;
+		lock (Gate) peer ??= _socket;
+		if (peer is null) return;
 
 		try
 		{
-			socket.Send(Encoding.UTF8.GetBytes(message + "\n"));
+			peer.Send(message);
 		}
 		catch
 		{
-			Disconnect();
+			Disconnect(peer);
 		}
 	}
 
-	private static void Disconnect()
+	private static void Disconnect(JsonSocket peer)
 	{
 		lock (Gate)
 		{
-			if (_socket == null) return;
-
-			try { _socket.Close(); } catch { /* already gone */ }
-			_socket = null;
+			if (ReferenceEquals(_socket, peer)) _socket = null;
 		}
+		peer.Close();
 	}
 }

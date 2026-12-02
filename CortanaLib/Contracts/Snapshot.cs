@@ -15,10 +15,11 @@ public sealed record CortanaSnapshot(
 	IReadOnlyList<RaspberryInfoView> Raspberry,
 	IReadOnlyList<ServiceView> Services,
 	IReadOnlyList<PluginView> Plugins,
-	DesktopActivity? Activity);
+	DesktopActivity? Activity,
+	IntegrationStatus? Integrations = null);
 
 public sealed record DeviceView(string Device, string Name, string Icon, string Source, PowerState State,
-	DateTimeOffset? OverrideUntil, bool Partial = false);
+	DateTimeOffset? OverrideUntil, bool Partial = false, bool Uncertain = false, bool ShortcutEligible = false);
 
 public sealed record SensorView(string Sensor, string Name, string Icon, string Source, string Value, string Unit, bool Available, DateTimeOffset? ObservedAt, double? Reading = null, double? Min = null, double? Max = null, ReadingKind Kind = ReadingKind.Number);
 

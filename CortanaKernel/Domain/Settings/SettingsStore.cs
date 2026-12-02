@@ -8,7 +8,7 @@ namespace CortanaKernel.Domain.Settings;
 public interface ISettingsRepository
 {
 	IReadOnlyDictionary<SettingKey, string> Load();
-	void Save(IReadOnlyDictionary<SettingKey, string> values);
+	bool Save(IReadOnlyDictionary<SettingKey, string> values);
 }
 
 public sealed record SettingDefinition(SettingKey Key, string Default, double Min, double Max, bool IsFlag = false, int Decimals = 0);
@@ -32,6 +32,7 @@ public sealed class SettingsStore(ISettingsRepository repository)
 			new(SettingKey.NotifyWeb, "On", 0, 1, IsFlag: true),
 			new(SettingKey.NotifyTelegram, "Off", 0, 1, IsFlag: true),
 			new(SettingKey.NotifyDiscord, "Off", 0, 1, IsFlag: true),
+			new(SettingKey.NotifyAndroid, "Off", 0, 1, IsFlag: true),
 			new(SettingKey.SleepEnabled, "On", 0, 1, IsFlag: true),
 			new(SettingKey.WarningsEnabled, "On", 0, 1, IsFlag: true),
 			new(SettingKey.NotesEnabled, "On", 0, 1, IsFlag: true),
@@ -83,17 +84,19 @@ public sealed class SettingsStore(ISettingsRepository repository)
 	{
 		if (!Definitions.TryGetValue(key, out SettingDefinition? definition)) return Result.Fail<string>($"Unknown setting '{key}'");
 
-		string? normalised = Normalise(key, requested, Read(key));
-		if (normalised == null)
-			return Result.Fail<string>(definition.IsFlag
-				? $"{key} accepts On, Off or Toggle"
-				: $"{key} must be a number between {definition.Min:0.##} and {definition.Max:0.##}");
-
+		string? normalised;
 		lock (_gate)
 		{
+			normalised = Normalise(key, requested, _values[key]);
+			if (normalised is null)
+				return Result.Fail<string>(definition.IsFlag
+					? $"{key} accepts On, Off or Toggle"
+					: $"{key} must be a number between {definition.Min:0.##} and {definition.Max:0.##}");
+
 			if (_values[key] == normalised) return Result.Ok(normalised);
+			var next = new Dictionary<SettingKey, string>(_values) { [key] = normalised };
+			if (!repository.Save(next)) return Result.Fail<string>("Could not save settings");
 			_values[key] = normalised;
-			repository.Save(_values);
 		}
 
 		Changed?.Invoke(key, normalised);
@@ -116,7 +119,7 @@ public sealed class SettingsStore(ISettingsRepository repository)
 		}
 
 		if (!double.TryParse(trimmed, CultureInfo.InvariantCulture, out double number)) return null;
-		if (number < definition.Min || number > definition.Max) return null;
+		if (!double.IsFinite(number) || number < definition.Min || number > definition.Max) return null;
 
 		return Math.Round(number, definition.Decimals).ToString($"0.{new string('#', definition.Decimals)}", CultureInfo.InvariantCulture);
 	}

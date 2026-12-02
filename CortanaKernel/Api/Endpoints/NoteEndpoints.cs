@@ -44,7 +44,7 @@ public static class NoteEndpoints
 			.Access(ApiAccess.Sensitive).WithSummary("Drops a note");
 
 		group.MapDelete("", (NoteStore store, HttpRequest request) =>
-				ApiResults.Message(request, $"{store.Clear()} finished note(s) cleared"))
+				ApiResults.From(request, store.Clear()))
 			.Access(ApiAccess.Sensitive).WithSummary("Clears every finished note");
 	}
 }

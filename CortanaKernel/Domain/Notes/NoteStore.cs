@@ -6,7 +6,7 @@ namespace CortanaKernel.Domain.Notes;
 public interface INoteRepository
 {
 	IReadOnlyList<Note> Load();
-	void Save(IReadOnlyList<Note> notes);
+	bool Save(IReadOnlyList<Note> notes);
 }
 
 /// Things to act on later, written down by gwynn7 or by Cortana on his behalf
@@ -14,7 +14,7 @@ public sealed class NoteStore(INoteRepository repository)
 {
 	private const int Capacity = 500;
 
-	private readonly List<Note> _notes = [.. repository.Load()];
+	private List<Note> _notes = [.. repository.Load()];
 	private readonly Lock _gate = new();
 
 	public IReadOnlyList<Note> All()
@@ -40,13 +40,12 @@ public sealed class NoteStore(INoteRepository repository)
 				return Result.Fail<Note>($"Already written down on {existing.CreatedAt:dd MMM}");
 
 			var note = new Note(Guid.NewGuid().ToString("N")[..8], trimmed, kind, source, DateTimeOffset.Now);
-			_notes.Add(note);
+			List<Note> next = [.. _notes, note];
 
-			while (_notes.Count > Capacity)
-				_notes.Remove(_notes.Where(entry => entry.Done).OrderBy(entry => entry.DoneAt).FirstOrDefault() ?? _notes[0]);
+			while (next.Count > Capacity)
+				next.Remove(next.Where(entry => entry.Done).OrderBy(entry => entry.DoneAt).FirstOrDefault() ?? next[0]);
 
-			repository.Save(_notes);
-			return Result.Ok(note);
+			return Commit(next) ? Result.Ok(note) : Result.Fail<Note>("Could not save the note");
 		}
 	}
 
@@ -58,10 +57,8 @@ public sealed class NoteStore(INoteRepository repository)
 			if (index < 0) return Result.Fail<Note>($"No note with id '{id}'");
 
 			Note settled = _notes[index] with { Done = done, DoneAt = done ? DateTimeOffset.Now : null };
-			_notes[index] = settled;
-
-			repository.Save(_notes);
-			return Result.Ok(settled);
+			var next = new List<Note>(_notes) { [index] = settled };
+			return Commit(next) ? Result.Ok(settled) : Result.Fail<Note>("Could not save the note");
 		}
 	}
 
@@ -69,21 +66,27 @@ public sealed class NoteStore(INoteRepository repository)
 	{
 		lock (_gate)
 		{
-			int removed = _notes.RemoveAll(note => note.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
-			if (removed == 0) return Result.Fail<string>($"No note with id '{id}'");
-
-			repository.Save(_notes);
-			return Result.Ok("Dropped");
+			List<Note> next = [.. _notes.Where(note => !note.Id.Equals(id, StringComparison.OrdinalIgnoreCase))];
+			if (next.Count == _notes.Count) return Result.Fail<string>($"No note with id '{id}'");
+			return Commit(next) ? Result.Ok("Dropped") : Result.Fail<string>("Could not save notes");
 		}
 	}
 
-	public int Clear()
+	public Result<string> Clear()
 	{
 		lock (_gate)
 		{
-			int removed = _notes.RemoveAll(note => note.Done);
-			if (removed > 0) repository.Save(_notes);
-			return removed;
+			List<Note> next = [.. _notes.Where(note => !note.Done)];
+			int removed = _notes.Count - next.Count;
+			if (removed > 0 && !Commit(next)) return Result.Fail<string>("Could not save notes");
+			return Result.Ok($"{removed} finished note(s) cleared");
 		}
+	}
+
+	private bool Commit(List<Note> next)
+	{
+		if (!repository.Save(next)) return false;
+		_notes = next;
+		return true;
 	}
 }

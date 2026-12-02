@@ -65,13 +65,22 @@ public static class HomeEndpoints
 		Prepare(context);
 
 		using StateBroadcaster.NotificationSubscription subscription = broadcaster.SubscribeNotifications(target);
+		await context.Response.StartAsync(token);
 
 		while (!token.IsCancellationRequested)
 		{
 			NotificationEnvelope envelope;
 			try
 			{
-				envelope = await subscription.Reader.ReadAsync(token);
+				using var heartbeat = CancellationTokenSource.CreateLinkedTokenSource(token);
+				heartbeat.CancelAfter(Heartbeat);
+				envelope = await subscription.Reader.ReadAsync(heartbeat.Token);
+			}
+			catch (OperationCanceledException) when (!token.IsCancellationRequested)
+			{
+				await context.Response.WriteAsync(": heartbeat\n\n", token);
+				await context.Response.Body.FlushAsync(token);
+				continue;
 			}
 			catch (OperationCanceledException)
 			{

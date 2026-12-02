@@ -66,12 +66,41 @@ public sealed class DeviceService(
 		return result;
 	}
 
+	/// Shortcuts address an ID and use an explicit state. Pulses are edge-triggered.
+	public Result<string> SetDesiredState(string id, SwitchAction action, CommandOrigin origin)
+	{
+		lock (_switchGate)
+		{
+			if (action is not (SwitchAction.On or SwitchAction.Off))
+				return Result.Fail<string>("Choose On or Off");
+
+			VirtualDevice? device = devices.RegisteredDevices.FirstOrDefault(entry => entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+			if (device is null) return Result.Fail<string>($"Registration '{id}' was removed");
+			if (device.Pulse || device.Id.Equals(devices.Machine?.Id, StringComparison.OrdinalIgnoreCase))
+				return Result.Fail<string>("This registration is unavailable to desired-state shortcuts");
+
+			return Switch(device.Id, action, origin);
+		}
+	}
+
 	public Result<string> ApplyAutomatic(string device, PowerState state, string reason) =>
 		Apply(device, state, CommandOrigin.Automation with { Reason = reason });
 
 	/// An output cannot be read back, so a restart writes the last known state onto the hardware again
 	public void Restore()
 	{
+		if (devices.RegistrationIssue is { } registrations)
+		{
+			Log.Error("Devices", registrations);
+			return;
+		}
+
+		if (devices.ChannelIssue is { } channels)
+		{
+			Log.Error("Devices", channels);
+			return;
+		}
+
 		foreach ((string key, PowerState state) in devices.Written)
 		{
 			string[] parts = key.Split('/');
@@ -79,9 +108,16 @@ public sealed class DeviceService(
 
 			var channel = new ChannelRef(parts[0], parts[1]);
 			if (Writer(channel) is not { } writer) continue;
+			if (state == PowerState.Off && ProtectsSupply([channel])) continue;
 
-			writer.Apply(channel.Channel, state, false);
-			Log.Write("Devices", $"Restored {key} to {state.ToString().ToLowerInvariant()}");
+			Result<string> restored = writer.Apply(channel.Channel, state, false);
+			if (restored.IsOk)
+				Log.Write("Devices", $"Restored {key} to {state.ToString().ToLowerInvariant()}");
+			else
+			{
+				devices.ReconcileChannels([], state, [channel]);
+				Log.Error("Devices", $"Could not restore {key}: {restored.Error}");
+			}
 		}
 	}
 
@@ -89,66 +125,111 @@ public sealed class DeviceService(
 	{
 		lock (_switchGate)
 		{
+			if (devices.RegistrationIssue is { } issue) return Result.Fail<string>(issue);
+			if (devices.ChannelIssue is { } channelIssue) return Result.Fail<string>(channelIssue);
 			if (devices.Device(device) is not { } registered) return Result.Fail<string>($"'{device}' is not registered");
 
 			if (state == PowerState.On && _pendingOff.Values.Any(pending => Overlaps(registered, pending.Device)))
 				CancelShutdown();
 
-			// Protect the physical supply even when reached through a group or another channel alias.
-			// A disconnect during the grace period must not let a second request cut power early.
-			if (state == PowerState.Off && Supply is { } supply && devices.Device(supply) is { } power
-				&& Overlaps(registered, power) && (computer.Connected || _shutdown is not null))
+			if ((state == PowerState.Off || registered.Pulse) && ProtectsSupply(registered.Channels))
+			{
+				if (Supply is null)
+					return Result.Fail<string>("Confirm the computer's supply in Hardware before switching this output");
+				if (registered.Pulse)
+					return Result.Fail<string>("A pulse cannot share the computer's supply");
+				if (_shutdown is not null) return QueuePowerOff(registered, origin);
+				if (!computer.Connected || !computer.CanVerifyShutdown)
+					return Result.Fail<string>("The desktop cannot verify shutdown. Its supply has been left on");
+
 				return QueuePowerOff(registered, origin);
+			}
 
 			return Write(registered, state, origin);
 		}
 	}
 
-	private bool Overlaps(VirtualDevice first, VirtualDevice second)
+	private bool ProtectsSupply(IReadOnlyList<ChannelRef> channels)
 	{
-		HashSet<string> channels = PhysicalChannels(first).ToHashSet(StringComparer.OrdinalIgnoreCase);
-		return PhysicalChannels(second).Any(channels.Contains);
+		VirtualDevice? machine = devices.Machine;
+		if (machine?.IndependentPower == true) return false;
+
+		if (Supply is { } supply && devices.Device(supply) is { } feed)
+			return Overlaps(channels, feed.Channels);
+
+		// The shipped Power registration is a candidate, not an assignment.
+		// With no candidate to narrow the affected outputs, require a repair before any cutoff.
+		return devices.Device(DeviceIds.Power) is not { } candidate || Overlaps(channels, candidate.Channels);
 	}
 
-	private IEnumerable<string> PhysicalChannels(VirtualDevice device) => device.Channels.SelectMany(channel =>
-		(Writer(channel)?.Linked(channel.Channel) ?? [channel.Channel]).Select(linked => $"{channel.Source}/{linked}"));
+	private bool Overlaps(VirtualDevice first, VirtualDevice second) => Overlaps(first.Channels, second.Channels);
+
+	private bool Overlaps(IReadOnlyList<ChannelRef> first, IReadOnlyList<ChannelRef> second)
+	{
+		HashSet<string> channels = first.SelectMany(Linked).Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		return second.SelectMany(Linked).Select(Key).Any(channels.Contains);
+	}
+
+	private static string Key(ChannelRef channel) => $"{channel.Source}/{channel.Channel}";
+
+	private IEnumerable<ChannelRef> Linked(ChannelRef channel) =>
+		(Writer(channel)?.Linked(channel.Channel) ?? [channel.Channel]).Select(linked => channel with { Channel = linked });
 
 	private Result<string> Write(VirtualDevice registered, PowerState state, CommandOrigin origin)
 	{
-		(ChannelRef Channel, IChannelWriter Writer)[] channels =
-		[
-			.. registered.Channels
-				.Select(channel => (Channel: channel, Writer: Writer(channel)))
-				.Where(entry => entry.Writer is not null)
-				.Select(entry => (entry.Channel, Writer: entry.Writer!))
-		];
+		var confirmed = new List<ChannelRef>();
+		var uncertain = new List<ChannelRef>();
+		var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		string? failure = null;
 
-		if (channels.Length == 0) return Result.Fail<string>($"{registered.Name} has no output anything can drive");
-
-		foreach ((ChannelRef channel, IChannelWriter writer) in channels)
+		foreach (ChannelRef channel in registered.Channels)
 		{
+			if (!visited.Add(Key(channel))) continue;
+			IChannelWriter? writer = Writer(channel);
+			if (writer is null)
+			{
+				failure = $"No writer for {Key(channel)}";
+				uncertain.Add(channel);
+				break;
+			}
+
+			ChannelRef[] linked = [.. Linked(channel)];
+			visited.UnionWith(linked.Select(Key));
 			Result<string> written = writer.Apply(channel.Channel, state, registered.Pulse);
-			if (!written.IsOk) return written;
+			if (!written.IsOk)
+			{
+				failure = $"{Key(channel)}: {written.Error}";
+				uncertain.AddRange(linked);
+				break;
+			}
+
+			confirmed.AddRange(linked);
 		}
 
-		ChannelRef[] moved =
-		[
-			.. channels.SelectMany(entry => entry.Writer.Linked(entry.Channel.Channel)
-				.Select(linked => entry.Channel with { Channel = linked }))
-		];
-
-		Log.Write("Devices", $"{registered.Name} {state.ToString().ToLowerInvariant()} " +
-			$"({string.Join(", ", channels.Select(entry => entry.Channel.Channel))}) by {origin.Actor} via {origin.Surface}" +
-			$"{(origin.Reason.Length > 0 ? $": {origin.Reason}" : "")}");
-
-		foreach ((string touched, PowerState now) in devices.SetChannels(moved, state))
+		PowerState finalState = registered.Pulse ? PowerState.Off : state;
+		var (changed, saved) = devices.ReconcileChannels(confirmed, finalState, uncertain);
+		foreach ((string touched, PowerState now) in changed)
 			bus.Publish(new DeviceStateChanged(touched, now, origin, DateTimeOffset.Now));
 
-		return Result.Ok(state.ToString());
+		if (confirmed.Count > 0)
+			Log.Write("Devices", $"{registered.Name} {(registered.Pulse ? "pulsed" : state.ToString().ToLowerInvariant())} " +
+				$"({string.Join(", ", confirmed.Select(Key))}) by {origin.Actor} via {origin.Surface}" +
+				$"{(origin.Reason.Length > 0 ? $": {origin.Reason}" : "")}");
+
+		if (!saved) failure = $"{failure}{(failure is null ? "" : ". ")}Could not save the confirmed output states";
+		if (failure is not null)
+		{
+			string detail = confirmed.Count == 0 ? failure : $"{failure}. Confirmed: {string.Join(", ", confirmed.Select(Key))}";
+			return Result.Fail<string>(detail);
+		}
+		return Result.Ok(registered.Pulse ? "pulsed" : state.ToString());
 	}
 
 	/// The device that feeds the computer, as its registration declares it
-	private string? Supply => devices.Machine?.PoweredBy;
+	private string? Supply => devices.Machine is { IndependentPower: false, PoweredBy: { } id }
+		&& devices.RegisteredDevices.FirstOrDefault(device => device.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { Pulse: false } feed
+		&& !feed.Channels.Any(channel => channel.Source.Equals(SourceIds.Computer, StringComparison.OrdinalIgnoreCase))
+		? feed.Id : null;
 
 	private Result<string> SwitchComputer(SwitchAction action)
 	{
@@ -167,10 +248,10 @@ public sealed class DeviceService(
 			return wake.IsOk ? Result.Ok("Waking the computer") : wake;
 		}
 
-		if (!computer.Connected) return Result.Ok("The computer is already off");
+		if (!computer.Connected) return Result.Fail<string>("The desktop agent is disconnected. Its OS power state is unknown");
 
-		_ = computer.Send(ComputerCommand.Shutdown, "");
-		return Result.Ok("Shutting the computer down");
+		// Shutdown returns when the command has been sent, before the OS can exit.
+		return computer.Send(ComputerCommand.Shutdown, "").GetAwaiter().GetResult();
 	}
 
 	private Result<string> SwitchPower(SwitchAction action, CommandOrigin origin)
@@ -188,6 +269,8 @@ public sealed class DeviceService(
 		if (_shutdown is not null) return Result.Ok($"Waiting for the computer to shut down before switching {device.Name} off");
 
 		var shutdown = new CancellationTokenSource();
+		VirtualDevice? machine = devices.Machine;
+		VirtualDevice? feed = Supply is { } supply ? devices.Device(supply) : null;
 		_shutdown = shutdown;
 		_ = Task.Run(async () =>
 		{
@@ -202,6 +285,9 @@ public sealed class DeviceService(
 				{
 					if (shutdown.IsCancellationRequested || !ReferenceEquals(_shutdown, shutdown)) return;
 					if (computer.Connected) throw new InvalidOperationException("The computer is still connected");
+					if (devices.Machine != machine || feed is null || devices.Device(feed.Id) != feed
+						|| _pendingOff.Values.Any(pending => devices.Device(pending.Device.Id) != pending.Device))
+						throw new InvalidOperationException("Registrations changed during shutdown. The supply has been left on");
 
 					names = [.. _pendingOff.Values.Select(pending => pending.Device.Name)];
 					foreach (var pending in _pendingOff.Values.ToArray())
@@ -215,7 +301,7 @@ public sealed class DeviceService(
 				}
 
 				notifications.Raise(NotificationSource.Computer, $"Computer off; {string.Join(", ", names)} switched off",
-					reason: "the desktop stopped responding and the shutdown grace period elapsed");
+					reason: "shutdown was verified and the grace period elapsed");
 			}
 			catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
 			{
@@ -257,10 +343,11 @@ public sealed class DeviceService(
 
 	public async Task<Result<string>> CommandComputer(ComputerCommand command, string argument, CommandOrigin origin, CancellationToken token = default)
 	{
-		if (!computer.Connected) return Result.Fail<string>("The computer is not connected");
-
-		if (command == ComputerCommand.Notify && !origin.IsUser && ActivityRules.DoNotDisturb(activity.Current))
-			return Result.Ok("Held back, the desktop is busy");
+		if (ActivityRules.DoNotDisturb(activity.Current))
+		{
+			if (command == ComputerCommand.Remind) return Result.Fail<string>("Reminder held back while the desktop is busy");
+			if (command == ComputerCommand.Notify && !origin.IsUser) return Result.Ok("Held back, the desktop is busy");
+		}
 
 		Result<string> result = await computer.Send(command, argument, token);
 
