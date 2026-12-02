@@ -5,15 +5,15 @@ set -euo pipefail
 
 services=(cortana-kernel cortana-telegram cortana-discord cortana-web)
 repo="${CORTANA_REPO:-$HOME/Cortana}"
-self="$0"
 
 usage() {
 	cat <<'USAGE'
 cortana git                  fetch and pull the repository
-cortana start                start Cortana (the Kernel brings up the rest)
+cortana start                start the Kernel and Web
 cortana stop                 stop Cortana
 cortana restart              restart Cortana
-cortana update               stop, pull, start
+cortana update               pull, stage and activate a verified release
+cortana rollback             restore the previous release
 cortana status               status of every service
 cortana log                  recent logs from every service
 cortana install              install and enable the systemd user units
@@ -113,24 +113,18 @@ case "${1:-help}" in
 			journalctl --user -u "cortana-*" --no-pager -n 50
 		fi
 		;;
-	update)
-		"$self" stop
-		"$self" git
-		"$self" start
+	update|rollback)
+		exec "$repo/CortanaKernel/Scripts/release" "$@"
 		;;
 	flash)
 		shift
 		flash "$@"
 		;;
 	install)
-		mkdir -p ~/.config/systemd/user
-		cp "$repo"/CortanaKernel/Scripts/cortana-*.service ~/.config/systemd/user/
-		systemctl --user daemon-reload
-		systemctl --user enable cortana-kernel
-		echo "Services installed and enabled"
+		exec "$repo/CortanaKernel/Scripts/release" install
 		;;
 	uninstall)
-		systemctl --user disable --now cortana-kernel
+		systemctl --user disable --now cortana-kernel cortana-telegram cortana-discord
 		for service in "${services[@]}"; do rm -f ~/.config/systemd/user/"$service.service"; done
 		systemctl --user daemon-reload
 		echo "Services removed"

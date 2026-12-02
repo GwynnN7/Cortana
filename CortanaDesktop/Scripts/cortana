@@ -38,7 +38,8 @@ ${STRONG}cortana${RESET} ${MUTED}- desktop agent and client${RESET}
   ${ACCENT}service${RESET} [start|stop|restart|build]    the resident agent
   ${ACCENT}git${RESET} status|update [message]           version control, then tell the Kernel to update
   ${ACCENT}api${RESET} [route] [-act|-cmd|-val|-msg|-txt|-kind X]  talk to the API directly
-  ${ACCENT}deploy${RESET} [service...] [-n|-s|-l]        sync this tree to the Pi and restart
+  ${ACCENT}deploy${RESET} [service...] [-n|-s|-l]        sync, stage and activate a Pi release
+  ${ACCENT}deploy${RESET} --rollback                   restore the previous Pi release
   ${ACCENT}notify${RESET} [-t Title]                     send piped input as a desktop notification
   ${ACCENT}idle${RESET} on|off                           report desk idle state, for hypridle to call
 
@@ -160,8 +161,6 @@ handle_git() {
 
 remote() { ssh -o ConnectTimeout=10 "$PI" bash -s <<< "$1"; }
 
-started_at() { remote "systemctl --user show $1 -p ActiveEnterTimestamp --value" 2>/dev/null | tr -d '\r'; }
-
 handle_deploy() {
 	[ -f "$BASE_PATH/Cortana.slnx" ] || die "CORTANA_PATH is '$BASE_PATH', which is not a Cortana checkout. Refusing to sync."
 
@@ -173,61 +172,49 @@ handle_deploy() {
 		die "Fix CORTANA_PATH, or set CORTANA_DEPLOY_FOREIGN=1 if you meant it."
 	fi
 
-	local dry="" restart=1 follow="" targets=()
+	local dry="" restart=1 follow="" rollback=0 targets=()
 
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			-n|--dry-run)    dry="--dry-run" ;;
 			-s|--no-restart) restart=0 ;;
 			-l|--logs)       follow=1 ;;
+			--rollback)     rollback=1 ;;
 			*)
 				[[ " ${SERVICES[*]} " == *" $1 "* ]] || die "Unknown service '$1'"
-				targets+=("cortana-$1")
+				targets+=("$1")
 				;;
 		esac
 		shift
 	done
 
-	[ ${#targets[@]} -eq 0 ] && targets=(cortana-kernel)
+	local release_path="./${PI_PATH%/}/CortanaKernel/Scripts/release"
+	case "$PI_PATH" in
+		'~/'*) local relative="${PI_PATH:2}"
+		       printf -v release_path '"$HOME"/%q' "${relative%/}/CortanaKernel/Scripts/release" ;;
+		/*) printf -v release_path '%q' "${PI_PATH%/}/CortanaKernel/Scripts/release" ;;
+		*) printf -v release_path '%q' "$release_path" ;;
+	esac
+
+	if [ "$rollback" -eq 1 ]; then
+		[ -z "$dry" ] && [ "$restart" -eq 1 ] || die "Rollback requires activating the previous release"
+		remote "$release_path rollback ${targets[*]}"
+		return $?
+	fi
 
 	say "Syncing $BASE_PATH -> $PI:$PI_PATH"
 	rsync -az --delete --info=stats1 $dry \
 		--exclude '.git/' --exclude 'bin/' --exclude 'obj/' --exclude 'out/' \
 		--exclude '.claude/' --exclude '.vscode/' --exclude '*.user' \
+		--exclude '.gradle/' --exclude '.kotlin/' --exclude 'build/' --exclude 'local.properties' \
 		-e "ssh -o ConnectTimeout=10" "${BASE_PATH%/}/" "$PI:$PI_PATH" || exit 1
 
 	[ -n "$dry" ] && { say "Dry run, nothing changed."; return; }
 	[ "$restart" -eq 0 ] && { say "Synced, services untouched."; return; }
 
-	say "Reinstalling the unit files"
-	remote "cp ${PI_PATH}CortanaKernel/Scripts/*.service ~/.config/systemd/user/ && systemctl --user daemon-reload"
+	remote "$release_path deploy ${targets[*]}" || return 1
 
-	local -A before
-	for service in "${targets[@]}"; do before[$service]="$(started_at "$service")"; done
-
-	for service in "${targets[@]}"; do
-		say "Restarting $service (it publishes from scratch, so this takes a while)"
-		remote "systemctl --user restart $service --no-block"
-	done
-
-	say "Waiting for the new build to come up"
-	for service in "${targets[@]}"; do
-		local ready=0
-		for _ in $(seq 90); do
-			local now
-			now="$(started_at "$service")"
-			if [ -n "$now" ] && [ "$now" != "${before[$service]}" ] && remote "systemctl --user is-active --quiet $service"; then
-				ready=1
-				break
-			fi
-			sleep 10
-		done
-		[ "$ready" -eq 1 ] || say "WARNING: $service did not come back up, the old build may still be running"
-	done
-
-	remote 'for s in cortana-kernel cortana-telegram cortana-discord cortana-web; do printf "  %-18s %s\n" "$s" "$(systemctl --user is-active $s)"; done'
-
-	[ -n "$follow" ] && ssh -t "$PI" "journalctl --user -u ${targets[0]} -f -n 30"
+	if [ -n "$follow" ]; then ssh -t "$PI" "journalctl --user -u cortana-${targets[0]:-kernel} -f -n 30"; fi
 }
 
 # --- notify ------------------------------------------------------------------

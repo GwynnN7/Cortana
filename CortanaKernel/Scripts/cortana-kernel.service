@@ -1,14 +1,12 @@
 [Unit]
 Description=Cortana Kernel
 After=network.target
-Wants=cortana-web.service cortana-discord.service cortana-telegram.service
+Wants=cortana-web.service
 
 [Service]
 Type=simple
-WorkingDirectory=%h/Cortana
-ExecStart=%h/Cortana/CortanaKernel/out/CortanaKernel
-ExecStartPre=/bin/rm -rf %h/Cortana/CortanaKernel/out
-ExecStartPre=/usr/bin/dotnet publish %h/Cortana/CortanaKernel -o %h/Cortana/CortanaKernel/out --artifacts-path %h/Cortana/CortanaKernel/out/lib
+WorkingDirectory=%h/.local/share/cortana/current
+ExecStart=%h/.local/share/cortana/current/CortanaKernel/CortanaKernel
 EnvironmentFile=%h/.config/cortana/.env
 Restart=on-failure
 RestartSec=5

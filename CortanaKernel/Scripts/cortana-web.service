@@ -6,10 +6,8 @@ PartOf=cortana-kernel.service
 
 [Service]
 Type=simple
-WorkingDirectory=%h/Cortana
-ExecStart=%h/Cortana/CortanaWeb/out/CortanaWeb
-ExecStartPre=/bin/rm -rf %h/Cortana/CortanaWeb/out
-ExecStartPre=/usr/bin/dotnet publish %h/Cortana/CortanaWeb -o %h/Cortana/CortanaWeb/out --artifacts-path %h/Cortana/CortanaWeb/out/lib
+WorkingDirectory=%h/.local/share/cortana/current
+ExecStart=%h/.local/share/cortana/current/CortanaWeb/CortanaWeb
 EnvironmentFile=%h/.config/cortana/.env
 Restart=on-failure
 RestartSec=5

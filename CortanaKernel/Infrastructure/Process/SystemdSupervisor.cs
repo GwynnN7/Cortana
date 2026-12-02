@@ -18,8 +18,23 @@ public sealed class SystemdSupervisor : IServiceSupervisor
 
 		if (action == ServiceAction.Update)
 		{
-			await Shell.Run("cortana git", TimeSpan.FromMinutes(2));
-			return await Control(service, ServiceAction.Restart, token);
+			string repo = CortanaEnvironment.Read("CORTANA_REPO") ??
+				Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Cortana");
+			string release = Path.Combine(repo, "CortanaKernel", "Scripts", "release");
+			var start = new ProcessStartInfo("systemd-run")
+			{
+				UseShellExecute = false,
+				RedirectStandardOutput = true,
+				RedirectStandardError = true
+			};
+			foreach (string argument in new[] { "--user", "--collect", "--unit=cortana-update", "--",
+				release, "update", service.ToString().ToLowerInvariant() })
+				start.ArgumentList.Add(argument);
+
+			ProcessOutput result = await Shell.Capture(start, Timeout, token);
+			return result.ExitCode == 0 && !result.TimedOut
+				? Result.Ok("Update queued. Follow the cortana-update journal for readiness or rollback")
+				: Result.Fail<string>($"Could not queue update: {result.Text.Trim()}");
 		}
 
 		string verb = action.ToString().ToLowerInvariant();

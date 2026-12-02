@@ -6,10 +6,8 @@ PartOf=cortana-kernel.service
 
 [Service]
 Type=simple
-WorkingDirectory=%h/Cortana
-ExecStart=%h/Cortana/CortanaTelegram/out/CortanaTelegram
-ExecStartPre=/bin/rm -rf %h/Cortana/CortanaTelegram/out
-ExecStartPre=/usr/bin/dotnet publish %h/Cortana/CortanaTelegram -o %h/Cortana/CortanaTelegram/out --artifacts-path %h/Cortana/CortanaTelegram/out/lib
+WorkingDirectory=%h/.local/share/cortana/current
+ExecStart=%h/.local/share/cortana/current/CortanaTelegram/CortanaTelegram
 EnvironmentFile=%h/.config/cortana/.env
 Restart=on-failure
 RestartSec=5
@@ -20,3 +18,6 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=CortanaTelegram
 
+
+[Install]
+WantedBy=default.target
