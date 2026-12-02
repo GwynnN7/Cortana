@@ -130,6 +130,7 @@ class StatusService : Service() {
         val builder = Notification.Builder(this, "status")
             .setContentTitle(current?.let { "${secondsLeft()}s · ${it.title}" } ?: line)
             .setSmallIcon(R.drawable.ic_cortana)
+            .setLargeIcon(Icon.createWithResource(this, R.drawable.cortana_portrait))
             .setContentIntent(open(if (current == null) "" else "logs"))
             .setShowWhen(false)
             .setOnlyAlertOnce(true)

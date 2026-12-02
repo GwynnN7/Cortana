@@ -17,7 +17,6 @@
     <ItemGroup>
       <InternalsVisibleTo Include="Cortana.Tests" />
       <Content Include="Scripts/cortana-tray.py" Link="Storage/cortana-tray.py" CopyToOutputDirectory="PreserveNewest" />
-      <Content Include="../CortanaLib/Storage/Icons/cortana-tray.png" Link="Storage/Icons/cortana-tray.png" CopyToOutputDirectory="PreserveNewest" />
       <Content Include="../CortanaLib/Storage/cortana.jpg" Link="Storage/cortana.jpg" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 </Project>

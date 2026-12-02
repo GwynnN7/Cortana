@@ -37,7 +37,7 @@ internal sealed class DesktopReminder(
 		try
 		{
 			ProcessOutput result = await run(
-				["--wait", "--action=done=Done", $"--expire-time={(int)remaining.TotalMilliseconds}", "--app-name=Cortana",
+				["--wait", "--action=done=Done", $"--expire-time={(int)remaining.TotalMilliseconds}", "--app-name=Cortana", $"--icon={DesktopTray.PortraitPath}",
 					"--", "Cortana reminder", command.Argument], remaining);
 			if (result.TimedOut || clock.GetUtcNow() >= expiry)
 				return Reply(DesktopCommandStatus.Expired, "The reminder expired");

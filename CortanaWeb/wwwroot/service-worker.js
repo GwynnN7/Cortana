@@ -1,6 +1,6 @@
 // Caches the shell for instant startup and serves an offline page when the Pi is down
 
-const CACHE = 'cortana-shell-v22';
+const CACHE = 'cortana-shell-v23';
 const SHELL = ['/', '/app.css', '/favicon.png', '/icon-192x192.png', '/icon-144x144.png', '/icon-72x72.png', '/icon-512x512.png', '/manifest.webmanifest', '/offline.html',
     '/badge.png', '/modal.js'];
 
@@ -98,7 +98,7 @@ self.addEventListener('push', event => {
         silent,
         renotify: !silent,
         requireInteraction: false,
-        icon: '/badge.png',
+        icon: '/icon-192x192.png',
         badge: '/badge.png',
         data: { url }
     };

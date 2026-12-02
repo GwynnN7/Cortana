@@ -37,11 +37,12 @@ internal static class DesktopOs
 	private static Task<string> Notify(string text)
 	{
 		string escaped = text.Replace("'", "");
+		string icon = DesktopTray.PortraitPath.Replace("'", "'\"'\"'");
 
 		return Run(OnWindows
 			? $"msg * \"{text.Replace("\"", "")}\""
 			: $"if command -v cortana >/dev/null 2>&1; then printf '%s' '{escaped}' | cortana notify -t Cortana; " +
-			  $"else notify-send -a cortana Cortana '{escaped}'; fi");
+			  $"else notify-send -i '{icon}' -a cortana Cortana '{escaped}'; fi");
 	}
 
 	private static async Task<string> Launch(string application)
