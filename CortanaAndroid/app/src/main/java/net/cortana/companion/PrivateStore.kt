@@ -31,6 +31,12 @@ internal class PrivateStore(context: Context) {
         check(preferences.edit().putString("pairing", encoded).commit()) { "Could not save pairing." }
     }
 
+    fun dashboard(): String? = preferences.getString("dashboard", null)
+
+    fun setDashboard(url: String?) {
+        preferences.edit().putString("dashboard", url).apply()
+    }
+
     fun tile(slot: Int): String? = preferences.getString("tile:$slot", null)
 
     fun setTile(slot: Int, id: String) {

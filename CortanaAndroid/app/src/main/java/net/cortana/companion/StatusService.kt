@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.graphics.drawable.Icon
-import android.net.Uri
 import android.os.IBinder
 import android.os.SystemClock
 import kotlinx.coroutines.*
@@ -120,10 +119,8 @@ class StatusService : Service() {
     private fun publish() = manager.notify(ID, notification())
 
     private fun open(page: String): PendingIntent {
-        val config = pairing
-        val intent = if (config != null && config.base.path.endsWith("/api/"))
-            Intent(Intent.ACTION_VIEW, Uri.parse(config.base.resolve("../$page").toString()))
-        else Intent(this, MainActivity::class.java)
+        val target = pairing?.let { dashboardUrl(it.base, PrivateStore(this).dashboard(), page) }
+        val intent = target?.let(DashboardTab::intent) ?: Intent(this, MainActivity::class.java)
         return PendingIntent.getActivity(this, if (page.isEmpty()) 0 else 1, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }

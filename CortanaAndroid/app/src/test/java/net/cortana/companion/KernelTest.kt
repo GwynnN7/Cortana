@@ -60,6 +60,19 @@ class KernelTest {
         assertEquals(listOf(Alert("Temperature warning", "2026-12-02T18:01:00+01:00", "Warnings")), alerts)
     }
 
+    @Test
+    fun dashboardLinksReplaceOnlyTheApiSuffixAndAllowAnExplicitHost() {
+        val proxied = Pairing.parse("https://home.example/cortana/API/", "fixture-only")
+        val direct = Pairing.parse("http://kernel.example:5100/", "fixture-only")
+        assertEquals("https://home.example/cortana/", dashboardUrl(proxied.base, null).toString())
+        assertEquals("https://home.example/cortana/logs", dashboardUrl(proxied.base, null, "logs").toString())
+        assertNull(dashboardUrl(direct.base, null))
+        assertEquals("https://web.example/home/logs", dashboardUrl(direct.base, "https://web.example/home", "logs").toString())
+        assertThrows(IllegalArgumentException::class.java) {
+            dashboardUrl(direct.base, "https://user:secret@web.example/")
+        }
+    }
+
     private fun withKernel(block: (Kernel, List<String>) -> Unit) {
         val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
         val fake = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)

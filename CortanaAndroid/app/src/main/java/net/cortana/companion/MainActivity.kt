@@ -3,18 +3,20 @@ package net.cortana.companion
 import android.Manifest
 import android.app.NotificationManager
 import android.app.StatusBarManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.graphics.drawable.Icon
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -22,10 +24,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon as ComposeIcon
 import androidx.compose.material3.DropdownMenu
@@ -34,21 +46,24 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import java.net.URI
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
@@ -60,6 +75,13 @@ class MainActivity : ComponentActivity() {
     private val notices by lazy { getSystemService(NotificationManager::class.java) }
     private var notice by mutableStateOf<String?>(null)
     private val store by lazy { PrivateStore(this) }
+    private var dashboardOverride by mutableStateOf<String?>(null)
+
+    private enum class Section(val title: String, val icon: Int) {
+        Overview("Overview", R.drawable.ic_nav_overview),
+        Controls("Controls", R.drawable.ic_control_lamp),
+        Settings("Settings", R.drawable.ic_nav_settings),
+    }
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) showStatus()
         else notice = "Notifications are disabled. Status and shortcuts are still available."
@@ -67,13 +89,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val darkSystemBar = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = darkSystemBar, navigationBarStyle = darkSystemBar)
         if (handleShortcut(intent, savedInstanceState == null)) return
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF81E0FF))) {
-                Screen()
-            }
-        }
+        dashboardOverride = store.dashboard()
+        setContent { CompanionTheme { Screen() } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -114,75 +134,263 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        Scaffold { padding ->
-            Column(
-                Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("Cortana", style = MaterialTheme.typography.headlineLarge)
-                model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                notice?.let { Text(it) }
-                if (pairing == null) Setup() else Status(pairing)
+        var section by rememberSaveable { mutableStateOf(Section.Overview) }
+        Scaffold(
+            topBar = { Header(pairing != null) },
+            bottomBar = {
+                if (pairing != null) NavigationBar {
+                    for (tab in Section.entries) NavigationBarItem(
+                        selected = section == tab,
+                        onClick = { section = tab },
+                        icon = { ComposeIcon(painterResource(tab.icon), null) },
+                        label = { Text(tab.title) },
+                    )
+                }
+            },
+        ) { padding ->
+            val overviewScroll = rememberScrollState()
+            val controlsScroll = rememberScrollState()
+            val settingsScroll = rememberScrollState()
+            val scroll = when (section) {
+                Section.Overview -> overviewScroll
+                Section.Controls -> controlsScroll
+                Section.Settings -> settingsScroll
+            }
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+                Column(
+                    Modifier.widthIn(max = 620.dp).fillMaxSize().verticalScroll(scroll).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    notice?.let { message ->
+                        CompanionCard {
+                            Text(message)
+                            TextButton(onClick = { notice = null }) { Text("Dismiss") }
+                        }
+                    }
+                    model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (pairing == null) Setup()
+                    else when (section) {
+                        Section.Overview -> Overview(pairing)
+                        Section.Controls -> TileSettings()
+                        Section.Settings -> Settings(pairing, onForget = { section = Section.Overview })
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Header(paired: Boolean) {
+        Surface(color = CompanionPalette.Panel) {
+            Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(
+                        painterResource(R.drawable.cortana_portrait), null,
+                        Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                    Text("Cortana", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    val mood = model.status?.mood?.lowercase()
+                    if (paired && mood != null) Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(50),
+                    ) {
+                        Text(
+                            "●  $mood",
+                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+                HorizontalDivider(color = CompanionPalette.Border)
             }
         }
     }
 
     @Composable
     private fun Setup() {
-        var address by remember { mutableStateOf("") }
+        var address by rememberSaveable { mutableStateOf("") }
         var key by remember { mutableStateOf("") }
-        Text("Connect once to your private Kernel API.")
-        OutlinedTextField(
-            address, { address = it }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("Private API URL") }, placeholder = { Text("https://your-dashboard/api/") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-        )
-        OutlinedTextField(
-            key, { key = it }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("API key") }, visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        )
-        Button(onClick = { model.pair(address, key) }, enabled = !model.working) {
-            Text(if (model.working) "Connecting…" else "Connect")
+        CompanionCard {
+            Text("Connect to your home", style = MaterialTheme.typography.headlineSmall)
+            Text("Use the private Kernel API address and key.", color = CompanionPalette.Muted)
+            OutlinedTextField(
+                address, { address = it }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Private API URL") }, placeholder = { Text("https://your-dashboard/api/") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            OutlinedTextField(
+                key, { key = it }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("API key") }, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            )
+            Button(
+                onClick = { model.pair(address, key) }, modifier = Modifier.fillMaxWidth(),
+                enabled = address.isNotBlank() && key.isNotBlank() && !model.working,
+            ) { Text(if (model.working) "Connecting…" else "Connect") }
         }
     }
 
     @Composable
-    private fun Status(pairing: Pairing) {
-        val current = model.status
-        if (current == null) Text("Waiting for status…")
-        else {
-            Text("Kernel status", style = MaterialTheme.typography.titleLarge)
-            Text("Reported ${displayTime(current.timestamp)}")
-            Text(statusLine(current))
-        }
-        if (model.error != null && current != null) Text("Showing the last successful status.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { model.refresh() }, enabled = !model.working) { Text("Refresh") }
-            dashboard(pairing)?.let { target ->
-                OutlinedButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, target)) }) { Text("Dashboard") }
+    private fun Overview(pairing: Pairing) {
+        val target = dashboardUrl(pairing.base, dashboardOverride)
+        CompanionCard {
+            Text("Dashboard", style = MaterialTheme.typography.titleLarge)
+            if (target == null) Text("Set a dashboard URL in Settings.", color = CompanionPalette.Muted)
+            else {
+                Text(target.host, style = MaterialTheme.typography.bodyMedium, color = CompanionPalette.Muted)
+                Button(onClick = { openDashboard(target) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open dashboard")
+                }
             }
         }
-        Text("Quick Settings", style = MaterialTheme.typography.titleLarge)
-        if (Build.VERSION.SDK_INT < 33) Text("Add tiles from the edit menu in your notification shade.")
-        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { addTile(LampTile::class.java, "Lamp", ControlTarget.Lamp.icon) }) { Text("Add Lamp") }
-            OutlinedButton(onClick = { addTile(SleepTile::class.java, "Sleep", ControlTarget.Sleep.icon) }) { Text("Add Sleep") }
+        CompanionCard {
+            Row(
+                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Live status", style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = model::refresh, enabled = !model.working) { Text("Refresh") }
+            }
+            val current = model.status
+            if (current == null) Text("Waiting for Kernel status…", color = CompanionPalette.Muted)
+            else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusTile("Kernel", if (model.error == null) "Online" else "Stale", Modifier.weight(1f))
+                    StatusTile("Desktop", if (current.desktopOnline) "Online" else "Offline", Modifier.weight(1f))
+                    StatusTile("Sleep", if (current.sleep) "On" else "Off", Modifier.weight(1f))
+                }
+                Text(
+                    "Updated ${displayTime(current.timestamp)}",
+                    color = CompanionPalette.Muted, style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
-        val slots = listOf(DeviceTile::class.java, SecondDeviceTile::class.java, ThirdDeviceTile::class.java, FourthDeviceTile::class.java)
-        for ((index, service) in slots.withIndex()) {
-            DeviceTileSettings(index + 1, service, current?.devices.orEmpty().filter { it.shortcut })
+    }
+
+    @Composable
+    private fun StatusTile(label: String, value: String, modifier: Modifier) {
+        Surface(modifier, shape = MaterialTheme.shapes.small, color = CompanionPalette.Raised) {
+            Column(Modifier.padding(10.dp)) {
+                Text(label, color = CompanionPalette.Muted, style = MaterialTheme.typography.labelMedium)
+                Text(value, style = MaterialTheme.typography.titleSmall)
+            }
         }
-        Text("Notifications", style = MaterialTheme.typography.titleLarge)
-        if (current?.androidAlerts == true) {
-            if (canNotify()) Text("Live status and alerts are enabled.")
-            else Button(onClick = ::requestStatus) { Text("Allow Android notifications") }
-        } else Text("Enable Notifications in Core and Android alerts in Settings.")
-        OutlinedButton(onClick = {
-            model.forget()
-            notices.cancelAll()
-            notice = "Connection cleared. Existing shortcuts are inactive."
-        }, enabled = !model.working) { Text("Forget connection") }
+    }
+
+    @Composable
+    private fun TileSettings() {
+        CompanionCard {
+            Text("Quick Settings", style = MaterialTheme.typography.titleLarge)
+            Text("Add toggles to your notification shade.", color = CompanionPalette.Muted)
+            if (Build.VERSION.SDK_INT < 33) Text("Add tiles from the Quick Settings edit menu.")
+            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { addTile(LampTile::class.java, "Lamp", ControlTarget.Lamp.icon) }) {
+                    Text("Add Lamp")
+                }
+                OutlinedButton(onClick = { addTile(SleepTile::class.java, "Sleep", ControlTarget.Sleep.icon) }) {
+                    Text("Add Sleep")
+                }
+            }
+        }
+        CompanionCard {
+            Text("Device tiles", style = MaterialTheme.typography.titleLarge)
+            val slots = listOf(DeviceTile::class.java, SecondDeviceTile::class.java, ThirdDeviceTile::class.java, FourthDeviceTile::class.java)
+            val devices = model.status?.devices.orEmpty().filter { it.shortcut }
+            for ((index, service) in slots.withIndex()) DeviceTileSettings(index + 1, service, devices)
+        }
+        CompanionCard {
+            Text("Widgets", style = MaterialTheme.typography.titleLarge)
+            Text("Choose Cortana toggle in the Android widget picker to add a device or Sleep.", color = CompanionPalette.Muted)
+        }
+    }
+
+    @Composable
+    private fun Settings(pairing: Pairing, onForget: () -> Unit) {
+        var editLink by rememberSaveable { mutableStateOf(false) }
+        var confirmForget by rememberSaveable { mutableStateOf(false) }
+        CompanionCard {
+            Text("Notifications", style = MaterialTheme.typography.titleLarge)
+            when (model.status?.androidAlerts) {
+                true -> if (canNotify()) Text("Live status and alerts are enabled.", color = CompanionPalette.Muted)
+                    else OutlinedButton(onClick = ::requestStatus) { Text("Allow notifications") }
+                false -> Text("Enable Notifications in Core and Android alerts in dashboard Settings.", color = CompanionPalette.Muted)
+                null -> Text("Waiting for Kernel status…", color = CompanionPalette.Muted)
+            }
+        }
+        CompanionCard {
+            Text("Connection", style = MaterialTheme.typography.titleLarge)
+            Text(pairing.base.toString(), color = CompanionPalette.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            OutlinedButton(onClick = { editLink = true }) { Text("Edit dashboard URL") }
+            TextButton(onClick = { confirmForget = true }, enabled = !model.working) {
+                Text("Forget connection", color = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (editLink) DashboardUrlDialog(pairing, onClose = { editLink = false })
+        if (confirmForget) AlertDialog(
+            onDismissRequest = { confirmForget = false },
+            title = { Text("Forget this connection?") },
+            text = { Text("Pair again to use notifications, tiles, and widgets.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    model.forget()
+                    if (model.pairing == null) {
+                        dashboardOverride = null
+                        notices.cancelAll()
+                        onForget()
+                    }
+                    confirmForget = false
+                }, enabled = !model.working) { Text("Forget") }
+            },
+            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } },
+        )
+    }
+
+    @Composable
+    private fun DashboardUrlDialog(pairing: Pairing, onClose: () -> Unit) {
+        var address by rememberSaveable { mutableStateOf(dashboardOverride.orEmpty()) }
+        var invalid by rememberSaveable { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = onClose,
+            title = { Text("Dashboard URL") },
+            text = {
+                OutlinedTextField(
+                    address, {
+                        address = it
+                        invalid = false
+                    }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Web dashboard") },
+                    placeholder = { Text(dashboardUrl(pairing.base, null)?.toString() ?: "https://your-dashboard/") },
+                    supportingText = { Text(if (invalid) "Enter a valid HTTP or HTTPS URL." else "Leave blank to use the paired address when available.") },
+                    isError = invalid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val value = address.trim().ifEmpty { null }
+                    if (runCatching { dashboardUrl(pairing.base, value) }.isFailure) invalid = true
+                    else {
+                        store.setDashboard(value)
+                        dashboardOverride = value
+                        onClose()
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+        )
+    }
+
+    private fun openDashboard(target: URI) {
+        try {
+            startActivity(DashboardTab.intent(target))
+        } catch (_: ActivityNotFoundException) {
+            notice = "Install a browser to open the dashboard."
+        }
     }
 
     @Composable
@@ -261,15 +469,8 @@ class MainActivity : ComponentActivity() {
             startForegroundService(Intent(this, StatusService::class.java))
     }
 
-    private fun dashboard(config: Pairing, page: String = ""): Uri? =
-        if (config.base.path.endsWith("/api/")) Uri.parse(config.base.resolve("../$page").toString()) else null
-
     private fun displayTime(value: String): String = runCatching {
         OffsetDateTime.parse(value).atZoneSameInstant(java.time.ZoneId.systemDefault())
             .format(DateTimeFormatter.ofPattern("dd MMM HH:mm:ss z"))
     }.getOrDefault(value)
-
-    private fun statusLine(current: CompanionStatus) = "${current.mood} · Desktop " +
-        (if (current.desktopOnline) "online" else "offline") + " · Sleep " + if (current.sleep) "on" else "off"
-
 }
