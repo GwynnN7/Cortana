@@ -1,137 +1,109 @@
 # Implementation review
 
-Use the [roadmap](roadmap.md) to choose one item. Each section gives the observed behavior, the code to change and an acceptance check. Locations refer to audit commit `c6d8097`. Short paths beginning with `Application/` or `Infrastructure/` are under `CortanaKernel/`. Paths beginning with `Components/` or `wwwroot/` are under `CortanaWeb/`.
+Use the [roadmap](roadmap.md) for priorities and the [developer guide](DEV.md) for verification and rollout commands. This review records current behavior, the evidence available, and what remains to check.
 
 ## Audit baseline
 
-| Evidence on December 2, 2026 | Engineering consequence |
-|---|---|
-| Local and Pi revisions matched. All four Cortana user services were active. The ESP32 and desktop each had an established connection. | Exercise mixed versions during release. The desktop and Pi ship independently. |
-| Kernel journal, Nov 18 12:45 to Dec 2 12:35 CET: 19,485 desktop fact parse errors in 20,839 entries. Device writes by origin: 272 automation, 19 web, 6 desktop. | Fix the protocol and preserve reliable automatic switching first. These are writes, not counts of users or sessions. |
-| Live API: 4 sources, 5 devices, 21 physical/virtual sensor registrations plus 1 composite, 1 bind, 1 warning, 0 schedules. Disk: 1 note, 9 memory entries, 1 saved web conversation with 4 messages, 94 day summaries. | Use the installed shapes as sanitized fixtures. Retained objects do not measure feature lifetime usage. |
-| 67,182 samples across 96 daily CSVs, 6.7 MiB total. Pi had 3.1 GiB available RAM, no swap in use and 9.3 GiB disk free. Recent median recorded CPU was 0.9%. | Keep per-day files, one Kernel, shared physical-channel state and bounded snapshot streams. Prioritize correctness over a database migration. |
-| Nginx recorded 815 requests from Nov 18 through Dec 2, including 23 for `/api/computer` and 8 for `/api/devices/lamp`. | Direct clients and navigation inside a Blazor circuit are absent from this count. |
-| The audit used read-only GETs, journals and stored data. Physical wiring, phone display receipts, hardware failures and past missed schedules were unverified. | Use fake clocks, sockets, writers and temporary stores for fault cases. Report actual hardware results separately during rollout. |
+The December 2, 2026 audit at `c6d8097` found 19,485 desktop fact parse errors in 20,839 Kernel journal entries, stale facts after the initial desktop handshake, and an unresolved PC power-feed registration. It also found missed calendar occurrence logic and duration summaries that depended on the current sampling cadence. Those findings drove the fixes below. Production observations use read-only probes unless a live action is explicitly described.
 
 ## Desktop power
 
-**Evidence.** Live `GET /registrations` and `Registrations.json` showed `computer.poweredBy = null`. Power and Room both include `raspberry/pin23`. Defaults set the relationship to Power. The guard reads that relationship. The editor rebuilds every channel with the first source and drops `Pulse` and `PoweredBy`. The audit could not establish which edit created the live value.
+The hardware editor preserves channel source and ID pairs, pulse configuration, and the PC supply relationship. The Kernel distinguishes a registered supply, an explicitly independent PC and an unresolved legacy mapping. Output guards apply across direct, alias, group and automatic writes. Local fixtures cover cutoff grace, cancellation by a newer On request, and uncertain shutdown.
 
-**Implement.** In `CortanaWeb/Components/Pages/Hardware.razor` (`Edit`, `SaveDevice`), edit a copy of the complete record and retain each `ChannelRef(Source, Channel)`. Expose the supply relationship for a computer. In `CortanaKernel/Domain/Fabric/Fabric.cs` validate supply references on update/removal. Distinguish a verified independent machine from an unresolved legacy mapping. Offer an explicit repair for the latter and require the operator to identify the actual feed. Never infer wiring from a pin number. In `Application/DeviceService.cs` route direct, alias, group and automatic cuts through the same check. Treat ambiguous PC power as a configuration error wherever the target is a candidate supply. Account for an agent disconnect while the OS is still running.
-
-**Accept.** With fake writers, rename an icon on a pulsed device, a multi-source group and a powered computer. All hidden settings and channel pairs survive reload. For a confirmed feed, Room Off waits for shutdown and grace, an overlapping On cancels cutoff, and failed/uncertain shutdown leaves the feed on. An old null mapping surfaces a repair message. Confirm the installed feed with the owner before any physical test.
+**Still open.** Confirm the actual feed to the PC and which Room or Power aliases share it. The current agent cannot verify completed OS shutdown. The Kernel leaves the feed on for an affected Off command, including Room Off if that group shares the feed. A future automatic cutoff needs an independent shutdown signal and a controlled hardware check.
 
 ## Desktop protocol
 
-**Evidence.** `CortanaDesktop/Agent.cs:216` sends numeric readings and string facts separately. `CortanaLib/Contracts/Protocol.cs` defines both under `values`. `CortanaKernel/Infrastructure/Network/DesktopComputerEndpoint.cs:18` deserializes every frame into a type whose `Values` requires doubles. The journal repeatedly reports conversion failure at `$.values.name`. Initial hello facts mask stale subsequent facts. `ConnectionServer.cs:54` reads the hello in one receive. `DesktopComputerEndpoint.Dropped` cancels the shared pending table when a previous socket closes.
+The agent and Kernel share typed v1 frames, bounded framing, and per-connection correlation for replies. The UI and CLI expose connected-since, last readings and facts, and command outcomes. Compatibility fixtures cover fragmentation, Unicode, oversized frames, out-of-order replies and reconnects. The live Kernel currently sees the desktop online with reading and fact timestamps and an online station.
 
-1. Dispatch on frame type first. Share command/reply DTOs in CortanaLib and decode facts and readings through their existing typed contracts. Keep v1 hello, welcome, ping, activity, command IDs and the deployed agent’s facts shape. Preserve trailing bytes when hello and the first frame arrive together.
-2. Bound frame size and handshake time. Accumulate through a complete delimiter, handle partial UTF-8 and loop until each write completes. Serialize concurrent sends per connection. Keep the station’s supported legacy framing working. Install the connection before dispatching buffered data.
-3. Own requests, cancellation and send failures per connection. Ignore a late reply/close from a superseded peer. Distinguish disconnected, timed out, sent and completed. Preserve send-only acknowledgment for power commands whose agent can exit before replying. Summarize repeated parse errors with a count and last failure.
-4. Surface last reading, last facts update, connected-since and last command outcome in `cortana pc` and the dashboard computer panel. Show stale values with their timestamp. Keep activity-detail preferences and fullscreen/DND behavior.
-
-**Accept.** Loopback fixtures cover split hello, coalesced hello/reading, split Unicode, oversize frame, two concurrent replies out of order, old-peer disconnect during a new request and station reconnect. Pair the new Kernel with a captured-shape v1 fixture before releasing the desktop. During a later rollout observe two consecutive 30-second metrics cycles with advancing PC uptime, valid numeric readings and zero new `$.values.name` errors. Check the station still reports motion.
+**Rollout check.** After a change to the Kernel, agent or station firmware, observe two metrics cycles, advancing uptime, a station motion change and the absence of new fact parse errors in the Kernel journal. Use the existing v1 compatibility fixture before introducing another protocol change.
 
 ## Desktop controls
 
-**First slice.** From the dashboard computer panel, pause playing media, resume it, and see an acknowledgment with the actual player state. This uses the agent’s existing playback observation and the existing Kernel command path.
+Pause and Play target the player behind the displayed track when available and report the resulting state. The live desktop advertised both media commands and Remind. A live Play command succeeded during development. Reminders use a 25-second window and a correlated Done action.
 
-| Component | Change |
-|---|---|
-| Agent | Add explicit pause and play operations to `CortanaDesktop/DesktopOs.cs`. Use fixed `playerctl` arguments. Advertise supported operations in an optional hello/facts field. Return structured outcomes for unsupported platform, missing player, timeout and success. |
-| Kernel and clients | Extend `ComputerCommand`, `DesktopComputerEndpoint`, `MachineEndpoints` and the typed client. Expose supported operations in the computer view. Disable unavailable controls with a reason. Reuse the same action from CLI and AI via `CapabilityRegistry`. |
-| Two-way notification | Add one “Done” action for a desktop reminder. Send a correlation ID and expiry. Return the choice as an agent event. Dedupe duplicate clicks, expire old actions, and honor DND. Plain notification delivery remains available on older agents. |
-| Follow-up | Bind a desktop hotkey to the existing one-shot CLI. Promote a status widget, volume, brightness or window actions individually when there is a recurring use. Keep the current activity-detail setting in control of titles and artist data. |
+The Linux tray opens `cortana.desktop`. Its native menu offers Show, Lamp, Sleep, Restart and Quit. Tests exercised the launcher and toggles against fixtures. Restart and Quit were verified on the live user service.
 
-**Accept.** Test old agent/new Kernel and new agent/old Kernel, no active player, disconnected agent and duplicate acknowledgment. Repeated Pause leaves playback paused. A command in flight during reconnect is never replayed automatically. A dismissed notification cannot be counted as Done.
+**Still open.** Verify pause, resume, and Done versus dismissal with the owner’s usual player and notification daemon. Keep a hotkey or additional desktop controls in the experiment list until there is a specific workflow for them.
 
 ## Android companion
 
-**Decision.** Build a small native phone client for status, alerts and launcher shortcuts. Keep the dashboard for configuration and history. One existing browser subscription and three recorded send failures, including a 403 for an invalid JWT, justify measuring delivery. The audit established no phone display latency.
+The companion keeps its pairing in the Android Keystore-backed private store. It provides dedicated Lamp and Sleep controls, configurable Quick Settings tiles, and a widget. A tap reads the current state and requests its opposite over the private Kernel API. The actual dashboard opens in a themed Custom Tab. Web shortcut visits, reloads and Back were checked for zero writes.
+
+Android maintains one foreground notification. Status changes and alerts share the private event stream, with current status sent before an alert. The live Kernel responded with an enabled status event. Browser push remains an independent destination for occasional alerts. The emulator verified status and alerts while the app was backgrounded, swipe-to-restore, and widget and tile actions. The APK has been installed on the Pixel 7.
 
 ### Android build setup
 
-Scaffold `CortanaAndroid/` from the command line with Kotlin, Compose and a checked-in Gradle wrapper. On this workstation, run the following in the host build shell to use Android Studio’s bundled JDK and the existing SDK:
+Use the Android Studio JDK and installed Android SDK. [Android build instructions](../../../CortanaAndroid/README.md#build)
 
 ```bash
 export JAVA_HOME="/var/lib/flatpak/app/com.google.AndroidStudio/current/active/files/extra/jbr"
 export ANDROID_HOME="$HOME/Android/Sdk"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
-java -version
-javac -version
+cd CortanaAndroid
+./gradlew --offline assembleDebug testDebugUnitTest
 ```
 
-The verified JDK is 25.0.4.1. Pin a Gradle wrapper version **at least 9.1.0** for Java 25 and choose an Android Gradle Plugin version compatible with that wrapper and the selected SDK. Keep workstation paths in the shell environment. From `CortanaAndroid/`, run `./gradlew --version` to confirm the JVM, then `./gradlew assembleDebug testDebugUnitTest`. Report the debug APK path and test results. [Gradle Java compatibility](https://docs.gradle.org/current/userguide/compatibility.html)
+The debug APK is `CortanaAndroid/app/build/outputs/apk/debug/app-debug.apk` from the repository root.
 
-### Implementation and phone checks
+### Phone acceptance
 
-1. **Fix web shortcuts first.** `CortanaWeb/Components/Pages/Quick.razor:33` toggles from component initialization. Render the target on navigation and issue a command on deliberate activation. Pass explicit desired state through `DeviceEndpoints` or `AutomationEndpoints`. Keep old shortcut URLs usable. Verify GET, prerender, refresh and browser Back perform zero writes.
-2. **Native controls.** Pair once with the private Kernel base URL and existing API credential. Store credentials in app-private storage protected by Android Keystore. Use pinned shortcuts for explicit actions such as Lamp On and Sleep On. Resolve stable registration IDs, report deletion/offline state, and never queue a stale physical command for replay. Handle repeated intents and activity recreation without resubmitting. A pulse needs request deduplication at the Kernel or exclusion from the first shortcut set.
-3. **Notifications.** Start with separate Status and Alerts channels, one replaceable status notification with a timestamp and Refresh action, and a deep link to the relevant web page. Offer permission in context on Android 13+. Keep controls usable when permission is denied. Use existing Kernel status content and notification policy. Add a native registration/delivery adapter alongside `CortanaKernel/Infrastructure/Push/PushService.cs` and the browser subscription contract. FCM is one option if the owner accepts an external push relay. Keep credentials and commands on the private API. Use foreground fetch/SSE for live views. Routine background status can be delayed in Doze. [Android notification setup](https://developer.android.com/develop/ui/compose/notifications/create-notification) · [Pinned shortcuts](https://developer.android.com/develop/ui/compose/system/shortcuts/creating-shortcuts) · [FCM delivery priority](https://firebase.google.com/docs/cloud-messaging/android-message-priority)
-4. **Phone acceptance.** Compare PWA and native on the same handset with screen on, locked/idle, Wi-Fi to cellular via Tailscale, tunnel unavailable, reconnect and notification permission denied. Record event time, provider acceptance and phone observation separately, plus missed/duplicate alerts. Test cold launch, repeated tap and stale registration. Promote native to the default mobile surface once each intended action produces one result and the measured delivery meets the owner’s needs. Avoid duplicate alerts during migration by selecting one active notification surface.
+Measure event-to-display delay with the Pixel locked and idle, and while changing networks over Tailscale. Check tunnel loss and reconnect, expired or missed alerts, duplicate deliveries, the lock-screen widget, and tile behavior with notification permission denied. Consider a separate push provider only if this measurement shows a gap worth addressing.
 
 ## Calendar schedules
 
-**Evidence.** `CortanaKernel/Domain/Scheduling/ScheduleRepository.cs:56` advances a candidate at or before now. `Application/ScheduleService.cs:366` recomputes it and executes only candidates at or before now. Daily/weekly jobs cannot satisfy both conditions. No schedules were stored on the Pi at audit time.
+Daily and weekly occurrences use durable claims, the configured local timezone, a one-hour catch-up window, forward handling of spring gaps and a single occurrence on fall-back. Local tests cover boundaries, late wakes, restart, clock reversal and concurrency.
 
-**Implement and verify.** Separate “next occurrence for display” from “occurrence due for execution.” Retain the due instant across the timer wait and claim a schedule/occurrence once before dispatch. Recheck edits, cancellation and enablement when claiming. Use the configured local timezone for the occurrence date. Define a single fall-back occurrence and a spring-gap policy. On restart apply an explicit missed-run window without replaying old physical actions. Use a fake clock for exact time, late wake, weekly rollover, both DST transitions, restart and concurrent edits. Existing once, interval, event and manual execution paths must still pass.
+**Still open.** Confirm the Pi's configured timezone and use a harmless notification schedule to observe a single due occurrence and the next day’s advertised time. The live schedule list was empty at review time.
 
 ## Durable state
 
-| Failure and location | Implementation and acceptance |
-|---|---|
-| Group write fails after an earlier relay moved. `CortanaKernel/Application/DeviceService.cs:116` only updates state after all writes. | Track confirmed channels and propagate partial/unknown results to all aliases. Reconcile confirmed changes even when a later channel fails. Fake a failure on relay two of three. Check the returned error, emitted events, UI and startup restore state. |
-| Missing GPIO returns success and pulse returns before either edge. `Infrastructure/Gpio/GpioDeviceController.cs:68`. | Make missing production hardware unavailable. Give simulation an explicit adapter. Await both pulse edges and report failures, including a failed reset. Verify callers cannot record a pulse as successful early. |
-| `CortanaLib/Runtime/JsonStore.cs:30` returns failure, but `Infrastructure/Persistence/JsonRepositories.cs` and store interfaces discard it. | Propagate persistence outcomes through repositories, services and endpoints. Stage config updates before publishing success. Preserve unreadable originals and distinguish missing from corrupt. Test write denial, malformed JSON and failed replacement in a temporary directory. Verify no false success after restart. |
-| `Infrastructure/Persistence/CsvHistoryRepository.cs:60` widens the live file in place. | Write the rebuilt day alongside the original, finish and close it, then replace atomically under the same writer lock. Inject an interruption before replacement. The original rows and header must remain readable. |
+Confirmed relay writes are reconciled after partial failures and unconfirmed outputs are marked uncertain. Pulse completion waits for both edges. Atomic JSON writes preserve unreadable originals and CSV widening is staged adjacent to the current file. Fault-injection fixtures exercised writes and recovery.
+
+**Still open.** Verify GPIO failure behavior on a safe load or bench setup when one is available. Observe persistence across routine Pi deployment. Keep the PC power check separate from relay fault testing.
 
 ## History and sessions
 
-**Evidence.** `CortanaKernel/Application/HistoryService.cs:113` multiplies counts by today’s cadence and rereads the same files per metric/category. Day summaries use the current UTC offset for past dates. CSV timestamps omit offsets. The retained period spans an offset change.
+History uses offset-bearing timestamps and local-midnight boundaries. Durations and coverage come from observed intervals. Gaps and ambiguous legacy timestamps are accounted for. Logs includes the desktop session digest and weekday heatmap. Daily sensor summaries remain in History. Old generated wrap-ups are excluded from Memory and recall.
 
-**Implement.** Emit offset-bearing timestamps going forward. Parse both legacy local timestamps and the new format. Mark ambiguous legacy intervals as uncertain. Resolve each local midnight independently in the target timezone. Compute durations from successive timestamps, cap gaps and expose coverage. Read each day once for digest/summary and keep its own CSV header. Preserve old columns and `Days.json` compatibility.
-
-**Accept.** Fixtures cover a cadence change, long gap, missing sensor, 23/25-hour days and legacy files. Recomputing a historical day after changing cadence yields the same duration. Then offer an on-demand coding/gaming session digest and hour-by-weekday heatmap. The audit’s latest seven CSV files contained 708 coding and 421 gaming samples. Break sessions across gaps or disconnects. Show elapsed time and observed room change. Add an end-of-session trigger only after the on-demand output earns repeat use. Reuse the series for Pi temperature and disk trends.
+**Still open.** Compare coverage around a DST boundary and one coding or gaming session against the retained Pi files. Keep end-of-session prompts optional until the on-demand view proves useful.
 
 ## Dashboard feedback
 
-| Location | Fix and acceptance |
-|---|---|
-| `CortanaWeb/Services/CortanaState.cs`, `Components/Shared/HistoryPanel.razor` | Preserve typed API failures. Render loading, empty, offline/error with Retry, and populated states. Force a failed request and ensure “Reading” ends. |
-| `Components/Pages/Hardware.razor` (`Done`, `Reload`) | Close only after successful save. Preserve draft and validation message on failure. Reuse each bind/warning response across its related lists and fetch independent reads concurrently. Verify retry sends the edited draft once. |
-| `Components/Pages/Dashboard.razor:177` | Initialize defaults only on confirmed missing layout. A read failure issues no save. A deliberately empty layout survives reopening. Report write failures and reconcile optimistic choices. |
-| `Components/Shared/Modal.razor`, `Components/Layout/NavMenu.razor`, `wwwroot/app.css:689` | Provide labeled dialog semantics, focus entry/trap/return and Escape. Keep sign-out reachable on mobile when a passcode is configured. Test at the 860 px breakpoint and using keyboard only. |
+The dashboard preserves drafts on failed saves, keeps layout reads free of writes, reports history failures with Retry, and provides keyboard dialog focus and Escape handling. Computer metrics use the same card on Dashboard, Devices and Sensors. Android and web show contextual moods. Reviewing a concern dismisses its Worried badge while preserving the active issue in Logs. A new occurrence can raise it again. Acknowledgements are held in memory until the Kernel restarts.
+
+**Conditional check.** If the optional passcode is configured, verify sign-in after closing and reopening the owner’s browser. The browser fixtures cover the editing and shortcut regressions.
 
 ## Releases
 
-The Pi update workflow is to push the repository and run `cortana update`. The wrapper fast-forwards before restarting anything, refreshes the user units, and restarts the Kernel, Web and enabled or active bots. Each unit publishes into a fixed application directory using a service-specific intermediate directory. The first attempted staged release found generated C# under an old project `out/` directory. Project globs now exclude that directory.
+`cortana update` on the Pi fast-forwards the checkout, reloads the user units, and restarts Kernel, Web and the enabled or running bots. Unit builds publish to fixed directories and exclude legacy `out/` sources. The isolated release fixture confirmed that a failed pull exits before reloading or restarting services. The live Kernel returned the new mood fields and an enabled Android status event. After the Web unit finished starting, the dashboard returned 200 and served the current service worker.
 
-**Verify.** Leave legacy generated files in a disposable checkout, then publish the current projects. Use a fake service manager to check the pull, reload and restart order and verify a failed pull exits before reloading or restarting. On the Pi, check the services and the user-unit boot configuration after a manual update.
+**Still open.** Confirm Kernel and Web again at the next planned boot. The Kernel unit wants Web, while optional bots have independent boot enablement. Check the Web journal if the reverse proxy returns 502 during a build. [Pi rollout checks](DEV.md#first-rollout-checklist)
 
 ## Resource use
 
-- **AI locks.** `CortanaDesktop/Cli.cs:107` generates a fresh ID per one-shot ask. `CortanaKernel/Application/AiService.cs:190` retains its semaphore. Bypass per-conversation locking for independent asks. For retained chats, remove idle gates only when no holder or waiter can still use them. Verify bounded entries after many distinct asks and ordered turns in one chat.
-- **Subprocess output.** `CortanaLib/Runtime/Shell.cs:64` accumulates all output before truncating. Drain stdout and stderr concurrently with bounded buffers, including a single line larger than the cap. Preserve timeout behavior, truncation notice and child cleanup. Test a verbose child and a timed-out child.
-- **Signal before tuning.** Inspect journal counts, kernel RSS, available memory and disk usage across a representative interval. The 1.8 GiB journal figure includes other activity. Use the protocol error reduction as the first SD-write improvement. Avoid per-sample diagnostic writes.
+One-shot asks bypass conversation locks, idle gates are reclaimed, and subprocess output is bounded and drained concurrently. Local tests cover large output and timeout cleanup. Measure Kernel RSS and journal write rate over representative live use before further tuning.
 
 ## Integration health
 
-- **Telegram.** The service logged 2,990 entries containing 502 and 698 containing timeout in the audit window. Inspect polling/backoff in `CortanaTelegram/Program.cs` and the bot library before adding another retry loop. Aggregate repeated failures, expose last success and recover after an injected transient outage. The Home group has one member. Topic ownership and additional identity prompts are deferred under this deployment model.
-- **Discord.** `CortanaDiscord/Program.cs:17` requests all intents and downloads users. The journal contained 182 disconnect notices and 177 warnings about the unused scheduled-events intent. Select intents required by actual handlers. Verify slash commands, mentions, guild/member and voice events after reconnect.
-- **UI and usage.** `CortanaKernel/Application/PluginService.cs:59` labels outbound notification flags as bot switches. Rename those controls, show process/connection health separately, and count successful commands and failures per surface without storing message bodies. Verify a muted bot can still answer a command. Make optional bot startup independent when the owner disables a service. A small retained AI/notes/schedules footprint alone is insufficient grounds for removal.
+Bot controls distinguish outbound delivery, process state, connection health and keyed command outcomes. Telegram polling recovers from bootstrap and polling errors in the local fixture. Discord requests the intents its handlers use. The final live snapshot reported both bot services running.
+
+**Still open.** Verify Telegram and Discord reconnect, slash commands, mentions and member or voice events. Topic ownership and extra identity prompts remain deferred for the private single-member Telegram Home group.
 
 ## Maintenance
 
-- **Access decision.** The audit saw credential-free Core UI, a protected snapshot and public OpenAPI. The owner intentionally controls reachability via LAN/Tailscale and uses Telegram alone. Preserve the current private workflow. If a browser passcode is wanted, the existing `CORTANA_WEB_PASSWORD` uses a persistent sliding 30-day cookie. Verify login survives closing/reopening the browser. Document intended public metadata and default newly added application routes to keyed access in `CortanaKernel/Program.cs`. Check root/health/docs and protected routes with read-only requests.
-- **Hardware identity.** `Infrastructure/Network/ConnectionServer.cs` currently accepts source/kind from the hello. Keep framing and reconnection fixes independent of authentication. Document trusted-network scope. If access expands, add provisioned per-device identity before replacing a live peer. Test an unrecognized peer and a genuine reconnect with fixtures.
-- **Cleanup.** The audit found `hello.mp3` and `cortana.ico` copied into each Pi service with no tracked runtime consumer. Check external packaging before narrowing `CortanaLib/CortanaLib.csproj`; retain the desktop JPEG and shipped prompt. Remove the unused settings field from `GpioDeviceController`. Inspect the resolved OpenAPI dependency before removing its direct version pin. Build, inspect published assets and load Scalar/OpenAPI after any change.
-- **Regression coverage.** Start a retained hardware-free suite with the desktop facts round trip, powered registration edit, partially failed relay group and calendar occurrence boundary. Add the fault cases above alongside their fixes. Keep documentation synchronized with the observed public metadata, same-day CSV widening and newline-emitting sketch.
+- **Access.** Public root, health, OpenAPI and Scalar are explicit in the route configuration. Application routes default to API-key access. The live health route returned 200 and a keyless snapshot returned 401.
+- **Package contents.** Shared publishing includes the prompt. Desktop publishing also includes the two PNG portraits it consumes. The old ICO and audio file have no tracked runtime consumers. ASP.NET Core OpenAPI is an explicit dependency and supplies the underlying OpenAPI library transitively.
+- **Portability of tests.** The current .NET and browser verification harness is ignored by Git. Retain sanitized fixtures and a reproducible runner in the repo or CI so another checkout can run the critical protocol, power, persistence and schedule regressions. Android unit tests are tracked.
+- **Sensor labels.** The ENS160 reports equivalent CO₂. Use eCO₂ or equivalent CO₂ consistently in the UI, summaries and history labels while preserving the `co2` ID and stored samples.
+- **Hardware identity.** The station and desktop protocol uses the private network as its trust boundary. Revisit provisioned device identity if access expands.
 
 ## Future experiments
 
 | Idea | Smallest useful experiment |
 |---|---|
-| Attention and rhythm | Keep persistent Off, timed Quiet, sleep suppression and distinct morning opt-in. Before model use, enforce a daily quota, minimum spacing, expiry and per-cause novelty. Record outcomes. Consider rising thresholds, two-way feedback and learned weights once there are several useful causes. |
-| Richer desktop context | Try game identification or artist totals only at the selected activity-detail level. For Discord voice, collect duration with opt-in. Use session summaries and a passive weekday comparison before proposing curiosity prompts or anticipatory automation. |
-| Ventilation and weather | Label the ENS160 value as estimated/equivalent CO₂ throughout user-facing views while preserving the `co2` history ID. Compare trends with observed window openings before advising ventilation. Add weather or sleep prediction only for a validated question. |
-| Physical and voice interfaces | For the LED, define a read path, acknowledgments and reconnection in firmware; the present sketch announces zero outputs. For voice, first demonstrate one useful push-to-talk desktop interaction before budgeting for an always-listening system. |
+| Desktop controls | Bind an existing CLI action to a local hotkey. Add volume, brightness or window actions for a recurring use case. |
+| Richer desktop context | Try game or artist totals at the chosen activity-detail level. Collect Discord voice duration with opt-in if there is a concrete question. |
+| Attention and rhythm | Keep Off, timed Quiet, sleep suppression and a separate morning greeting opt-in. Test message spacing and novelty only if the owner wants more unsolicited updates. |
+| Ventilation, weather and sleep | Compare equivalent CO₂ trends with annotated window openings. Add weather or sleep prediction for a validated question. |
+| Station LED and voice | Define an acknowledged station output before adding LED control. Demonstrate a useful push-to-talk action before adding a persistent voice listener. |
