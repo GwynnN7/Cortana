@@ -8,22 +8,22 @@ class NotificationTextTest {
     private val alert = "10s · Temperature warning"
 
     @Test
-    fun regularNotificationShowsAppNameAboveStatusInEitherMode() {
+    fun regularNotificationUsesOnlyTheBodyInEitherMode() {
         for (placement in AlertPlacement.entries) {
             assertEquals(
-                NotificationText("Cortana", status),
-                placement.notificationText("Cortana", status, alert = null),
+                NotificationText(null, status),
+                placement.notificationText(status, alert = null),
             )
         }
     }
 
     @Test
     fun alertInTitleKeepsStatusInBody() {
-        assertEquals(NotificationText(alert, status), AlertPlacement.Title.notificationText("Cortana", status, alert))
+        assertEquals(NotificationText(alert, status), AlertPlacement.Title.notificationText(status, alert))
     }
 
     @Test
     fun alertInBodyMovesStatusIntoTitle() {
-        assertEquals(NotificationText(status, alert), AlertPlacement.Body.notificationText("Cortana", status, alert))
+        assertEquals(NotificationText(status, alert), AlertPlacement.Body.notificationText(status, alert))
     }
 }

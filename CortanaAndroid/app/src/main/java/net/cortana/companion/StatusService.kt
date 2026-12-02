@@ -16,7 +16,6 @@ class StatusService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val manager by lazy { getSystemService(NotificationManager::class.java) }
     private val store by lazy { PrivateStore(this) }
-    private val appName by lazy { applicationInfo.loadLabel(packageManager).toString() }
     private var placementObserver: AutoCloseable? = null
     private var worker: Job? = null
     private var countdown: Job? = null
@@ -195,9 +194,8 @@ class StatusService : Service() {
     private fun notification(): Notification {
         val current = event
         val alert = current?.let { "${secondsLeft()}s · ${it.title}" }
-        val text = store.alertPlacement().notificationText(appName, line, alert)
+        val text = store.alertPlacement().notificationText(line, alert)
         val builder = Notification.Builder(this, "status")
-            .setContentTitle(text.title)
             .setContentText(text.body)
             .setSmallIcon(R.drawable.ic_cortana)
             .setColor(CompanionPalette.Accent.toArgb())
@@ -205,6 +203,7 @@ class StatusService : Service() {
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setOngoing(current == null)
+        text.title?.let { builder.setContentTitle(it) }
         if (current != null) builder.setDeleteIntent(Controls.dismiss(this, current.id))
         for (target in listOf(ControlTarget.Lamp, ControlTarget.Sleep)) {
             builder.addAction(Notification.Action.Builder(
