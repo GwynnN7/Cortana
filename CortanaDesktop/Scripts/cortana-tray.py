@@ -67,16 +67,39 @@ properties = {
 }
 
 
-def activate(_bus, _sender, _path, _interface, _method, _args, invocation):
+def launch_app():
     launcher = GioUnix.DesktopAppInfo.new("cortana.desktop")
     if launcher is None:
-        invocation.return_dbus_error("org.kde.StatusNotifierItem.OpenFailed", "cortana.desktop is unavailable")
-        return
+        raise ValueError("cortana.desktop is unavailable")
+    launcher.launch([], None)
+
+
+def activate(_bus, _sender, _path, _interface, _method, _args, invocation):
     try:
-        launcher.launch([], None)
+        launch_app()
         invocation.return_value(None)
-    except GLib.Error as error:
+    except (GLib.Error, ValueError) as error:
         invocation.return_dbus_error("org.kde.StatusNotifierItem.OpenFailed", str(error))
+
+
+def service_action(verb):
+    # The user service can stop this helper as soon as systemd accepts the request.
+    command = Gio.Subprocess.new(["cortana", "service", verb], Gio.SubprocessFlags.STDOUT_SILENCE)
+    command.wait_check_async(None, service_finished)
+
+
+def service_finished(command, result):
+    try:
+        command.wait_check_finish(result)
+    except GLib.Error as error:
+        print(f"Tray service action failed: {error}", file=sys.stderr)
+
+
+def run_menu_action(_item, _at, action):
+    try:
+        action()
+    except (GLib.Error, ValueError) as error:
+        print(f"Tray action failed: {error}", file=sys.stderr)
 
 
 def create_menu():
@@ -87,11 +110,23 @@ def create_menu():
         print("Tray controls require libdbusmenu-glib.", file=sys.stderr)
         return None
 
+    entries = (
+        ("Show", launch_app),
+        (None, None),
+        ("Lamp", lambda: print("lamp", flush=True)),
+        ("Sleep", lambda: print("sleep", flush=True)),
+        (None, None),
+        ("Restart", lambda: service_action("restart")),
+        ("Quit", lambda: service_action("stop")),
+    )
     root = Dbusmenu.Menuitem.new_with_id(0)
-    for item_id, label in enumerate(("Lamp", "Sleep"), 1):
+    for item_id, (label, action) in enumerate(entries, 1):
         item = Dbusmenu.Menuitem.new_with_id(item_id)
-        item.property_set(Dbusmenu.MENUITEM_PROP_LABEL, label)
-        item.connect("item-activated", lambda _item, _at, control=label: print(control.lower(), flush=True))
+        if label is None:
+            item.property_set(Dbusmenu.MENUITEM_PROP_TYPE, Dbusmenu.CLIENT_TYPES_SEPARATOR)
+        else:
+            item.property_set(Dbusmenu.MENUITEM_PROP_LABEL, label)
+            item.connect("item-activated", run_menu_action, action)
         root.child_append(item)
 
     server = Dbusmenu.Server.new(MENU_PATH)
