@@ -16,7 +16,15 @@ public sealed record CortanaSnapshot(
 	IReadOnlyList<ServiceView> Services,
 	IReadOnlyList<PluginView> Plugins,
 	DesktopActivity? Activity,
-	IntegrationStatus? Integrations = null);
+	IntegrationStatus? Integrations = null,
+	string? MoodLabel = null,
+	IReadOnlyList<MoodConcern>? Concerns = null);
+
+public sealed record MoodConcern(string Id, string Reason, bool Acknowledged = false);
+
+public sealed record MoodStatus(Mood Mood, string Label, string Reason, IReadOnlyList<MoodConcern> Concerns);
+
+public sealed record AcknowledgeConcernRequest(string Id);
 
 public sealed record DeviceView(string Device, string Name, string Icon, string Source, PowerState State,
 	DateTimeOffset? OverrideUntil, bool Partial = false, bool Uncertain = false, bool ShortcutEligible = false);

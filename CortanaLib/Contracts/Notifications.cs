@@ -12,3 +12,6 @@ public sealed record NotificationEntry(
 public sealed record NotificationEnvelope(NotificationChannel Channel, NotificationEntry Notification);
 
 public sealed record NotificationListResponse(IReadOnlyList<NotificationEntry> Entries);
+
+public sealed record AndroidStatus(bool Enabled, string StatusLine, DateTimeOffset Timestamp,
+	MoodConcern? Concern = null);

@@ -45,3 +45,5 @@ public sealed record NotificationRaised(NotificationEntry Entry, DateTimeOffset 
 public sealed record ConversationUpdated(string Conversation, DateTimeOffset At) : IDomainEvent;
 
 public sealed record VolitionChanged(DateTimeOffset At) : IDomainEvent;
+
+public sealed record MoodAttentionChanged(DateTimeOffset At) : IDomainEvent;

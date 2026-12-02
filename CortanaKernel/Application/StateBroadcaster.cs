@@ -10,15 +10,15 @@ namespace CortanaKernel.Application;
 public sealed class StateBroadcaster
 {
 	private readonly ConcurrentDictionary<Guid, Channel<byte>> _state = new();
-	private readonly ConcurrentDictionary<Guid, (NotificationChannel Channel, Channel<NotificationEnvelope> Sink)> _notifications = new();
+	private readonly ConcurrentDictionary<Guid, (NotificationChannel Channel, Channel<NotificationEnvelope> Sink, Action? Signal)> _notifications = new();
 
 	public StateBroadcaster(IEventBus bus) => bus.SubscribeAll(_ => Touch());
 
 	public void Push(NotificationChannel channel, NotificationEntry entry)
 	{
-		foreach ((NotificationChannel target, Channel<NotificationEnvelope> sink) in _notifications.Values)
-			if (target == channel)
-				sink.Writer.TryWrite(new NotificationEnvelope(channel, entry));
+		foreach ((NotificationChannel target, Channel<NotificationEnvelope> sink, Action? signal) in _notifications.Values)
+			if (target == channel && sink.Writer.TryWrite(new NotificationEnvelope(channel, entry)))
+				signal?.Invoke();
 	}
 
 	public void Touch()
@@ -31,21 +31,22 @@ public sealed class StateBroadcaster
 		var id = Guid.NewGuid();
 		Channel<byte> channel = Channel.CreateBounded<byte>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 		_state[id] = channel;
-		return new StateSubscription(channel.Reader, () => _state.TryRemove(id, out _));
+		return new StateSubscription(channel, () => _state.TryRemove(id, out _));
 	}
 
-	public NotificationSubscription SubscribeNotifications(NotificationChannel target)
+	public NotificationSubscription SubscribeNotifications(NotificationChannel target, Action? signal = null)
 	{
 		var id = Guid.NewGuid();
 		Channel<NotificationEnvelope> channel = Channel.CreateBounded<NotificationEnvelope>(
 			new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest });
-		_notifications[id] = (target, channel);
+		_notifications[id] = (target, channel, signal);
 		return new NotificationSubscription(channel.Reader, () => _notifications.TryRemove(id, out _));
 	}
 
-	public sealed class StateSubscription(ChannelReader<byte> reader, Action dispose) : IDisposable
+	public sealed class StateSubscription(Channel<byte> channel, Action dispose) : IDisposable
 	{
-		public ChannelReader<byte> Reader { get; } = reader;
+		public ChannelReader<byte> Reader => channel.Reader;
+		public void Signal() => channel.Writer.TryWrite(1);
 		public void Dispose() => dispose();
 	}
 

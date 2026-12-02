@@ -9,12 +9,34 @@
 <h1>Logs</h1>
 <Toast @bind-Message="_message"/>
 
-<section class="section">
+<section class="section" id="concerns">
     <header class="section-head">
         <h2>Mood</h2>
-        <span class="badge mood-@State.Mood.ToString().ToLower()">@State.Mood</span>
+        <span class="badge mood-@State.Mood.ToString().ToLower()">@State.MoodLabel</span>
     </header>
-    <p class="mood-reason">@(State.MoodReason.Length > 0 ? State.MoodReason : "Nothing to report")</p>
+    @if (State.Mood != Mood.Worried || State.Snapshot?.Concerns is not { Count: > 0 })
+    {
+        <p class="mood-reason">@(State.MoodReason.Length > 0 ? State.MoodReason : "Nothing to report")</p>
+    }
+    @if (State.Snapshot?.Concerns is { Count: > 0 } concerns)
+    {
+        <ul class="mood-concerns">
+            @foreach (MoodConcern concern in concerns)
+            {
+                <li>
+                    <span>@concern.Reason</span>
+                    @if (concern.Acknowledged)
+                    {
+                        <small class="section-hint">Reviewed</small>
+                    }
+                    else
+                    {
+                        <button class="btn btn-small" @onclick="async () => _message = await State.AcknowledgeConcern(concern.Id)">Mark reviewed</button>
+                    }
+                </li>
+            }
+        </ul>
+    }
 </section>
 
 <section class="section">

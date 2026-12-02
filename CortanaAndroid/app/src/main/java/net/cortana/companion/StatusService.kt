@@ -19,6 +19,7 @@ class StatusService : Service() {
     private var countdown: Job? = null
     private var pairing: Pairing? = null
     private var line = "Connecting…"
+    private var concern: MoodConcern? = null
     private var event: Event? = null
     private var nextEventId = 0L
 
@@ -45,51 +46,113 @@ class StatusService : Service() {
             }
             pairing = config
             val kernel = Kernel(config)
-            var listener: Job? = null
+            var streamed = false
+            // Some older proxies wait for the first SSE heartbeat before flushing headers.
+            var activeConnection = true
+            var legacyPolling: Job? = null
             var refresh: Job? = null
-            val session = this
 
-            fun requestStatus() {
-                if (refresh?.isActive == true) return
+            fun accept(current: StatusNotification) {
+                if (!current.enabled || !manager.areNotificationsEnabled()) {
+                    activeConnection = false
+                    stopSelf()
+                    return
+                }
+                line = current.line
+                concern = current.concern
+                publish()
+            }
+
+            // Kernels built before status streaming still support the same alert stream and GET.
+            fun refreshLegacy() {
+                if (!activeConnection || streamed || refresh?.isActive == true) return
                 refresh = launch {
                     try {
                         val current = withContext(Dispatchers.IO) { kernel.statusNotification() }
-                        if (!current.enabled || !manager.areNotificationsEnabled()) {
-                            stopSelf()
-                            return@launch
-                        }
-                        line = current.line
-                        publish()
-                        if (listener == null) listener = session.launch(Dispatchers.IO) { listen(kernel) }
+                        if (activeConnection && !streamed) accept(current)
                     } catch (_: Exception) {
                         ensureActive()
-                        line = "Kernel unavailable · reconnecting"
-                        publish()
+                        if (activeConnection && !streamed) reconnecting()
                     }
                 }
             }
 
-            launch { Controls.changed.collect { requestStatus() } }
-            launch { Controls.dismissed.collect { id -> if (event?.id == id) reset() } }
-            while (isActive) {
-                requestStatus()
-                delay(15000)
+            fun startLegacyPolling() {
+                if (legacyPolling?.isActive == true) return
+                legacyPolling = launch {
+                    delay(2000)
+                    while (isActive) {
+                        refreshLegacy()
+                        delay(15000)
+                    }
+                }
             }
+
+            startLegacyPolling()
+            launch(Dispatchers.IO) {
+                listen(kernel, onConnect = {
+                    activeConnection = true
+                    streamed = false
+                    startLegacyPolling()
+                }, onStatus = { current ->
+                    streamed = true
+                    legacyPolling?.cancel()
+                    refresh?.cancel()
+                    accept(current)
+                }, onAlert = { alert ->
+                    if (activeConnection) {
+                        refreshLegacy()
+                        show(alert)
+                    }
+                }, onDisconnect = {
+                    activeConnection = false
+                    legacyPolling?.cancel()
+                    refresh?.cancel()
+                    reconnecting()
+                })
+            }
+            launch { Controls.changed.collect { refreshLegacy() } }
+            launch { Controls.dismissed.collect { id -> if (event?.id == id) reset() } }
         }
         return START_STICKY
     }
 
-    private suspend fun listen(kernel: Kernel) {
+    private fun reconnecting() {
+        val offline = "Kernel unavailable · reconnecting"
+        if (line == offline) return
+        line = offline
+        concern = null
+        publish()
+    }
+
+    private suspend fun listen(
+        kernel: Kernel,
+        onConnect: () -> Unit,
+        onStatus: (StatusNotification) -> Unit,
+        onAlert: (Alert) -> Unit,
+        onDisconnect: () -> Unit,
+    ) {
         val context = currentCoroutineContext()
+        var retry = 2000L
         while (context.isActive) {
             try {
-                kernel.alerts({ context.isActive }, { entry ->
-                    if (context.isActive) scope.launch { show(entry) }
-                })
+                kernel.alerts({ context.isActive },
+                    receive = { alert ->
+                        retry = 2000L
+                        if (context.isActive) scope.launch { onAlert(alert) }
+                    },
+                    receiveStatus = { status ->
+                        retry = 2000L
+                        if (context.isActive) scope.launch { onStatus(status) }
+                    },
+                    connected = { if (context.isActive) scope.launch { onConnect() } },
+                )
             } catch (_: Exception) {
                 context.ensureActive()
             }
-            delay(5000)
+            if (context.isActive) scope.launch { onDisconnect() }
+            delay(retry)
+            retry = (retry * 2).coerceAtMost(30000L)
         }
     }
 
@@ -120,6 +183,11 @@ class StatusService : Service() {
     private fun publish() = manager.notify(ID, notification())
 
     private fun open(page: String): PendingIntent {
+        val attention = concern
+        if (page.isEmpty() && attention != null)
+            return PendingIntent.getActivity(this, 3, MoodReviewActivity.intent(this, attention),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
         val target = pairing?.let { dashboardUrl(it.base, PrivateStore(this).dashboard(), page) }
         val intent = target?.let(DashboardTab::intent) ?: Intent(this, MainActivity::class.java)
         return PendingIntent.getActivity(this, if (page.isEmpty()) 0 else 1, intent,

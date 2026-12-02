@@ -1,6 +1,5 @@
 using CortanaLib.Primitives;
 using CortanaKernel.Application;
-using CortanaKernel.Domain.Settings;
 using CortanaKernel.Infrastructure.Push;
 using CortanaLib.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -24,13 +23,12 @@ public static class NotificationEndpoints
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Recent activity, newest first").Produces<NotificationListResponse>();
 
-		group.MapGet("/status", async (PushService service, SettingsStore settings, HttpRequest request) =>
+		group.MapGet("/status", async (PushService service, HttpRequest request, CancellationToken token) =>
 			{
-				bool enabled = settings.Flag(SettingKey.NotificationsEnabled) && settings.Flag(SettingKey.NotifyAndroid);
-				string line = enabled ? await service.StatusLine() : "";
-				return ApiResults.Ok(request, line, new { Enabled = enabled, StatusLine = line, Timestamp = DateTimeOffset.UtcNow });
+				AndroidStatus status = await service.AndroidStatus(token);
+				return ApiResults.Ok(request, status.StatusLine, status);
 			})
-			.Access(ApiAccess.ReadOnly).WithSummary("Live status for the Android notification");
+			.Access(ApiAccess.ReadOnly).WithSummary("Live status for the Android notification").Produces<AndroidStatus>();
 
 		group.MapDelete("", (NotificationService notifications, HttpRequest request) =>
 			{

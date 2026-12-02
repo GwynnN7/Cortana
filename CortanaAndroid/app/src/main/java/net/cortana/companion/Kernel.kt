@@ -27,10 +27,22 @@ internal data class CompanionStatus(
     val desktopOnline: Boolean,
     val devices: List<CompanionDevice>,
     val androidAlerts: Boolean,
+    val moodLabel: String,
+    val moodReason: String,
+    val concern: MoodConcern?,
 )
 
 internal data class CompanionDevice(val id: String, val name: String, val state: String, val shortcut: Boolean)
-internal data class StatusNotification(val line: String, val timestamp: String, val enabled: Boolean)
+internal data class MoodConcern(val id: String, val reason: String)
+internal data class StatusNotification(val line: String, val timestamp: String, val enabled: Boolean, val concern: MoodConcern? = null) {
+    companion object {
+        fun read(json: JSONObject) = StatusNotification(
+            json.getString("statusLine"), json.getString("timestamp"), json.getBoolean("enabled"),
+            json.optJSONObject("concern")?.moodConcern(),
+        )
+    }
+}
+private fun JSONObject.moodConcern() = MoodConcern(getString("id"), getString("reason"))
 internal data class Alert(val message: String, val timestamp: String, val source: String)
 internal enum class DesiredState { On, Off }
 internal data class ShortcutAction(val deviceId: String?, val desired: DesiredState)
@@ -49,9 +61,15 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
             }
             return fallback
         }
+        val mood = json.getString("mood")
+        val concerns = json.optJSONArray("concerns")
+        val concern = if (mood == "Worried" && concerns != null)
+            (0 until concerns.length()).asSequence().map(concerns::getJSONObject)
+                .firstOrNull { !it.optBoolean("acknowledged") }?.moodConcern()
+        else null
         return CompanionStatus(
             json.getString("timestamp"),
-            json.getString("mood"),
+            mood,
             json.getJSONObject("automation").getBoolean("sleepMode"),
             (0 until sources.length()).any {
                 val source = sources.getJSONObject(it)
@@ -70,12 +88,14 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
                 )
             },
             enabled("NotifyAndroid") && enabled("NotificationsEnabled", true),
+            json.optString("moodLabel", mood), json.optString("moodReason"), concern,
         )
     }
 
-    fun statusNotification(): StatusNotification {
-        val json = JSONObject(request("notifications/status"))
-        return StatusNotification(json.getString("statusLine"), json.getString("timestamp"), json.getBoolean("enabled"))
+    fun statusNotification(): StatusNotification = StatusNotification.read(JSONObject(request("notifications/status")))
+
+    fun acknowledgeConcern(id: String) {
+        request("mood/acknowledge", JSONObject().put("id", id).toString())
     }
 
     fun apply(action: ShortcutAction): String {
@@ -87,26 +107,35 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
         return JSONObject(request(route, payload)).getString("message")
     }
 
-    fun alerts(keepGoing: () -> Boolean, receive: (Alert) -> Unit, connected: () -> Unit = {}) {
-        val connection = connect("events/notifications?channel=Android", "text/event-stream")
+    fun alerts(
+        keepGoing: () -> Boolean,
+        receive: (Alert) -> Unit,
+        receiveStatus: ((StatusNotification) -> Unit)? = null,
+        connected: () -> Unit = {},
+    ) {
+        val route = "events/notifications?channel=Android" + if (receiveStatus == null) "" else "&status=true"
+        val connection = connect(route, "text/event-stream")
         try {
             ensureSuccess(connection)
             connected()
             connection.inputStream.buffered().use { stream ->
-                var isNotification = false
-                var alert: Alert? = null
+                var event = ""
+                var data: String? = null
                 while (keepGoing()) {
                     val line = stream.readSseLine() ?: break
                     when {
-                        line == "event: notification" -> isNotification = true
-                        isNotification && line.startsWith("data: ") -> {
-                            val entry = JSONObject(line.substring(6)).getJSONObject("notification")
-                            alert = Alert(entry.getString("message"), entry.getString("timestamp"), entry.getString("source"))
-                        }
+                        line.startsWith("event: ") -> event = line.substring(7)
+                        line.startsWith("data: ") -> data = line.substring(6)
                         line.isEmpty() -> {
-                            alert?.let(receive)
-                            isNotification = false
-                            alert = null
+                            if (data != null) when (event) {
+                                "notification" -> {
+                                    val entry = JSONObject(data).getJSONObject("notification")
+                                    receive(Alert(entry.getString("message"), entry.getString("timestamp"), entry.getString("source")))
+                                }
+                                "status" -> receiveStatus?.invoke(StatusNotification.read(JSONObject(data)))
+                            }
+                            event = ""
+                            data = null
                         }
                     }
                 }

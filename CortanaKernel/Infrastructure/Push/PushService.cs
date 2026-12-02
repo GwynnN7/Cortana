@@ -92,9 +92,24 @@ public sealed class PushService
 	// ---------- the status line ----------
 
 	/// Mood · devices that are on · warnings that are firing · the readings worth a glance
-	public async Task<string> StatusLine()
+	public async Task<AndroidStatus> AndroidStatus(CancellationToken token)
 	{
-		var parts = new List<string> { (await _snapshots.Value.Mood()).ToString() };
+		bool enabled = _settings.Flag(SettingKey.NotificationsEnabled) && _settings.Flag(SettingKey.NotifyAndroid);
+		if (!enabled) return new(false, "", DateTimeOffset.UtcNow);
+
+		MoodStatus mood = await _snapshots.Value.CurrentMood(token);
+		MoodConcern? concern = mood.Mood == Mood.Worried ? mood.Concerns.FirstOrDefault(entry => !entry.Acknowledged) : null;
+		return new(true, StatusLine(mood.Label), DateTimeOffset.UtcNow, concern);
+	}
+
+	public async Task<string> StatusLine() => StatusLine((await _snapshots.Value.CurrentMood()).Label);
+
+	private string StatusLine(string mood)
+	{
+		var parts = new List<string> { mood };
+		AutomationView automation = _automation.View();
+		if (automation.Status == AutomationStatus.Off) parts.Add("Auto off");
+		else if (automation.HoldingUntil.HasValue) parts.Add("Auto held");
 
 		try
 		{
@@ -109,7 +124,7 @@ public sealed class PushService
 			foreach (Warning warning in _warnings.All().Where(warning => warning is { Enabled: true, InStatus: true }))
 				if (_warningState.IsActive(warning.Id)) alerts += warning.Icon;
 
-			if (_automation.View().SleepMode) alerts += "💤";
+			if (automation.SleepMode) alerts += "💤";
 			if (alerts.Length > 0) parts.Add(alerts);
 
 			var readings = "";

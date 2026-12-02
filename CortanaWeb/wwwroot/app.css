@@ -842,6 +842,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 
 .mood-reason { margin: 0; color: var(--text); font-size: 0.92rem; }
 .mood-reason::first-letter { text-transform: uppercase; }
+.mood-concerns { display: grid; gap: .55rem; margin: .65rem 0 0; padding: 0; list-style: none; }
+.mood-concerns li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 
 .now-playing {
     margin: 0.6rem 0 0;

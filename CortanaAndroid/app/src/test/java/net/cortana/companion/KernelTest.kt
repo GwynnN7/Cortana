@@ -61,6 +61,17 @@ class KernelTest {
     }
 
     @Test
+    fun pushedStatusIsDeliveredBeforeItsAlertOnTheSameConnection() = withKernel { kernel, requests ->
+        val events = mutableListOf<String>()
+        kernel.alerts({ true }, { events.add(it.message) }, {
+            events.add(it.line)
+            assertEquals(MoodConcern("fixture-id", "Station offline"), it.concern)
+        })
+        assertEquals(listOf("Worried · Auto off", "Temperature warning"), events)
+        assertEquals(listOf("GET /api/events/notifications?channel=Android&status=true"), requests.toList())
+    }
+
+    @Test
     fun dashboardLinksReplaceOnlyTheApiSuffixAndAllowAnExplicitHost() {
         val proxied = Pairing.parse("https://home.example/cortana/API/", "fixture-only")
         val direct = Pairing.parse("http://kernel.example:5100/", "fixture-only")
@@ -85,7 +96,9 @@ class KernelTest {
                 val action = if (method == "POST") {
                     " " + JSONObject(exchange.requestBody.bufferedReader().use { it.readText() }).getString("action")
                 } else ""
-                requests.add("$method $path$action")
+                val statusStream = path == "/api/events/notifications" && exchange.requestURI.query?.contains("status=true") == true
+                val recordedPath = if (statusStream) "$path?${exchange.requestURI.query}" else path
+                requests.add("$method $recordedPath$action")
                 when (path) {
                     "/api/snapshot" -> exchange.reply(200, """
                         {"timestamp":"2026-12-02T18:00:00+01:00","mood":"Calm",
@@ -99,7 +112,9 @@ class KernelTest {
                         exchange.reply(200, """{"message":"Updated"}""")
                     "/api/events/notifications" -> exchange.reply(
                         200,
-                        "event: notification\ndata: " +
+                        (if (statusStream) "event: status\ndata: " +
+                            """{"enabled":true,"statusLine":"Worried · Auto off","timestamp":"2026-12-02T18:01:00+01:00","concern":{"id":"fixture-id","reason":"Station offline"}}""" +
+                            "\n\n" else "") + "event: notification\ndata: " +
                             """{"notification":{"message":"Temperature warning","timestamp":"2026-12-02T18:01:00+01:00","source":"Warnings"}}""" +
                             "\n\n",
                         "text/event-stream",

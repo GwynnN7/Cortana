@@ -1,4 +1,7 @@
 using CortanaKernel.Domain.Activity;
+using CortanaKernel.Domain.Common;
+using CortanaKernel.Domain.Fabric;
+using CortanaKernel.Domain.Settings;
 using CortanaKernel.Infrastructure.Network;
 using CortanaKernel.Domain.Automation;
 using CortanaLib.Contracts;
@@ -16,66 +19,46 @@ public sealed class SnapshotService(
 	PluginService plugins,
 	ActivityRegistry activity,
 	DesktopComputerEndpoint desktop,
-	IntegrationHealth integrationHealth)
+	IntegrationHealth integrationHealth,
+	WarningStore warnings,
+	WarningState warningState,
+	SettingsStore flags,
+	IEventBus bus)
 {
-	private readonly Lock _flavourGate = new();
-	private CortanaLib.Primitives.Mood _flavour = CortanaLib.Primitives.Mood.Calm;
-	private bool _nominal;
+	private readonly MoodAttention _attention = new();
 
-	// A worrying condition does not hold Worried for as long as it lasts. Each one that turns up only
-	// has a chance of being reacted to at all, and when it is, for a bounded burst: a station left off
-	// all day should not read as permanent alarm, because the reaction is real but it does not linger.
-	// Each cause is judged on its own, so shrugging one off never makes her deaf to the next
-	private static readonly TimeSpan WorryMin = TimeSpan.FromMinutes(30);
-	private static readonly TimeSpan WorryMax = TimeSpan.FromHours(2);
-	private const double WorryChance = 0.6;
-
-	private Worry _worries;
-	private Worry _shown;
-	private DateTimeOffset? _shownUntil;
-
-	/// Decides the mood to show and the sentence behind it, atomically, so the two can never mismatch
-	private (CortanaLib.Primitives.Mood Mood, string Reason) Evaluate(MoodInput input)
+	private MoodStatus Evaluate(MoodInput input, IReadOnlyList<ServiceView> running, IReadOnlyList<SourceView> sources)
 	{
-		lock (_flavourGate)
+		var current = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		if (flags.Flag(SettingKey.WarningsEnabled))
 		{
-			Worry worries = MoodRules.Worries(input);
-			Worry appeared = worries & ~_worries;
-			_worries = worries;
-
-			// She stops expressing a worry once the cause is gone, or once she has expressed it enough
-			if (!worries.HasFlag(_shown) || (_shownUntil is { } until && input.Now >= until))
-			{
-				_shown = Worry.None;
-				_shownUntil = null;
-			}
-
-			if (_shown == Worry.None && appeared != Worry.None && Random.Shared.NextDouble() < WorryChance)
-			{
-				_shown = MoodRules.Worst(appeared);
-				_shownUntil = input.Now + WorryMin + (WorryMax - WorryMin) * Random.Shared.NextDouble();
-			}
-
-			CortanaLib.Primitives.Mood decided = _shown == Worry.None
-				? MoodRules.NonWorried(input)
-				: CortanaLib.Primitives.Mood.Worried;
-
-			string reason = MoodRules.Explain(decided, _shown, input);
-
-			if (!MoodRules.IsNominal(decided))
-			{
-				_nominal = false;
-				return (decided, reason);
-			}
-
-			if (!_nominal)
-			{
-				_nominal = true;
-				_flavour = MoodRules.Nominal[Random.Shared.Next(MoodRules.Nominal.Length)];
-			}
-
-			return (_flavour, reason);
+			foreach (Warning warning in warnings.All().Where(warning => warning.Enabled && warningState.IsActive(warning.Id))
+				.OrderByDescending(warning => warning.Level))
+				current[$"warning:{warning.Id}"] = string.IsNullOrWhiteSpace(warning.Message) ? warning.Name : warning.Message;
 		}
+
+		foreach (ServiceView service in running.Where(service => !service.Running && service.Service is ServiceId.Kernel or ServiceId.Web))
+			current[$"service:{service.Service}"] = $"{service.Service} service is down";
+
+		foreach (SourceView source in sources.Where(source => source.Kind != SourceKind.Computer && source.State != SourceState.Online))
+			current[$"source:{source.Id}"] = $"{source.Name} stopped reporting";
+
+		if (sensors.Value("pi_disk") is >= 90 and var used)
+			current["disk:pi"] = $"Raspberry Pi disk is {used:F0}% full";
+
+		IReadOnlyList<MoodConcern> concerns = _attention.Update(current);
+		if (!input.SleepMode && concerns.FirstOrDefault(concern => !concern.Acknowledged) is { } attention)
+			return new MoodStatus(CortanaLib.Primitives.Mood.Worried, "Worried", attention.Reason, concerns);
+
+		Mood mood = MoodRules.NonWorried(input);
+		return new MoodStatus(mood, MoodRules.Label(mood, input), MoodRules.Explain(mood, input), concerns);
+	}
+
+	public async Task Acknowledge(string id, CancellationToken token)
+	{
+		await CurrentMood(token);
+		if (_attention.Acknowledge(id))
+			bus.Publish(new MoodAttentionChanged(DateTimeOffset.Now));
 	}
 
 	public async Task<CortanaSnapshot> Build(CancellationToken token = default)
@@ -83,14 +66,14 @@ public sealed class SnapshotService(
 		DateTimeOffset now = DateTimeOffset.Now;
 		IReadOnlyList<ServiceView> running = await services.All(token);
 
-		MoodInput situation = Situation(running, now);
-		(CortanaLib.Primitives.Mood mood, string reason) = Evaluate(situation);
+		IReadOnlyList<SourceView> sources = sensors.Sources();
+		MoodStatus mood = Evaluate(Situation(now), running, sources);
 
 		return new CortanaSnapshot(
 			now,
-			mood,
-			reason,
-			sensors.Sources().Select(source => source.Id.Equals(SourceIds.Computer, StringComparison.OrdinalIgnoreCase) ? source with { Desktop = desktop.View } : source).ToArray(),
+			mood.Mood,
+			mood.Reason,
+			sources.Select(source => source.Id.Equals(SourceIds.Computer, StringComparison.OrdinalIgnoreCase) ? source with { Desktop = desktop.View } : source).ToArray(),
 			devices.All(),
 			sensors.All(),
 			automation.View(),
@@ -99,21 +82,19 @@ public sealed class SnapshotService(
 			running,
 			plugins.All(),
 			activity.Current,
-			integrationHealth.Status(running));
+			integrationHealth.Status(running),
+			mood.Label,
+			mood.Concerns);
 	}
 
-	public MoodInput Situation(IReadOnlyList<ServiceView> running, DateTimeOffset now)
+	private MoodInput Situation(DateTimeOffset now)
 	{
 		AutomationView view = automation.View();
 
 		return new MoodInput(
 			view.SleepMode,
-			view.WarningActive,
-			view.CriticalSourcesOnline,
 			devices.ComputerConnected,
-			running.Any(service => !service.Running),
 			sensors.Value("pc_cpu") ?? 0,
-			(sensors.Value("pi_disk") ?? 0) / 100,
 			view.MotionActive,
 			view.LastMotionAt,
 			activity.Current?.Category,
@@ -123,15 +104,15 @@ public sealed class SnapshotService(
 			now);
 	}
 
-	public async Task<Mood> Mood(CancellationToken token = default)
+	public async Task<MoodStatus> CurrentMood(CancellationToken token = default)
 	{
-		return Evaluate(Situation(await services.All(token), DateTimeOffset.Now)).Mood;
+		IReadOnlyList<ServiceView> running = await services.All(token);
+		return Evaluate(Situation(DateTimeOffset.Now), running, sensors.Sources());
 	}
 
-	public async Task<string> MoodReason(CancellationToken token = default)
-	{
-		return Evaluate(Situation(await services.All(token), DateTimeOffset.Now)).Reason;
-	}
+	public async Task<Mood> Mood(CancellationToken token = default) => (await CurrentMood(token)).Mood;
+
+	public async Task<string> MoodReason(CancellationToken token = default) => (await CurrentMood(token)).Reason;
 
 	public string Doing()
 	{
