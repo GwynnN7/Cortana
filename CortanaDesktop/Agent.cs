@@ -21,6 +21,7 @@ internal static class Agent
 
 	public static async Task<int> Run()
 	{
+		_ = DesktopTray.Run(() => { lock (Gate) return _socket is not null; });
 		string host = await ResolveKernelHost();
 		int port = int.Parse(CortanaEnvironment.Require("CORTANA_TCP_PORT"));
 
