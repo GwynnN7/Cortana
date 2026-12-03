@@ -16,10 +16,12 @@ class StatusService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val manager by lazy { getSystemService(NotificationManager::class.java) }
     private val store by lazy { PrivateStore(this) }
+    private var placementObserver: AutoCloseable? = null
     private var worker: Job? = null
     private var inboxRefresh: Job? = null
     private var line = "Connecting…"
     private var quiet: Alert? = null
+    private var quietTimeout: Job? = null
     private var inboxVersion: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -28,6 +30,9 @@ class StatusService : Service() {
         super.onCreate()
         manager.createNotificationChannel(NotificationChannel("status", "Status", NotificationManager.IMPORTANCE_LOW))
         manager.createNotificationChannel(NotificationChannel("alerts", "Important alerts", NotificationManager.IMPORTANCE_HIGH))
+        placementObserver = store.observeAlertPlacement {
+            if (worker?.isActive == true && quiet != null) publish()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -107,7 +112,7 @@ class StatusService : Service() {
                     if (activeConnection) {
                         refreshLegacy()
                         if (inboxVersion == null) {
-                            if (alert.important) promote(alert) else quiet = alert
+                            if (alert.important) promote(alert) else showQuiet(alert)
                             publish()
                         }
                     }
@@ -166,7 +171,11 @@ class StatusService : Service() {
         inboxRefresh?.cancel()
         inboxRefresh = scope.launch {
             val entries = readInbox(kernel)
-            quiet = entries.firstOrNull { !it.important }
+            val seen = store.seenAlerts()
+            val update = newestQuietUpdate(entries, seen)
+            if (update != null) showQuiet(update)
+            else if (quiet != null && quiet !in entries) showQuiet(null)
+
             val important = entries.filter { it.important }
             val keep = important.mapNotNull { it.id }.toSet()
             for (notice in manager.activeNotifications) {
@@ -174,7 +183,6 @@ class StatusService : Service() {
                 if (notice.id == ALERT_ID && tag != null && tag !in keep) manager.cancel(tag, ALERT_ID)
             }
 
-            val seen = store.seenAlerts()
             val active = manager.activeNotifications.filter { it.id == ALERT_ID }.associateBy { it.tag }
             for (entry in important.asReversed()) {
                 val id = entry.id ?: continue
@@ -187,6 +195,18 @@ class StatusService : Service() {
             store.saveSeenAlerts((versions.entries + seen.entries.filterNot { it.key in versions }).take(300).associate { it.toPair() })
             publish()
             InboxUpdates.changedInService.tryEmit(Unit)
+        }
+    }
+
+    private fun showQuiet(update: Alert?) {
+        quietTimeout?.cancel()
+        quiet = update
+        quietTimeout = update?.let {
+            scope.launch {
+                delay(UPDATE_DISPLAY_MILLIS)
+                quiet = null
+                publish()
+            }
         }
     }
 
@@ -214,6 +234,7 @@ class StatusService : Service() {
             .setContentIntent(open(alert, chat = true))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
+            .setTimeoutAfter(promotedTimeout(alert))
             .setExtras(android.os.Bundle().apply { putString(EXTRA_VERSION, alert.version) })
         if (alert.id != null && alert.version != null) {
             builder.addAction(Notification.Action.Builder(null, "Dismiss", Controls.dismissAlert(this, alert.id, alert.version)).build())
@@ -236,15 +257,17 @@ class StatusService : Service() {
     }
 
     private fun notification(): Notification {
+        val text = store.alertPlacement().notificationText(line, quiet?.message)
         val builder = Notification.Builder(this, "status")
-            .setContentText(line)
+            .setContentText(text.body)
             .setSmallIcon(R.drawable.ic_cortana)
             .setColor(CompanionPalette.Accent.toArgb())
             .setContentIntent(open(quiet, chat = quiet != null))
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
-        quiet?.let { builder.setStyle(Notification.BigTextStyle().bigText(expandedStatusText(line, it.message))) }
+        text.title?.let { builder.setContentTitle(it) }
+        if (quiet != null) builder.setStyle(Notification.BigTextStyle().bigText(text.body))
         for (target in listOf(ControlTarget.Lamp, ControlTarget.Sleep)) {
             builder.addAction(Notification.Action.Builder(
                 Icon.createWithResource(this, target.icon), target.label, Controls.action(this, target),
@@ -254,6 +277,7 @@ class StatusService : Service() {
     }
 
     override fun onDestroy() {
+        placementObserver?.close()
         scope.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

@@ -4,7 +4,7 @@ Pair once with the private Kernel API URL and the owner API key. Home shows live
 
 ### Notifications and chat
 
-Enable **Notifications** in Kernel Core, turn on **Android** in companion Settings, and grant notification permission. The ongoing status shows desktop activity or **Home**, followed by icons, warnings, and temperature. Quiet updates appear beneath that line when the notification is expanded. **Alert** level updates get their own Android notification.
+Enable **Notifications** in Kernel Core, turn on **Android** in companion Settings, and grant notification permission. The ongoing status shows desktop activity or **Home**, then separate groups for devices, sensors, warnings, and temperature. Under **Settings → Android status**, choose **Title** or **Body** for quiet updates. Quiet updates and separate alerts from warning rules appear for 10 seconds, and their messages stay in the Chat inbox. For a vibrating warning, use **Alert** level and enable vibration for Cortana's **Important alerts** channel in Android settings.
 
 The Chat inbox keeps the latest update for each type. Open an item to start a chat with that update as the first entry, dismiss it to clear it without starting a chat, or use **New chat** to start blank. Notification destinations and source filters are in Settings.
 

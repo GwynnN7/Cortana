@@ -38,6 +38,20 @@ internal class PrivateStore(context: Context) {
         preferences.edit().putString("dashboard", url).apply()
     }
 
+    fun alertPlacement(): AlertPlacement = AlertPlacement.fromPreference(preferences.getString(ALERT_PLACEMENT, null))
+
+    fun setAlertPlacement(placement: AlertPlacement) {
+        preferences.edit().putString(ALERT_PLACEMENT, placement.name).apply()
+    }
+
+    fun observeAlertPlacement(onChange: () -> Unit): AutoCloseable {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == ALERT_PLACEMENT) onChange()
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        return AutoCloseable { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     fun seenAlerts(): Map<String, String> {
         val json = JSONObject(preferences.getString("seen-alerts", "{}") ?: "{}")
         return json.keys().asSequence().associateWith(json::getString)

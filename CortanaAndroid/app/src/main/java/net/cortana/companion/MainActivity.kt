@@ -23,11 +23,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
@@ -367,6 +370,7 @@ class MainActivity : ComponentActivity() {
         NotificationRouting(chatModel, model::refresh)
         var editLink by rememberSaveable { mutableStateOf(false) }
         var confirmForget by rememberSaveable { mutableStateOf(false) }
+        var alertPlacement by remember { mutableStateOf(store.alertPlacement()) }
         CompanionCard {
             Text("Android status", style = MaterialTheme.typography.titleLarge)
             when (model.status?.androidAlerts) {
@@ -374,6 +378,25 @@ class MainActivity : ComponentActivity() {
                     else OutlinedButton(onClick = ::requestStatus) { Text("Allow notifications") }
                 false -> Text("Android delivery is off. Enable Android here and Notifications in Core.", color = CompanionPalette.Muted)
                 null -> Text("Waiting for Kernel status…", color = CompanionPalette.Muted)
+            }
+            HorizontalDivider(color = CompanionPalette.Border)
+            Text("Quiet update position", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth().selectableGroup()) {
+                for (choice in AlertPlacement.entries) {
+                    val selected = choice == alertPlacement
+                    Row(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            .selectable(selected, role = Role.RadioButton) {
+                                store.setAlertPlacement(choice)
+                                alertPlacement = choice
+                            },
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = selected, onClick = null)
+                        Text(choice.label)
+                    }
+                }
             }
         }
         CompanionCard {

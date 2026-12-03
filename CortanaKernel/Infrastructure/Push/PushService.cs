@@ -111,8 +111,10 @@ public sealed class PushService
 			.Select(device => device.IconOn));
 		if (activity?.Playing is { Paused: false }) devices += "♪";
 		if (automation.SleepMode) devices += "💤";
-		devices += string.Concat(readings.Where(sensor => sensor.Kind == ReadingKind.Boolean).Select(sensor => sensor.Icon));
 		if (devices.Length > 0) parts.Add(devices);
+
+		string sensors = string.Concat(readings.Where(sensor => sensor.Kind == ReadingKind.Boolean).Select(sensor => sensor.Icon));
+		if (sensors.Length > 0) parts.Add(sensors);
 
 		string alerts = string.Concat(_warnings.All()
 			.Where(warning => warning is { Enabled: true, InStatus: true } && _warningState.IsActive(warning.Id))
