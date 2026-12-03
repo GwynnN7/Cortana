@@ -8,7 +8,8 @@ Cortana runs a home and its desktop from a Raspberry Pi 4. The ESP32 reports roo
 | Ask a question | `cortana ask "Why is the lamp on?"` is a one-shot request. `cortana chat` keeps a conversation. |
 | Run a local build | Install the .NET 10 SDK and run `dotnet build Cortana.slnx`. |
 | Find the relevant code | [Source map](CortanaLib/Storage/docs/FILES.md) and [developer guide](CortanaLib/Storage/docs/DEV.md) |
-| Pick work or hand it to an agent | [Prioritized roadmap](CortanaLib/Storage/docs/roadmap.md) and [implementation review](CortanaLib/Storage/docs/review.md) |
+| Work on Cortana with an agent | [Agent instructions](AGENTS.md) and [project requirements](REQUIREMENTS.md) |
+| Pick work | [Prioritized roadmap](CortanaLib/Storage/docs/roadmap.md) and [implementation review](CortanaLib/Storage/docs/review.md) |
 
 ## Configure
 
