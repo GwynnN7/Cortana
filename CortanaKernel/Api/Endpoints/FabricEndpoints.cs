@@ -132,6 +132,12 @@ public static class FabricEndpoints
 				ApiResults.From(request, store.Save(body), warning => $"Watching {warning.Triggers.Count} sensor(s) for {warning.Name}"))
 			.Access(ApiAccess.Sensitive).WithSummary("Create or replace a warning");
 
+		warnings.MapPost("/{id}/level", (string id, WarningLevelRequest body, WarningStore store, HttpRequest request) =>
+				body.Level is { } level
+					? ApiResults.From(request, store.SetLevel(id, level), warning => $"{warning.Name}: {warning.Level}")
+					: ApiResults.BadRequest(request, "Choose Info, Warning, or Alert"))
+			.Access(ApiAccess.Sensitive).WithSummary("Set the notification level for one warning");
+
 		warnings.MapPost("/{id}/restore", (string id, WarningStore store, HttpRequest request) =>
 				ApiResults.From(request, store.Restore(id, FabricDefaults.Warnings),
 					warning => $"{warning.Id} is back to what ships with Cortana"))

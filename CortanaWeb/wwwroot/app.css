@@ -1315,5 +1315,6 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
     margin-bottom: 0.7rem;
 }
 .hardware-fields label { display: grid; align-content: start; gap: 0.25rem; }
+.warning-level { display: grid; gap: 0.25rem; color: var(--text-muted); font-size: 0.82rem; }
 .hardware-display { margin: 0.75rem 0; }
 .hardware-display[open] .hardware-fields { margin-top: 0.7rem; }

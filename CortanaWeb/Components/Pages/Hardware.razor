@@ -293,7 +293,7 @@ else
         <div class="memory-list">
             @foreach (WarningView view in _warnings)
             {
-                <article class="memory @(view.Warning.Enabled ? "" : "is-disabled")">
+                <article class="memory @(view.Warning.Enabled ? "" : "is-disabled")" @key="view.Warning.Id">
                     <div class="memory-main">
                         <span class="memory-text">@view.Warning.Icon @view.Warning.Name</span>
                         <span class="memory-meta">@view.Warning.Message</span>
@@ -304,13 +304,23 @@ else
                             }
                         </span>
                         <span class="memory-meta">
-                            @view.Warning.Level.ToString().ToLower() · @view.Warning.CooldownMinutes min
+                            @view.Warning.CooldownMinutes min cooldown
                             @if (view.Warning.InStatus)
                             {
                                 <text> · status line</text>
                             }
                         </span>
                     </div>
+                    <label class="warning-level">
+                        Notification level
+                        <select aria-label="@($"{view.Warning.Name} notification level")" disabled="@_busy"
+                                @bind:get="view.Warning.Level" @bind:set="level => SetWarningLevel(view.Warning.Id, level)">
+                            @foreach (NotificationLevel level in Enum.GetValues<NotificationLevel>())
+                            {
+                                <option value="@level">@level</option>
+                            }
+                        </select>
+                    </label>
                     <div class="btn-row wrap">
                         <span class="badge @(view.Active ? "badge-bad" : "badge-ok")">@(view.Active ? "active" : "quiet")</span>
                         <button class="btn btn-small" disabled="@_busy" @onclick="() => Edit(view.Warning)">Edit</button>
@@ -578,14 +588,15 @@ else
     <ChildContent>
     <div class="hardware-fields">
         <label>Name <input type="text" @bind="_name" @bind:event="oninput" disabled="@_busy"/></label>
-        <label>Alert message <input type="text" @bind="_warnMessage" @bind:event="oninput" disabled="@_busy"/></label>
-        <label>Level
-            <select @bind="_level" disabled="@_busy">
+        <label>Message <input type="text" @bind="_warnMessage" @bind:event="oninput" disabled="@_busy"/></label>
+        <label>Notification level
+            <select aria-label="Notification level" @bind="_level" disabled="@_busy">
                 @foreach (NotificationLevel level in Enum.GetValues<NotificationLevel>())
                 {
                     <option value="@level">@level</option>
                 }
             </select>
+            <span class="section-hint">Alert opens a separate Android notification.</span>
         </label>
         <label>Icon <input type="text" @bind="_iconHigh" @bind:event="oninput" disabled="@_busy"/></label>
         <label>Cooldown (min) <input type="text" inputmode="numeric" @bind="_cooldown" @bind:event="oninput" disabled="@_busy"/></label>
@@ -1139,6 +1150,26 @@ else
         _busy = true;
         _message = (await State.SaveWarning(warning with { Enabled = !warning.Enabled })).ToString();
         await Done();
+    }
+
+    private async Task SetWarningLevel(string id, NotificationLevel level)
+    {
+        if (_busy) return;
+
+        _busy = true;
+        try
+        {
+            _message = await State.SetWarningLevel(id, level);
+            if (await State.WarningList() is { } list)
+            {
+                _warnings = list.Warnings;
+                _adriftWarnings = list.Adrift;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private async Task RemoveWarning(string id)

@@ -37,8 +37,8 @@ public sealed class WarningStore(IWarningRepository repository)
 
 		lock (_gate)
 		{
-			bool enabled = _warnings.FirstOrDefault(item => item.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Enabled ?? true;
-			return Save(shipped with { Enabled = enabled });
+			Warning? current = _warnings.FirstOrDefault(item => item.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+			return Save(shipped with { Enabled = current?.Enabled ?? shipped.Enabled, Level = current?.Level ?? shipped.Level });
 		}
 	}
 
@@ -58,11 +58,31 @@ public sealed class WarningStore(IWarningRepository repository)
 	{
 		if (warning.Id.Length == 0) return Result.Fail<Warning>("A warning needs an id");
 		if (warning.Triggers.Count == 0) return Result.Fail<Warning>("A warning needs at least one trigger");
+		if (!Enum.IsDefined(warning.Level)) return Result.Fail<Warning>("Choose Info, Warning, or Alert");
 
 		lock (_gate)
 		{
 			List<Warning> next = [.. _warnings.Where(entry => !entry.Id.Equals(warning.Id, StringComparison.OrdinalIgnoreCase)), warning];
 			return Commit(next) ? Result.Ok(warning) : Result.Fail<Warning>("Could not save warnings");
+		}
+	}
+
+	public Result<Warning> SetLevel(string id, NotificationLevel level)
+	{
+		if (!Enum.IsDefined(level)) return Result.Fail<Warning>("Choose Info, Warning, or Alert");
+
+		lock (_gate)
+		{
+			int index = _warnings.FindIndex(warning => warning.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+			if (index < 0) return Result.Fail<Warning>($"No warning with id '{id}'");
+
+			Warning current = _warnings[index];
+			if (current.Level == level) return Result.Ok(current);
+
+			Warning updated = current with { Level = level };
+			List<Warning> next = [.. _warnings];
+			next[index] = updated;
+			return Commit(next) ? Result.Ok(updated) : Result.Fail<Warning>("Could not save warnings");
 		}
 	}
 

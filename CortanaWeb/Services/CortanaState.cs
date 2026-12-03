@@ -151,6 +151,8 @@ public sealed class CortanaState : BackgroundService
 
 	public Task<Result<string>> SaveWarning(Warning warning) => ActResult(() => _client.SaveWarning(warning));
 
+	public Task<string> SetWarningLevel(string id, NotificationLevel level) => Text(_client.SetWarningLevel(id, level));
+
 	public Task<string> DeleteWarning(string id) => Act(() => _client.DeleteWarning(id));
 
 	public async Task<IReadOnlyList<MemoryEntry>> Memories() =>

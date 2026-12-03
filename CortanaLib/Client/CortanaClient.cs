@@ -224,6 +224,9 @@ public sealed class CortanaClient
 
 	public Task<Result<string>> SaveWarning(Warning warning) => PostText("warnings", warning);
 
+	public Task<Result<string>> SetWarningLevel(string id, NotificationLevel level) =>
+		PostText($"warnings/{Uri.EscapeDataString(id)}/level", new WarningLevelRequest(level));
+
 	public Task<Result<string>> DeleteWarning(string id) => DeleteText($"warnings/{id}");
 
 	public Task<Result<SessionInsight>> Session(string metric, int hours = 12) =>
