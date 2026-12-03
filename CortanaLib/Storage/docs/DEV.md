@@ -52,14 +52,14 @@ Use a listener dedicated to reporting input. Keep the existing timeout you want 
 listener {
     timeout = 300
     ignore_inhibit = true
-    on-timeout = cortana idle on --input
-    on-resume = cortana idle off --input
+    on-timeout = cortana idle on
+    on-resume = cortana idle off
 }
 ```
 
 Desk Activity follows the most recent `cortana idle` callback. Idle off gives **On** and idle on gives **Off**. Keep Awake changes Caelestia’s idle mode through Quickshell IPC. The input-only listener keeps callbacks running independently of that mode.
 
-`--input` records to `$XDG_RUNTIME_DIR/cortana/idle-input`. The unflagged command writes `idle` in the same directory. With either command, the latest marker wins. Use `ignore_inhibit` on the Hypridle listener to keep its callbacks running during Keep Awake.
+`cortana idle` writes `$XDG_RUNTIME_DIR/cortana/idle`. The agent can still read the old marker until the next callback so an upgrade preserves the current reading.
 
 ## Verify a change
 

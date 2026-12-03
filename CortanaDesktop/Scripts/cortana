@@ -37,6 +37,7 @@ ${STRONG}cortana${RESET} ${MUTED}- desktop agent and client${RESET}
   ${ACCENT}service${RESET} [start|stop|restart|build]    the resident agent
   ${ACCENT}git${RESET} status                            show the local checkout status
   ${ACCENT}api${RESET} [route] [-act|-cmd|-val|-msg|-txt|-kind X]  talk to the API directly
+  ${ACCENT}publish${RESET} <type> [--level info|warning|alert] <message|->  send a Kernel notification
   ${ACCENT}notify${RESET} [-t Title]                     send piped input as a desktop notification
   ${ACCENT}idle${RESET} on|off                           report desk idle state, for hypridle to call
 
@@ -167,16 +168,14 @@ handle_notify() {
 handle_idle() {
 	local state="${1:-}"
 	local dir="${XDG_RUNTIME_DIR:-/tmp}/cortana"
-	local marker=idle
-	[ "${2:-}" = "--input" ] && marker=idle-input
 
-	mkdir -p "$dir"
+	mkdir -p "$dir" || return 1
 
 	case "$state" in
-		on|start|1)  printf '1' > "$dir/$marker" ;;
-		off|stop|0)  printf '0' > "$dir/$marker" ;;
-		"")          cat "$dir/$marker" 2>/dev/null || echo 0 ;;
-		*)           die "Usage: cortana idle on|off [--input]" ;;
+		on|start|1)  printf '1' > "$dir/idle" ;;
+		off|stop|0)  printf '0' > "$dir/idle" ;;
+		"")          cat "$dir/idle" 2>/dev/null || echo 0 ;;
+		*)           die "Usage: cortana idle on|off" ;;
 	esac
 }
 
@@ -186,7 +185,7 @@ command="${1:-help}"
 [ $# -gt 0 ] && shift
 
 case "$command" in
-	chat|ask|monitor|status|pc|modules) dispatch_agent "$command" "$@" ;;
+	chat|ask|monitor|status|pc|modules|publish) dispatch_agent "$command" "$@" ;;
 	service)                    handle_service "$@" ;;
 	git)                        handle_git "$@" ;;
 	api)                        handle_api "$@" ;;

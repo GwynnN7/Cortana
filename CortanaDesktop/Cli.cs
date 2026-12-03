@@ -21,7 +21,9 @@ internal static class Cli
 	private const string Hot = "\e[38;2;255;122;107m";          // .metric-temp      #ff7a6b
 	private const string Bad = "\e[38;2;255;107;107m";          // --bad             #ff6b6b
 
-	private static readonly CortanaClient Client = CortanaClient.Default.As(CommandSurface.Desktop);
+	private const string PublishUsage = "Usage: cortana publish <type> [--level info|warning|alert] <message|->";
+
+	private static CortanaClient Client => CortanaClient.Default.As(CommandSurface.Desktop);
 
 	private static string Conversation => $"desktop:{Environment.MachineName}";
 
@@ -36,6 +38,7 @@ internal static class Cli
 		"monitor" => Monitor(args.Contains("--watch")),
 		"status" => Status(),
 		"modules" => Modules(),
+		"publish" => Publish(args[1..]),
 		"help" or "--help" or "-h" => Task.FromResult(Help()),
 		_ => Task.FromResult(Unknown(args[0]))
 	};
@@ -46,6 +49,57 @@ internal static class Cli
 		if (result.IsOk) Console.WriteLine(result.Value);
 		else Console.Error.WriteLine(result.Error);
 		return result.IsOk ? 0 : 1;
+	}
+
+	private static async Task<int> Publish(string[] args)
+	{
+		if (args is ["--help" or "-h"])
+		{
+			Console.WriteLine(PublishUsage);
+			Console.WriteLine("The default level is info. Use - to read the message from stdin.");
+			Console.WriteLine("Set CORTANA_API and CORTANA_NOTIFICATION_KEY to connect.");
+			return 0;
+		}
+
+		(string type, string levelName, string message) = args switch
+		{
+			[var kind, var text] when text != "--level" => (kind, "info", text),
+			[var kind, "--level", var level, var text] => (kind, level, text),
+			_ => ("", "", "")
+		};
+		if (string.IsNullOrWhiteSpace(type)) return PublishError(PublishUsage);
+
+		NotificationLevel? importance = levelName.ToLowerInvariant() switch
+		{
+			"info" => NotificationLevel.Info,
+			"warning" => NotificationLevel.Warning,
+			"alert" => NotificationLevel.Alert,
+			_ => null
+		};
+		if (importance is null) return PublishError("Use info, warning, or alert for --level.");
+
+		if (message == "-") message = await Console.In.ReadToEndAsync();
+		if (string.IsNullOrWhiteSpace(message)) return PublishError("Enter a notification message.");
+
+		string? key = CortanaEnvironment.Read("CORTANA_NOTIFICATION_KEY");
+		if (string.IsNullOrWhiteSpace(key)) return PublishError("CORTANA_NOTIFICATION_KEY is not set.");
+
+		string? url = CortanaEnvironment.Read("CORTANA_API");
+		if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? address) || address.Scheme is not ("http" or "https"))
+			return PublishError("Set CORTANA_API to the Kernel API URL.");
+
+		var client = new CortanaClient(url, key).As(CommandSurface.Desktop);
+		Result<string> result = await client.Publish(new IncomingNotification(type, message, importance.Value));
+		if (!result.IsOk) return PublishError(result.Error);
+
+		Console.WriteLine(result.Value);
+		return 0;
+	}
+
+	private static int PublishError(string message)
+	{
+		Console.Error.WriteLine(message);
+		return 1;
 	}
 
 	private static async Task<int> Media(ComputerCommand command)
@@ -83,6 +137,7 @@ internal static class Cli
 			  {Accent}pc{Reset} keep-awake [on|off]  control the local Caelestia idle inhibitor
 			  {Accent}status{Reset}            house, sensors, services and this computer
 			  {Accent}modules{Reset}           Kernel module status
+			  {Accent}publish{Reset} <type> [--level info|warning|alert] <message|->  send a Kernel notification
 
 			Run with no arguments to start the resident agent.
 			{Dim}service, git, api, deploy, notify and flash are handled by the shell wrapper.{Reset}

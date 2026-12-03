@@ -278,9 +278,9 @@ internal static class Activity
 	private static int IdleSeconds()
 	{
 		string directory = Path.Combine(CortanaEnvironment.Read("XDG_RUNTIME_DIR", "/tmp"), "cortana");
-		string input = Path.Combine(directory, "idle-input");
-		string legacy = Path.Combine(directory, "idle");
-		return ReadIdle(File.GetLastWriteTimeUtc(input) >= File.GetLastWriteTimeUtc(legacy) ? input : legacy);
+		string marker = Path.Combine(directory, "idle");
+		string legacy = Path.Combine(directory, "idle-input");
+		return ReadIdle(File.GetLastWriteTimeUtc(marker) >= File.GetLastWriteTimeUtc(legacy) ? marker : legacy);
 	}
 
 	private static int ReadIdle(string path)

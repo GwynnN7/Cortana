@@ -247,6 +247,8 @@ public sealed class CortanaClient
 
 	public Task<Result<string>> Notify(NotifyRequest request) => PostText("notifications", request);
 
+	public Task<Result<string>> Publish(IncomingNotification request) => PostText("notifications/incoming", request);
+
 	public Task<Result<string>> PushKey() => GetText("push/key");
 
 	public Task<Result<string>> PushSubscribe(PushDeviceRequest device) => PostText("push", device);

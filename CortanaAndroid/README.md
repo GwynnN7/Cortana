@@ -13,13 +13,11 @@ The Chat inbox keeps the latest update for each type. Open an item to start a ch
 Set a separate `CORTANA_NOTIFICATION_KEY` in the Kernel environment and provide it to training jobs and test agents as an environment variable. Set `CORTANA_API` in the producer environment to the Kernel API base URL, including `/api` when using the dashboard proxy. The companion uses the owner key for inbox and chat access.
 
 ```bash
-curl --fail-with-body --request POST "${CORTANA_API%/}/notifications/incoming" \
-  --header "X-Api-Key: ${CORTANA_NOTIFICATION_KEY}" \
-  --header "Content-Type: application/json" \
-  --data '{"type":"training:my-run","message":"Fold 2 finished","level":"Info"}'
+cortana publish training:my-run "Fold 2 finished"
+cortana publish agent-input:my-run --level alert "The tests need your input"
 ```
 
-Reuse the same `type` to replace the previous update for a job. Use a separate type for requests that need attention and set `"level":"Alert"` to make them eligible for a prominent Android notification. Delivery follows the Kernel's destination and **Job updates** source settings.
+Reuse the same type to replace the previous update for a job. Use a separate type with `--level alert` for requests that need attention. The default level is `info`, and `-` reads the message from standard input. The command exits with an error on rejected requests. Delivery follows the Kernel's destination and **Job updates** source settings.
 
 ### Shortcuts
 
