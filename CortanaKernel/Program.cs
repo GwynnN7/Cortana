@@ -43,6 +43,13 @@ builder.Services.AddCors(options => options.AddPolicy("Cortana", policy => polic
 
 // ---------- domain ----------
 builder.Services.AddSingleton<IEventBus, EventBus>();
+builder.Services.AddSingleton<IModuleSettingsRepository, JsonModuleSettingsRepository>();
+builder.Services.AddSingleton<KernelModules>();
+builder.Services.AddSingleton<IKernelModule, AiModule>();
+builder.Services.AddFeatureModules();
+builder.Services.AddSingleton<ConnectionServer>();
+builder.Services.AddSingleton<MemoryMaintenance>();
+builder.Services.AddSingleton<WarningMonitor>();
 builder.Services.AddSingleton<IFabricRepository, JsonFabricRepository>();
 builder.Services.AddSingleton<Fabric>();
 builder.Services.AddSingleton<WarningState>();
@@ -54,7 +61,6 @@ builder.Services.AddSingleton<JsonLayoutRepository>();
 builder.Services.AddSingleton<INoteRepository, JsonNoteRepository>();
 builder.Services.AddSingleton<IRhythmRepository, JsonRhythmRepository>();
 builder.Services.AddSingleton<NoteStore>();
-builder.Services.AddSingleton<PluginService>();
 builder.Services.AddSingleton<ActivityRegistry>();
 builder.Services.AddSingleton<IMemoryRepository, JsonMemoryRepository>();
 builder.Services.AddSingleton<MemoryStore>();
@@ -91,6 +97,9 @@ builder.Services.AddSingleton(provider => new Lazy<ScheduleService>(provider.Get
 builder.Services.AddSingleton(provider => new Lazy<VolitionService>(provider.GetRequiredService<VolitionService>));
 builder.Services.AddSingleton(provider => new Lazy<AiService>(provider.GetRequiredService<AiService>));
 builder.Services.AddSingleton(provider => new Lazy<SensorService>(provider.GetRequiredService<SensorService>));
+builder.Services.AddSingleton(provider => new Lazy<MemoryStore>(provider.GetRequiredService<MemoryStore>));
+builder.Services.AddSingleton(provider => new Lazy<NoteStore>(provider.GetRequiredService<NoteStore>));
+builder.Services.AddSingleton(provider => new Lazy<AutomationService>(provider.GetRequiredService<AutomationService>));
 
 // ---------- application ----------
 builder.Services.AddSingleton<StateBroadcaster>();
@@ -122,13 +131,7 @@ builder.Services.AddSingleton<IntegrationHealth>();
 builder.Services.AddSingleton<ScheduleService>();
 builder.Services.AddSingleton<MetricsService>();
 builder.Services.AddSingleton<HistoryService>();
-builder.Services.AddHostedService(provider => provider.GetRequiredService<MetricsService>());
-builder.Services.AddHostedService(provider => provider.GetRequiredService<AutomationService>());
-builder.Services.AddHostedService(provider => provider.GetRequiredService<ScheduleService>());
-builder.Services.AddHostedService(provider => provider.GetRequiredService<HistoryService>());
-builder.Services.AddHostedService(provider => provider.GetRequiredService<ModelCatalogue>());
-builder.Services.AddHostedService(provider => provider.GetRequiredService<VolitionService>());
-builder.Services.AddHostedService<ConnectionServer>();
+builder.Services.AddHostedService(provider => provider.GetRequiredService<KernelModules>());
 
 WebApplication app = builder.Build();
 app.Urls.Add($"http://*:{CortanaEnvironment.Require("CORTANA_API_PORT")}");
@@ -138,6 +141,7 @@ ApiKeyGate gate = ApiKeyGate.FromEnvironment();
 app.UseRouting();
 app.UseCors("Cortana");
 app.UseCortanaApiAccess(gate);
+app.UseModuleAccess();
 
 app.MapOpenApi().Access(ApiAccess.Public);
 app.MapScalarApiReference().Access(ApiAccess.Public);
@@ -155,7 +159,7 @@ app.MapHistoryEndpoints();
 app.MapNotificationEndpoints();
 app.MapNoteEndpoints();
 app.MapFabric();
-app.MapPlugins();
+app.MapModules();
 
 // Build the route graph now to catch bad endpoints
 try
@@ -171,20 +175,7 @@ catch (Exception ex)
 
 app.Services.GetRequiredService<StateBroadcaster>();
 app.Services.GetRequiredService<SettingsService>();
-app.Services.GetRequiredService<AiService>();
-app.Services.GetRequiredService<IEventBus>().Subscribe<CompositeReadingsChanged>(fact =>
-	app.Services.GetRequiredService<SensorService>().EvaluateWarnings(fact.At));
-
 Log.Write("Kernel", "Online");
-Fabric fabric = app.Services.GetRequiredService<Fabric>();
-fabric.Seed(FabricDefaults.Sources, FabricDefaults.Registered);
-app.Services.GetRequiredService<WarningStore>().Seed(FabricDefaults.Warnings);
-
-foreach (SourceDescriptor source in fabric.Sources)
-	if (source.Kind == SourceKind.Host)
-		fabric.Touch(source.Id);
-
-app.Services.GetRequiredService<DeviceService>().Restore();
 
 await app.RunAsync();
 Log.Write("Kernel", "Stopped");

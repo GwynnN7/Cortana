@@ -149,6 +149,25 @@ public sealed class Fabric
 		lock (_gate) _seen[source] = DateTimeOffset.Now;
 	}
 
+	internal void ClearLiveReadings()
+	{
+		lock (_gate)
+		{
+			_seen.Clear();
+			_readings.Clear();
+		}
+	}
+
+	internal void ClearDerivedReadings()
+	{
+		lock (_gate)
+		{
+			foreach (Composite composite in _composites) _readings.Remove(composite.Id);
+			foreach (VirtualSensor sensor in _sensors.Where(sensor => Same(sensor.Source, SourceIds.Kernel)))
+				_readings.Remove(sensor.Id);
+		}
+	}
+
 	/// A source that went away stops having readings, or its last ones go on being believed for ever
 	public void Dropped(string source)
 	{

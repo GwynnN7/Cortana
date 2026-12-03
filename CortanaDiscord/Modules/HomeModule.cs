@@ -42,12 +42,12 @@ public sealed class HomeModule : InteractionModuleBase<SocketInteractionContext>
 		Reply(DiscordContext.Cortana.Sensor(sensor));
 
 	[SlashCommand("features", "Every feature Cortana runs and whether it is on", runMode: RunMode.Async)]
-	public Task Features() => Reply(DiscordContext.Cortana.GetText("plugins"));
+	public Task Features() => Reply(DiscordContext.Cortana.ModulesText());
 
 	[SlashCommand("feature", "Turn one feature on, off or toggle it", runMode: RunMode.Async)]
 	public Task Feature([Summary("feature", "For example automation, warnings, notes")] string feature,
 		[Summary("action", "On, Off or Toggle")] SwitchAction action = SwitchAction.Toggle) =>
-		Reply(DiscordContext.Cortana.SwitchPlugin(feature, action));
+		Reply(DiscordContext.Cortana.SwitchModule(feature, action));
 
 	[SlashCommand("computer", "Command the desktop computer", runMode: RunMode.Async)]
 	public async Task Computer(

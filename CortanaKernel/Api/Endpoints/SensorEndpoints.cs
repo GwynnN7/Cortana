@@ -8,7 +8,7 @@ public static class SensorEndpoints
 {
 	public static void MapSensorEndpoints(this IEndpointRouteBuilder app)
 	{
-		RouteGroupBuilder group = app.MapGroup("/sensors").WithTags("Sensors");
+		RouteGroupBuilder group = app.MapGroup("/sensors").WithMetadata(new ModuleAccess(ModuleIds.Fabric)).WithTags("Sensors");
 
 		group.MapGet("", (SensorService sensors, HttpRequest request) =>
 			{

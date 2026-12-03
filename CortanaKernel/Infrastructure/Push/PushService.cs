@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using CortanaKernel.Application;
 using CortanaKernel.Domain.Activity;
 using CortanaKernel.Domain.Automation;
 using CortanaKernel.Domain.Fabric;
@@ -33,9 +34,10 @@ public sealed class PushService
 	private readonly AutomationEngine _automation;
 	private readonly WarningStore _warnings;
 	private readonly WarningState _warningState;
+	private readonly KernelModules? _modules;
 
 	public PushService(SettingsStore settings, ActivityRegistry activity, IComputerEndpoint desktop,
-		Fabric fabric, AutomationEngine automation, WarningStore warnings, WarningState warningState)
+		Fabric fabric, AutomationEngine automation, WarningStore warnings, WarningState warningState, KernelModules? modules = null)
 	{
 		_settings = settings;
 		_activity = activity;
@@ -44,6 +46,7 @@ public sealed class PushService
 		_automation = automation;
 		_warnings = warnings;
 		_warningState = warningState;
+		_modules = modules;
 		_keys = LoadKeys();
 
 		foreach (PushDeviceRequest device in JsonStore.Read<List<PushDeviceRequest>>(DevicePath) ?? [])
@@ -86,7 +89,7 @@ public sealed class PushService
 
 	public AndroidStatus ReadAndroidStatus()
 	{
-		bool enabled = _settings.Flag(SettingKey.NotificationsEnabled) && _settings.Flag(SettingKey.NotifyAndroid);
+		bool enabled = DeliveryEnabled && _settings.Flag(SettingKey.NotifyAndroid);
 		return new(enabled, enabled ? StatusLine() : "", DateTimeOffset.UtcNow);
 	}
 
@@ -96,7 +99,7 @@ public sealed class PushService
 		DesktopActivity? activity = connected ? _activity.Current : null;
 		var parts = new List<string> { DesktopActivityLabel(connected, activity) };
 
-		AutomationView automation = _automation.View();
+		AutomationView automation = _modules?.IsEnabled(ModuleIds.Automation) == false ? AutomationService.DisabledView : _automation.View();
 		if (automation.Status == AutomationStatus.Off) parts.Add("Auto off");
 		else if (automation.HoldingUntil.HasValue) parts.Add("Auto held");
 
@@ -130,18 +133,20 @@ public sealed class PushService
 		(_, { Category: var category }) => category.ToString()
 	};
 
-	public Task<WebPushReport> ShowMessage(NotificationEntry entry, bool test = false)
+	public Task<WebPushReport> ShowMessage(NotificationEntry entry, bool test = false, CancellationToken token = default)
 	{
 		bool Wants(PushDeviceRequest device) => test ||
 			((!device.AlertsOnly || entry.Level != NotificationLevel.Info) &&
 			 (device.Sources is not { Count: > 0 } sources || sources.Contains(entry.Source.ToString())));
 
-		return Deliver(entry.Message, Wants);
+		return Deliver(entry.Message, Wants, token);
 	}
 
-	private async Task<WebPushReport> Deliver(string message, Func<PushDeviceRequest, bool> wants)
+	private bool DeliveryEnabled => _modules?.IsEnabled(ModuleIds.Notifications) ?? _settings.Flag(SettingKey.NotificationsEnabled);
+
+	private async Task<WebPushReport> Deliver(string message, Func<PushDeviceRequest, bool> wants, CancellationToken token)
 	{
-		if (!_settings.Flag(SettingKey.NotificationsEnabled) || !_settings.Flag(SettingKey.NotifyWeb)
+		if (!DeliveryEnabled || !_settings.Flag(SettingKey.NotifyWeb)
 			|| _devices.IsEmpty || string.IsNullOrWhiteSpace(_keys.PrivateKey)) return new WebPushReport(0, 0);
 
 		var details = new VapidDetails(Subject, _keys.PublicKey, _keys.PrivateKey);
@@ -151,6 +156,7 @@ public sealed class PushService
 
 		foreach (PushDeviceRequest device in _devices.Values)
 		{
+			token.ThrowIfCancellationRequested();
 			if (!wants(device)) continue;
 			attempted++;
 
@@ -173,13 +179,14 @@ public sealed class PushService
 			{
 				await _client.SendNotificationAsync(
 					new PushSubscription(device.Endpoint, device.P256dh, device.Auth),
-					JsonSerializer.Serialize(payload), details);
+					JsonSerializer.Serialize(payload), details, token);
 				accepted++;
 			}
 			catch (WebPushException ex) when (ex.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone)
 			{
 				stale.Add(device);
 			}
+			catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
 			catch (Exception ex)
 			{
 				Log.Error("Push", $"Send failed: {ex.Message}");
@@ -238,7 +245,7 @@ public sealed class WebPushSink(Lazy<PushService> push) : INotificationSink
 	public NotificationChannel Channel => NotificationChannel.Web;
 
 	public Task Deliver(NotificationEntry entry, CancellationToken token = default) =>
-		push.Value.ShowMessage(entry);
+		push.Value.ShowMessage(entry, token: token);
 }
 
 /// Delivery to external clients on the private event stream

@@ -41,7 +41,7 @@ public static class NotificationEndpoints
 				ApiResults.From(request, notifications.Send(body)))
 			.Access(ApiAccess.Sensitive).WithSummary("Sends a message through one delivery channel, or through all the enabled ones");
 
-		RouteGroupBuilder push = app.MapGroup("/push").WithTags("Push");
+		RouteGroupBuilder push = app.MapGroup("/push").WithMetadata(new ModuleAccess(ModuleIds.Notifications)).WithTags("Push");
 
 		push.MapGet("/key", (PushService service, HttpRequest request) =>
 				service.PublicKey.Length > 0
@@ -66,10 +66,10 @@ public static class NotificationEndpoints
 				ApiResults.From(request, service.Unsubscribe(body.Endpoint)))
 			.Access(ApiAccess.Sensitive).WithSummary("Removes a registered browser");
 
-		push.MapPost("/test", async (PushService service, HttpRequest request) =>
+		push.MapPost("/test", async (PushService service, HttpRequest request, CancellationToken token) =>
 			{
 				WebPushReport report = await service.ShowMessage(new NotificationEntry(DateTimeOffset.Now, NotificationSource.Cortana,
-					NotificationLevel.Info, "Reading you loud and clear.", "you asked for a test"), test: true);
+					NotificationLevel.Info, "Reading you loud and clear.", "you asked for a test"), test: true, token: token);
 
 				string outcome = $"Web Push accepted {report.Accepted} of {report.Attempted} requests. Confirm display on the receiving device";
 				return report.Accepted > 0

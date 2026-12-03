@@ -8,7 +8,7 @@ public static class AutomationEndpoints
 {
 	public static void MapAutomationEndpoints(this IEndpointRouteBuilder app)
 	{
-		RouteGroupBuilder group = app.MapGroup("/automation").WithTags("Automation");
+		RouteGroupBuilder group = app.MapGroup("/automation").WithMetadata(new ModuleAccess(ModuleIds.Automation)).WithTags("Automation");
 
 		group.MapGet("", (AutomationService automation, HttpRequest request) =>
 			{

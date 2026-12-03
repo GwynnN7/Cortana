@@ -24,10 +24,10 @@ public sealed class CapabilityRegistry
 		ServiceControlService services,
 		SnapshotService snapshot,
 		NotificationService notifications,
-		MemoryStore memories,
-		NoteStore notes,
+		Lazy<MemoryStore> memories,
+		Lazy<NoteStore> notes,
 		Lazy<VolitionService> volition,
-		Lazy<AiService> ai)
+		AiSettingsStore aiSettings)
 	{
 		var list = new List<AiCapability>
 		{
@@ -90,12 +90,12 @@ public sealed class CapabilityRegistry
 				new AiToolParameter("hours", "How many hours back to look, 1 to 720", AiParameterType.Integer, false)),
 
 			Management("Quiet",
-				"Stop yourself speaking unprompted. Use minutes=0 when asked to disable volition permanently or until explicitly enabled; use 1–1440 for a temporary pause. This does not silence answers to questions.",
+				"Stop yourself speaking unprompted. Use minutes=0 when asked to disable volition permanently or until explicitly resumed; use 1–1440 for a temporary pause. This does not silence answers to questions.",
 				(arguments, _, _) => Task.FromResult(volition.Value.Quiet(arguments.Integer("minutes", 120)).Match(value => value, error => error)),
-				new AiToolParameter("minutes", "1 to 1440 for a temporary pause, 0 to disable until enabled", AiParameterType.Integer, false)),
+				new AiToolParameter("minutes", "1 to 1440 for a temporary pause, 0 to stay quiet until resumed", AiParameterType.Integer, false)),
 
 			Management("Unquiet",
-				"End a temporary quiet period. This does not enable disabled volition; use ChangeSetting with VolitionEnabled=On for that.",
+				"End a quiet period and allow volition to speak again.",
 				(_, _, _) => Task.FromResult(volition.Value.Speak().Match(value => value, error => error))),
 
 			Management("Remember",
@@ -110,8 +110,8 @@ public sealed class CapabilityRegistry
 
 					int hours = arguments.Integer("hours", 0);
 
-					return Task.FromResult(memories.Remember(arguments.Text("text"), kind,
-							origin.Surface.ToString(), ai.Value.StateHorizon(hours > 0 ? hours : null))
+					return Task.FromResult(memories.Value.Remember(arguments.Text("text"), kind,
+							origin.Surface.ToString(), aiSettings.MemoryStateLifetime(hours > 0 ? hours : null))
 						.Match(memory => $"Remembered: {memory.Text}", error => error));
 				},
 				new AiToolParameter("text", "One sentence, in your own words", AiParameterType.String, true),
@@ -120,19 +120,19 @@ public sealed class CapabilityRegistry
 
 			Management("Forget",
 				"Drop one thing you remembered about gwynn7, by its id. Use this whenever he asks you to forget something, and also to clear a State once it stops being true, such as when he says he is back.",
-				(arguments, _, _) => Task.FromResult(memories.Forget(arguments.Text("id")).Match(value => value, error => error)),
+				(arguments, _, _) => Task.FromResult(memories.Value.Forget(arguments.Text("id")).Match(value => value, error => error)),
 				new AiToolParameter("id", "The id shown next to the memory", AiParameterType.String, true)),
 
 			Management("Recall",
 				"List everything you currently remember about gwynn7, with the id of each so you can forget one.",
-				(_, _, _) => Task.FromResult(memories.All() is { Count: > 0 } stored
+				(_, _, _) => Task.FromResult(memories.Value.All() is { Count: > 0 } stored
 					? string.Join("\n", stored.Select(memory => $"[{memory.Id}] ({memory.Kind}) {memory.Text}"))
 					: "Nothing stored yet")),
 
 			Management("WriteNote",
 				"Write something down for gwynn7 to act on later: a feature he wants added, a link worth keeping, or anything he asks you to note. A note is a task, not a fact about him, so use Remember for who he is and this for what he wants done.",
 				(arguments, origin, _) => Task.FromResult(
-					notes.Write(arguments.Text("text"),
+					notes.Value.Write(arguments.Text("text"),
 						arguments.TryEnum("kind", out NoteKind kind) ? kind : NoteKind.Personal,
 						origin.Surface.ToString()).Match(note => $"Written down as {note.Id}: {note.Text}", error => error)),
 				new AiToolParameter("text", "The note, in his words where he gave them", AiParameterType.String, true),
@@ -140,14 +140,14 @@ public sealed class CapabilityRegistry
 
 			Management("ReadNotes",
 				"List everything written down, with the id of each, so gwynn7 can be reminded of what is still open.",
-				(_, _, _) => Task.FromResult(notes.All() is { Count: > 0 } written
+				(_, _, _) => Task.FromResult(notes.Value.All() is { Count: > 0 } written
 					? string.Join("\n", written.Select(note => $"[{note.Id}] ({note.Kind}) {(note.Done ? "done" : "open")}: {note.Text}"))
 					: "Nothing written down yet")),
 
 			Management("SettleNote",
 				"Mark a note done once gwynn7 says it is handled, or reopen one by its id.",
 				(arguments, _, _) => Task.FromResult(
-					notes.Settle(arguments.Text("id"), !arguments.Text("state", "done").Equals("open", StringComparison.OrdinalIgnoreCase))
+					notes.Value.Settle(arguments.Text("id"), !arguments.Text("state", "done").Equals("open", StringComparison.OrdinalIgnoreCase))
 						.Match(note => $"'{note.Text}' is {(note.Done ? "done" : "open again")}", error => error)),
 				new AiToolParameter("id", "The id shown next to the note", AiParameterType.String, true),
 				new AiToolParameter("state", "done or open", AiParameterType.String, false)),
@@ -379,7 +379,20 @@ public sealed class CapabilityRegistry
 
 	public IReadOnlyCollection<AiCapability> For(bool trusted) => trusted ? All : ReadOnly;
 
-	public AiCapability? Find(string name) => _capabilities.GetValueOrDefault(name);
+	internal static string? RequiredModule(string tool) => tool switch
+	{
+		"GetHouseState" or "GetDevices" or "GetSensors" or "GetComputerStatus" or "GetRaspberryStatus"
+			or "SwitchDevice" or "CommandComputer" or "RunShellCommandOnRaspberry" => ModuleIds.Fabric,
+		"GetAutomationState" or "ExplainAutomation" or "SetSleepMode" or "SetAutomation" or "ResumeAutomation" => ModuleIds.Automation,
+		"SummariseHistory" or "CompareToUsualDay" or "CorrelateRoomAndDesk" or "CompareDuringActivity"
+			or "ThisSession" or "CompareToUsual" or "AnalyseHistory" => ModuleIds.History,
+		"Remember" or "Forget" or "Recall" => ModuleIds.Memory,
+		"WriteNote" or "ReadNotes" or "SettleNote" => ModuleIds.Notes,
+		"Quiet" or "Unquiet" => ModuleIds.Volition,
+		"GetSchedules" or "CreateSchedule" or "DeleteSchedule" => ModuleIds.Schedules,
+		"SendNotification" => ModuleIds.Notifications,
+		_ => null
+	};
 
 	// ---------- helpers ----------
 

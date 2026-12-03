@@ -1,4 +1,5 @@
 using CortanaKernel.Application;
+using CortanaKernel.Domain.Ai;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
 
@@ -10,6 +11,16 @@ public static class SettingEndpoints
 	{
 		RouteGroupBuilder group = app.MapGroup("/settings").WithTags("Settings");
 
+		// Tuning belongs to saved configuration and stays accessible while its module is off.
+		group.MapGet("/tuning", (AiSettingsStore tuning) => ApiResults.Json(new AiSettingListResponse(tuning.All())))
+			.Access(ApiAccess.ReadOnly).Produces<AiSettingListResponse>();
+
+		group.MapPost("/tuning/{setting}", (string setting, NumberRequest body, AiSettingsStore tuning, HttpRequest request) =>
+			ApiResults.TryParse(setting, out AiSettingKey key)
+				? ApiResults.From(request, tuning.Write(key, body.Value))
+				: ApiResults.Unknown<AiSettingKey>(request, "Setting", setting))
+			.Access(ApiAccess.Sensitive);
+
 		group.MapGet("", (SettingsService settings, HttpRequest request) =>
 			{
 				IReadOnlyList<SettingView> all = settings.All();
@@ -20,6 +31,7 @@ public static class SettingEndpoints
 		group.MapGet("/{setting}", (string setting, SettingsService settings, HttpRequest request) =>
 			{
 				if (!ApiResults.TryParse(setting, out SettingKey parsed)) return ApiResults.Unknown<SettingKey>(request, "Setting", setting);
+				if (!settings.IsAvailable(parsed)) return ApiResults.NotFound(request, $"'{setting}' is managed through module controls");
 
 				SettingView view = settings.Read(parsed);
 				return ApiResults.Ok(request, $"{view.Setting}: {view.Value}{view.Unit}", view);

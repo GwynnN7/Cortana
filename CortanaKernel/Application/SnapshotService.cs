@@ -7,12 +7,12 @@ namespace CortanaKernel.Application;
 
 /// Builds the read model
 public sealed class SnapshotService(
-	DeviceService devices,
-	SensorService sensors,
-	AutomationService automation,
+	Lazy<DeviceService> devices,
+	Lazy<SensorService> sensors,
+	Lazy<AutomationService> automation,
 	SettingsService settings,
 	ServiceControlService services,
-	PluginService plugins,
+	KernelModules modules,
 	ActivityRegistry activity,
 	DesktopComputerEndpoint desktop,
 	IntegrationHealth integrationHealth)
@@ -22,25 +22,27 @@ public sealed class SnapshotService(
 		DateTimeOffset now = DateTimeOffset.Now;
 		IReadOnlyList<ServiceView> running = await services.All(token);
 
-		IReadOnlyList<SourceView> sources = sensors.Sources();
+		using KernelModules.Lease? fabric = modules.TryAcquire(ModuleIds.Fabric);
+		bool hardware = fabric is not null;
+		IReadOnlyList<SourceView> sources = hardware ? sensors.Value.Sources() : [];
 
 		return new CortanaSnapshot(
 			now,
 			sources.Select(source => source.Id.Equals(SourceIds.Computer, StringComparison.OrdinalIgnoreCase) ? source with { Desktop = desktop.View } : source).ToArray(),
-			devices.All(),
-			sensors.All(),
-			automation.View(),
+			hardware ? devices.Value.All() : [],
+			hardware ? sensors.Value.All() : [],
+			modules.IsEnabled(ModuleIds.Automation) ? automation.Value.View() : AutomationService.DisabledView,
 			settings.All(),
-			await devices.HostInformation(token),
+			hardware ? await devices.Value.HostInformation(token) : [],
 			running,
-			plugins.All(),
-			activity.Current,
+			modules.Views(),
+			hardware ? activity.Current : null,
 			integrationHealth.Status(running));
 	}
 
 	public string Doing()
 	{
-		DesktopActivity? current = activity.Current;
+		DesktopActivity? current = modules.IsEnabled(ModuleIds.Fabric) ? activity.Current : null;
 		if (current is null) return "";
 
 		string focus = current switch
@@ -64,13 +66,12 @@ public sealed class SnapshotService(
 		return focus + music;
 	}
 
-	public AutomationDiagnostics Diagnostics(IReadOnlyList<NotificationEntry> recent) => new(
-		automation.View(),
-		automation.Engine.LastDecision,
-		sensors.Sources(),
-		devices.All(),
-		sensors.All(),
-		settings.All(),
-		automation.Engine.Decisions,
-		recent);
+	public AutomationDiagnostics Diagnostics(IReadOnlyList<NotificationEntry> recent)
+	{
+		using KernelModules.Lease? fabric = modules.TryAcquire(ModuleIds.Fabric);
+		bool hardware = fabric is not null;
+		return new AutomationDiagnostics(automation.Value.View(), automation.Value.Engine.LastDecision,
+			hardware ? sensors.Value.Sources() : [], hardware ? devices.Value.All() : [], hardware ? sensors.Value.All() : [],
+			settings.All(), automation.Value.Engine.Decisions, recent);
+	}
 }

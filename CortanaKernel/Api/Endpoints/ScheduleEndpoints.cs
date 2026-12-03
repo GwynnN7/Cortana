@@ -7,7 +7,7 @@ public static class ScheduleEndpoints
 {
 	public static void MapScheduleEndpoints(this IEndpointRouteBuilder app)
 	{
-		RouteGroupBuilder group = app.MapGroup("/schedules").WithTags("Schedules");
+		RouteGroupBuilder group = app.MapGroup("/schedules").WithMetadata(new ModuleAccess(ModuleIds.Schedules)).WithTags("Schedules");
 
 		group.MapGet("", (ScheduleService schedules, HttpRequest request) =>
 			{
@@ -30,7 +30,7 @@ public static class ScheduleEndpoints
 			.Access(ApiAccess.Sensitive).WithSummary("Creates a schedule that runs an action at a time, on an interval, or when something happens")
 			.Produces<ScheduleView>();
 
-		group.MapPost("/{id}", async (string id, ScheduleCommandRequest body, ScheduleService schedules, HttpRequest request) =>
+		group.MapPost("/{id}", async (string id, ScheduleCommandRequest body, ScheduleService schedules, HttpRequest request, CancellationToken token) =>
 			{
 				switch (body.Command?.ToLowerInvariant())
 				{
@@ -40,7 +40,7 @@ public static class ScheduleEndpoints
 						return ApiResults.From(request, schedules.SetEnabled(id, body.Command.Equals("enable", StringComparison.OrdinalIgnoreCase)).Map(schedules.View), Describe);
 
 					case "run":
-						return ApiResults.From(request, await schedules.RunNow(id));
+						return ApiResults.From(request, await schedules.RunSchedule(id, token));
 
 					default:
 						return ApiResults.BadRequest(request, "The command must be enable, disable or run");

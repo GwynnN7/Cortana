@@ -13,12 +13,12 @@ public sealed class HistoryService(
 	IHistoryRepository repository,
 	IRhythmRepository rhythm,
 	Fabric sensors,
-	DeviceService devices,
+	Lazy<DeviceService> devices,
 	ActivityRegistry activity,
-	MemoryStore memories,
 	AiSettingsStore aiSettings,
 	SettingsStore flags,
-	TimeProvider clock) : BackgroundService
+	TimeProvider clock,
+	KernelModules modules)
 {
 	private const int MaxSamples = 240;
 
@@ -72,10 +72,12 @@ public sealed class HistoryService(
 			request.Function, metric, Unit(metric), points, comparison, request.At, request.State, request.WindowMinutes));
 	}
 
-	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+	internal async Task Run(CancellationToken stoppingToken)
 	{
 		repository.Prune(aiSettings.Integer(AiSettingKey.HistoryRetentionDays));
 
+		DateOnly? previewed = null;
+		DateOnly? closed = null;
 		while (!stoppingToken.IsCancellationRequested)
 		{
 			TimeSpan every = TimeSpan.FromMinutes(Math.Clamp(aiSettings.Integer(AiSettingKey.HistorySampleMinutes), 1, 60));
@@ -93,15 +95,26 @@ public sealed class HistoryService(
 
 			try
 			{
-				repository.Append(Sample());
-				if (DateTimeOffset.Now.Hour == 0 && DateTimeOffset.Now.Minute < every.TotalMinutes)
-				{
-					Result<DaySummary> summary = Summarise(DateOnly.FromDateTime(clock.GetLocalNow().Date).AddDays(-1));
-					if (!summary.IsOk) Log.Error("History", summary.Error);
-					repository.Prune(aiSettings.Integer(AiSettingKey.HistoryRetentionDays));
+				using KernelModules.Lease? fabric = modules.TryAcquire(ModuleIds.Fabric);
+				if (fabric is not null) repository.Append(Sample());
 
-					int forgotten = memories.Prune();
-					if (forgotten > 0) Log.Write("Memory", $"Let go of {forgotten} unused memor{(forgotten == 1 ? "y" : "ies")}");
+				DateTimeOffset now = clock.GetLocalNow();
+				DateOnly today = DateOnly.FromDateTime(now.Date);
+				if (now.Hour >= aiSettings.Integer(AiSettingKey.WrapupHour) && previewed != today)
+				{
+					if (repository.ReadDay(today).Count > 0 && Summarise(today).IsOk) previewed = today;
+				}
+
+				DateOnly yesterday = today.AddDays(-1);
+				if (closed != yesterday)
+				{
+					if (repository.ReadDay(yesterday).Count > 0)
+					{
+						Result<DaySummary> summary = Summarise(yesterday);
+						if (!summary.IsOk) Log.Error("History", summary.Error);
+					}
+					repository.Prune(aiSettings.Integer(AiSettingKey.HistoryRetentionDays));
+					closed = yesterday;
 				}
 			}
 			catch (Exception ex)
@@ -364,10 +377,11 @@ public sealed class HistoryService(
 		foreach (VirtualSensor sensor in sensors.Registered)
 			values[sensor.Id] = sensors.Read(sensor.Id)?.Value;
 
-		foreach (DeviceView device in devices.All())
+		foreach (DeviceView device in devices.Value.All())
 			values[device.Device] = device.Uncertain ? null : device.State == PowerState.On ? 1 : 0;
 
-		values["activity"] = activity.Current is { } doing ? (int)doing.Category : null;
+		DesktopActivity? current = activity.Current;
+		values["activity"] = current is { Locked: true } or { IdleSeconds: >= 0 } ? (int)current.Category : null;
 		values["music"] = activity.Current?.Playing is { } playing ? playing.Paused ? 0 : 1 : null;
 
 		return new HistorySample(DateTimeOffset.Now, values);

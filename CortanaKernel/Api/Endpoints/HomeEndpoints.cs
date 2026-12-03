@@ -7,6 +7,8 @@ using CortanaLib.Runtime;
 
 namespace CortanaKernel.Api.Endpoints;
 
+public sealed record KernelStatus(string Status, IReadOnlyList<ModuleStatus> Modules);
+
 public static class HomeEndpoints
 {
 	private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(20);
@@ -19,6 +21,10 @@ public static class HomeEndpoints
 
 		app.MapGet("/health", (HttpRequest request) => ApiResults.Message(request, "OK"))
 			.Access(ApiAccess.Public).WithTags("Home").WithSummary("Liveness probe. Reachable without an API key");
+
+		app.MapGet("/status", (KernelModules modules, HttpRequest request) =>
+				ApiResults.Ok(request, "Cortana Kernel is online", new KernelStatus("online", modules.All())))
+			.Access(ApiAccess.ReadOnly).WithTags("Home").WithSummary("Core status and live module availability").Produces<KernelStatus>();
 
 		app.MapGet("/snapshot", async (SnapshotService snapshots, HttpRequest request, CancellationToken token) =>
 				ApiResults.Ok(request, "Cortana is Online", await snapshots.Build(token)))
@@ -59,16 +65,25 @@ public static class HomeEndpoints
 		}
 	}
 
-	private static async Task StreamNotifications(HttpContext context, StateBroadcaster broadcaster, PushService statusService, string? channel, bool? status, CancellationToken token)
+	private static async Task StreamNotifications(HttpContext context, StateBroadcaster broadcaster, Lazy<PushService> statusService,
+		KernelModules modules, string? channel, bool? status, CancellationToken token)
 	{
 		if (!Enum.TryParse(channel, true, out NotificationChannel target)) target = NotificationChannel.Web;
 
 		if (target == NotificationChannel.Android && status == true)
 		{
-			await StreamAndroid(context, broadcaster, statusService.ReadAndroidStatus, token);
+			await StreamAndroid(context, broadcaster, statusService.Value.ReadAndroidStatus, token);
 			return;
 		}
 
+		using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Notifications);
+		if (lease is null)
+		{
+			await ApiResults.Unavailable(context.Request, "Notifications are off").ExecuteAsync(context);
+			return;
+		}
+		using var stream = CancellationTokenSource.CreateLinkedTokenSource(token, lease.Token);
+		token = stream.Token;
 		Prepare(context);
 
 		using StateBroadcaster.NotificationSubscription subscription = broadcaster.SubscribeNotifications(target);
@@ -94,7 +109,7 @@ public static class HomeEndpoints
 				return;
 			}
 
-			await Send(context, "notification", envelope, token);
+			if (!token.IsCancellationRequested) await Send(context, "notification", envelope, token);
 		}
 	}
 

@@ -18,11 +18,17 @@ public sealed class GpioDeviceController : IChannelWriter, IDisposable
 	private readonly HashSet<int> _open = [];
 
 	private GpioController? _controller;
+	private bool _initialised;
 
 	public GpioDeviceController()
 	{
 		_pins = Declared() ?? HeaderPins.ToDictionary(pin => $"pin{pin}", pin => pin, StringComparer.OrdinalIgnoreCase);
+	}
 
+	private void Initialise()
+	{
+		if (_initialised) return;
+		_initialised = true;
 		try
 		{
 			_controller = new GpioController();
@@ -76,6 +82,7 @@ public sealed class GpioDeviceController : IChannelWriter, IDisposable
 	{
 		lock (_gate)
 		{
+			Initialise();
 			if (_controller == null) return Result.Fail<string>("GPIO controller unavailable");
 
 			try

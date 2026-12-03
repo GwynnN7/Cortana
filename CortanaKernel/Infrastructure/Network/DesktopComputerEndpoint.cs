@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using CortanaKernel.Application;
 using CortanaKernel.Domain.Fabric;
@@ -44,7 +45,7 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 		}
 	}
 
-	internal void Bind(JsonSocket socket, SourceHello hello, Action announce, CancellationToken token)
+	internal Task Bind(JsonSocket socket, SourceHello hello, Action announce, CancellationToken token)
 	{
 		AgentConnection? previous;
 		var connection = new AgentConnection(socket, hello.Capabilities ?? [], Dispatch, Dropped, token);
@@ -72,7 +73,7 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 		}
 
 		previous?.Close();
-		connection.Start(65536);
+		return connection.Start(65536);
 	}
 
 	public Result<string> WakeOnLan() => _wake();
@@ -180,15 +181,23 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 		}
 
 		using var timer = CancellationTokenSource.CreateLinkedTokenSource(token);
-		Task delay = Task.Delay(grace, timer.Token);
-		if (await Task.WhenAny(reconnected, delay) == reconnected)
+		long started = Stopwatch.GetTimestamp();
+		TimeSpan remaining = grace;
+		while (remaining > TimeSpan.Zero)
 		{
-			timer.Cancel();
-			token.ThrowIfCancellationRequested();
-			throw new InvalidOperationException("The desktop reconnected. Its supply has been left on");
+			TimeSpan delayFor = remaining < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : remaining;
+			Task delay = Task.Delay(delayFor, timer.Token);
+			if (await Task.WhenAny(reconnected, delay) == reconnected)
+			{
+				timer.Cancel();
+				token.ThrowIfCancellationRequested();
+				throw new InvalidOperationException("The desktop reconnected. Its supply has been left on");
+			}
+			await delay;
+			remaining = grace - Stopwatch.GetElapsedTime(started);
 		}
 
-		await delay;
+		token.ThrowIfCancellationRequested();
 		return generation;
 	}
 

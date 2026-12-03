@@ -11,7 +11,8 @@ public sealed class NotificationService(
 	NotificationLog log,
 	IEnumerable<INotificationSink> sinks,
 	SettingsStore settings,
-	IEventBus bus)
+	IEventBus bus,
+	KernelModules? modules = null)
 {
 	private readonly IReadOnlyList<INotificationSink> _sinks = [.. sinks];
 
@@ -48,8 +49,10 @@ public sealed class NotificationService(
 
 	public void Clear() => log.Clear();
 
+	public bool DeliveryEnabled => modules?.IsEnabled(ModuleIds.Notifications) ?? settings.Flag(SettingKey.NotificationsEnabled);
+
 	private bool Wants(NotificationChannel channel, NotificationSource source) =>
-		settings.Flag(SettingKey.NotificationsEnabled)
+		DeliveryEnabled
 		&& NotificationSettings.Sources.TryGetValue(source, out SettingKey key) && settings.Flag(key)
 		&& channel switch
 	{
@@ -60,12 +63,15 @@ public sealed class NotificationService(
 		_ => false
 	};
 
-	private static async Task Deliver(INotificationSink sink, NotificationEntry entry)
+	private async Task Deliver(INotificationSink sink, NotificationEntry entry)
 	{
+		using KernelModules.Lease? lease = modules?.TryAcquire(ModuleIds.Notifications);
+		if (modules is not null && lease is null) return;
 		try
 		{
-			await sink.Deliver(entry);
+			await sink.Deliver(entry, lease?.Token ?? default);
 		}
+		catch (OperationCanceledException) when (lease is { Token.IsCancellationRequested: true }) { }
 		catch (Exception ex)
 		{
 			Log.Error("Notifications", $"{sink.Channel} delivery failed: {ex.Message}");

@@ -101,6 +101,19 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 		Evaluate();
 	}
 
+	internal void Reset()
+	{
+		lock (_evaluateGate)
+		lock (_gate)
+		{
+			_started = false;
+			_overrides.Clear();
+			_composed.Clear();
+			_bindStatus.Clear();
+			sleep.Reset();
+		}
+	}
+
 	/// Called on a short cadence. Everything time-based expires here
 	public void Tick()
 	{

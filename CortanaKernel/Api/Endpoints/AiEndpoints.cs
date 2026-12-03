@@ -1,4 +1,6 @@
+using CortanaKernel.Domain.Ai;
 using CortanaKernel.Application;
+using CortanaKernel.Infrastructure.Ai;
 using CortanaLib.Contracts;
 
 namespace CortanaKernel.Api.Endpoints;
@@ -7,7 +9,7 @@ public static class AiEndpoints
 {
 	public static void MapAiEndpoints(this IEndpointRouteBuilder app)
 	{
-		RouteGroupBuilder group = app.MapGroup("/ai").WithTags("AI");
+		RouteGroupBuilder group = app.MapGroup("/ai").WithTags("AI").WithMetadata(new ModuleAccess(AiModule.Key));
 
 		group.MapPost("", async (AskRequest body, AiService ai, HttpRequest request, CancellationToken token) =>
 			{
@@ -38,9 +40,10 @@ public static class AiEndpoints
 		group.MapGet("/prompt", (AiService ai, HttpRequest request) => ApiResults.Message(request, ai.SystemPrompt))
 			.Access(ApiAccess.ReadOnly).WithSummary("The system prompt currently in use");
 
-		group.MapGet("/memory", (AiService ai, HttpRequest request) =>
+		RouteGroupBuilder memory = app.MapGroup("/ai/memory").WithTags("Memory").WithMetadata(new ModuleAccess(ModuleIds.Memory));
+		memory.MapGet("", (MemoryStore store, HttpRequest request) =>
 			{
-				IReadOnlyList<MemoryEntry> memories = ai.Memories();
+				IReadOnlyList<MemoryEntry> memories = store.All();
 				string text = memories.Count == 0
 					? "I have not been told anything about you yet"
 					: string.Join("\n", memories.Select(memory => $"[{memory.Id}] ({memory.Kind}) {memory.Text}"));
@@ -49,25 +52,26 @@ public static class AiEndpoints
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Everything Cortana remembers about the owner").Produces<MemoryListResponse>();
 
-		group.MapPost("/memory", (RememberRequest body, AiService ai, HttpRequest request) =>
-				ApiResults.From(request, ai.Remember(body.Text, body.Kind, body.Source), memory => $"Remembered: {memory.Text}"))
+		memory.MapPost("", (RememberRequest body, MemoryStore store, AiSettingsStore settings, HttpRequest request) =>
+				ApiResults.From(request, store.Remember(body.Text, body.Kind, body.Source, settings.MemoryStateLifetime()), memory => $"Remembered: {memory.Text}"))
 			.Access(ApiAccess.Sensitive).WithSummary("Tell Cortana something worth keeping");
 
-		group.MapDelete("/memory/{id}", (string id, AiService ai, HttpRequest request) =>
-				ApiResults.From(request, ai.ForgetMemory(id)))
+		memory.MapDelete("/{id}", (string id, MemoryStore store, HttpRequest request) =>
+				ApiResults.From(request, store.Forget(id)))
 			.Access(ApiAccess.Sensitive).WithSummary("Make Cortana forget one thing");
 
-		group.MapGet("/quiet", (VolitionService volition, HttpRequest request) =>
+		RouteGroupBuilder volitionRoutes = app.MapGroup("/ai").WithTags("Volition").WithMetadata(new ModuleAccess(ModuleIds.Volition));
+		volitionRoutes.MapGet("/quiet", (VolitionService volition, HttpRequest request) =>
 				ApiResults.Message(request, volition.Status))
 			.Access(ApiAccess.ReadOnly).WithSummary("Whether Cortana is holding her tongue, and until when");
 
-		group.MapPost("/quiet", (QuietRequest body, VolitionService volition, HttpRequest request) =>
+		volitionRoutes.MapPost("/quiet", (QuietRequest body, VolitionService volition, HttpRequest request) =>
 				ApiResults.From(request, volition.Quiet(body.Minutes)))
-			.Access(ApiAccess.Sensitive).WithSummary("Pause unprompted speech for 1–1440 minutes, or use 0 to disable volition until enabled");
+			.Access(ApiAccess.Sensitive).WithSummary("Pause unprompted speech for 1–1440 minutes, or use 0 to stay quiet until resumed");
 
-		group.MapDelete("/quiet", (VolitionService volition, HttpRequest request) =>
+		volitionRoutes.MapDelete("/quiet", (VolitionService volition, HttpRequest request) =>
 				ApiResults.From(request, volition.Speak()))
-			.Access(ApiAccess.Sensitive).WithSummary("End a temporary quiet period without enabling disabled volition");
+			.Access(ApiAccess.Sensitive).WithSummary("End a temporary quiet period including an indefinite pause");
 
 		group.MapPost("/prompt", (PromptRequest body, AiService ai, HttpRequest request) => ApiResults.From(request, ai.SetPrompt(body.Prompt)))
 			.Access(ApiAccess.Sensitive).WithSummary("Replaces the system prompt");

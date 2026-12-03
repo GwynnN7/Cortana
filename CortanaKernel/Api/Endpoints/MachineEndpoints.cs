@@ -11,7 +11,7 @@ public static class MachineEndpoints
 {
 	public static void MapMachineEndpoints(this IEndpointRouteBuilder app)
 	{
-		RouteGroupBuilder computer = app.MapGroup("/computer").WithTags("Computer");
+		RouteGroupBuilder computer = app.MapGroup("/computer").WithMetadata(new ModuleAccess(ModuleIds.Fabric)).WithTags("Computer");
 
 		computer.MapGet("", (DeviceService devices, HttpRequest request) =>
 			{
@@ -27,7 +27,7 @@ public static class MachineEndpoints
 				ApiResults.From(request, await devices.CommandComputer(body.Command, body.Argument, RequestOrigin.From(request), token)))
 			.Access(ApiAccess.Sensitive).WithSummary("Sends a command to the desktop agent");
 
-		RouteGroupBuilder raspberry = app.MapGroup("/raspberry").WithTags("Raspberry");
+		RouteGroupBuilder raspberry = app.MapGroup("/raspberry").WithMetadata(new ModuleAccess(ModuleIds.Fabric)).WithTags("Raspberry");
 
 		raspberry.MapGet("", async (DeviceService devices, HttpRequest request, CancellationToken token) =>
 			{
@@ -50,7 +50,7 @@ public static class MachineEndpoints
 				ApiResults.From(request, await devices.CommandRaspberry(body.Command, body.Argument, token)))
 			.Access(ApiAccess.Sensitive).WithSummary("Shuts down, reboots, or runs a shell command on the Pi");
 
-		RouteGroupBuilder metrics = app.MapGroup("/metrics").WithTags("Metrics");
+		RouteGroupBuilder metrics = app.MapGroup("/metrics").WithMetadata(new ModuleAccess(ModuleIds.Fabric)).WithTags("Metrics");
 
 		metrics.MapGet("/computer", (SensorService sensors, DesktopComputerEndpoint desktop, HttpRequest request) =>
 			{

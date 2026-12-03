@@ -14,7 +14,8 @@ public sealed class SensorService(
 	WarningStore warnings,
 	SettingsStore flags,
 	NotificationService notifications,
-	IEventBus bus)
+	IEventBus bus,
+	KernelModules? modules = null)
 {
 	public IReadOnlyList<SensorView> All() => fabric.Sensors();
 
@@ -66,7 +67,6 @@ public sealed class SensorService(
 		if (!wasOnline) bus.Publish(new SensorAvailabilityChanged(true, at));
 
 		bus.Publish(new SensorReadingReceived(at));
-		EvaluateWarnings(at);
 	}
 
 	public void SetSourceOnline(string source, bool online)
@@ -86,7 +86,7 @@ public sealed class SensorService(
 
 	public void EvaluateWarnings(DateTimeOffset now)
 	{
-		if (!flags.Flag(SettingKey.WarningsEnabled)) return;
+		if (!(modules?.IsEnabled(ModuleIds.Warnings) ?? flags.Flag(SettingKey.WarningsEnabled))) return;
 
 		foreach (Warning warning in warnings.All())
 		{

@@ -211,4 +211,9 @@ public sealed class WarningState
 	{
 		lock (_gate) _active.Remove(warning);
 	}
+
+	public void ClearAll()
+	{
+		lock (_gate) _active.Clear();
+	}
 }

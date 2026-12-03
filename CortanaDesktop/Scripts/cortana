@@ -32,6 +32,7 @@ ${STRONG}cortana${RESET} ${MUTED}- desktop agent and client${RESET}
   ${ACCENT}pc${RESET}                       what the Kernel last heard from this machine
   ${ACCENT}pc${RESET} keep-awake [on|off]   control the local Caelestia idle inhibitor
   ${ACCENT}status${RESET}                   house, sensors, automation, services
+  ${ACCENT}modules${RESET}                  Kernel module status
 
   ${ACCENT}service${RESET} [start|stop|restart|build]    the resident agent
   ${ACCENT}git${RESET} status                            show the local checkout status
@@ -181,7 +182,7 @@ command="${1:-help}"
 [ $# -gt 0 ] && shift
 
 case "$command" in
-	chat|ask|monitor|status|pc) dispatch_agent "$command" "$@" ;;
+	chat|ask|monitor|status|pc|modules) dispatch_agent "$command" "$@" ;;
 	service)                    handle_service "$@" ;;
 	git)                        handle_git "$@" ;;
 	api)                        handle_api "$@" ;;

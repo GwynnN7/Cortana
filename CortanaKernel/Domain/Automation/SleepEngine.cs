@@ -196,6 +196,18 @@ public sealed class SleepEngine(SettingsStore settings, IAutomationWorld world, 
 		if (Active) Set(false, CommandOrigin.Internal, automatic: true);
 	}
 
+	internal void Reset()
+	{
+		lock (_gate)
+		{
+			_active = false;
+			_wasAutomatic = false;
+			_until = null;
+			_holdUntil = null;
+			_entryDueAt = null;
+		}
+	}
+
 	public void Reconsider()
 	{
 		if (Active || host.Context != TimeContext.Night || !host.AutomationEnabled) return;

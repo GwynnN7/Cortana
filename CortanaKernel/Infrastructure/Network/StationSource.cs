@@ -30,7 +30,7 @@ public sealed class StationSource(SensorService sensors)
 			: Result.Fail<string>($"{source} did not accept the command");
 	}
 
-	internal void Bind(JsonSocket socket, string source, Action announce, CancellationToken token)
+	internal Task Bind(JsonSocket socket, string source, Action announce, CancellationToken token)
 	{
 		StationConnection? previous;
 		var connection = new StationConnection(socket, source, Dispatch, Dropped, token);
@@ -44,7 +44,7 @@ public sealed class StationSource(SensorService sensors)
 		}
 
 		previous?.Close();
-		connection.Start(MaxBuffer, adjacentObjects: true);
+		return connection.Start(MaxBuffer, adjacentObjects: true);
 	}
 
 	private void Dispatch(StationConnection connection, string frame)

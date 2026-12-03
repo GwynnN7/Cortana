@@ -22,11 +22,13 @@ public sealed class DeviceService(
 	SettingsStore settings,
 	NotificationService notifications,
 	ActivityRegistry activity,
-	IEventBus bus)
+	IEventBus bus,
+	KernelModules? modules = null)
 {
 	private readonly Lock _switchGate = new();
 	private VirtualDevice? _pendingPowerOff;
 	private CancellationTokenSource? _shutdown;
+	private Task? _shutdownWork;
 
 	public IReadOnlyList<DeviceView> All() => devices.Devices(automation.OverrideUntil);
 
@@ -50,6 +52,9 @@ public sealed class DeviceService(
 
 	public Result<string> Switch(string wanted, SwitchAction action, CommandOrigin origin)
 	{
+		using KernelModules.Lease? lease = AcquireFabric();
+		if (modules is not null && lease is null) return FabricUnavailable();
+
 		string device = Resolve(wanted);
 		SwitchAction resolved = devices.Resolve(device, action);
 
@@ -83,8 +88,15 @@ public sealed class DeviceService(
 		}
 	}
 
-	public Result<string> ApplyAutomatic(string device, PowerState state, string reason) =>
-		Apply(device, state, CommandOrigin.Automation with { Reason = reason });
+	public Result<string> ApplyAutomatic(string device, PowerState state, string reason)
+	{
+		using KernelModules.Lease? lease = AcquireFabric();
+		return modules is not null && lease is null ? FabricUnavailable()
+			: Apply(device, state, CommandOrigin.Automation with { Reason = reason });
+	}
+
+	private KernelModules.Lease? AcquireFabric() => modules?.TryAcquire(ModuleIds.Fabric);
+	private static Result<string> FabricUnavailable() => Result.Fail<string>("Fabric is off");
 
 	/// An output cannot be read back, so a restart writes the last known state onto the hardware again
 	public void Restore()
@@ -273,7 +285,7 @@ public sealed class DeviceService(
 		TimeSpan grace = settings.Seconds(SettingKey.ComputerShutdownGraceSeconds);
 		_pendingPowerOff = feed;
 		_shutdown = shutdown;
-		_ = Task.Run(async () =>
+		_shutdownWork = Task.Run(async () =>
 		{
 			try
 			{
@@ -282,6 +294,8 @@ public sealed class DeviceService(
 				lock (_switchGate)
 				{
 					if (shutdown.IsCancellationRequested || !ReferenceEquals(_shutdown, shutdown)) return;
+					using KernelModules.Lease? lease = AcquireFabric();
+					if (modules is not null && lease is null) return;
 					if (devices.Machine != machine || devices.Device(feed.Id) != feed)
 						throw new InvalidOperationException("Registrations changed during shutdown. The supply has been left on");
 
@@ -333,12 +347,26 @@ public sealed class DeviceService(
 		_pendingPowerOff = null;
 	}
 
+	internal Task CancelPendingShutdown()
+	{
+		lock (_switchGate)
+		{
+			CancelShutdown();
+			return _shutdownWork ?? Task.CompletedTask;
+		}
+	}
+
 	// ---------- the desktop machine ----------
 
 	public bool ComputerConnected => computer.Connected;
 
 	public async Task<Result<string>> CommandComputer(ComputerCommand command, string argument, CommandOrigin origin, CancellationToken token = default)
 	{
+		using KernelModules.Lease? lease = AcquireFabric();
+		if (modules is not null && lease is null) return FabricUnavailable();
+		using var operation = lease is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token, lease.Token);
+		token = operation?.Token ?? token;
+
 		if (ActivityRules.DoNotDisturb(activity.Current))
 		{
 			if (command == ComputerCommand.Remind) return Result.Fail<string>("Reminder held back while the desktop is busy");
@@ -358,13 +386,19 @@ public sealed class DeviceService(
 
 	// ---------- the Raspberry ----------
 
-	public Task<Result<string>> CommandRaspberry(RaspberryCommand command, string argument, CancellationToken token = default) => command switch
+	public async Task<Result<string>> CommandRaspberry(RaspberryCommand command, string argument, CancellationToken token = default)
 	{
-		RaspberryCommand.Shutdown => Task.FromResult(host.PowerOff()),
-		RaspberryCommand.Reboot => Task.FromResult(host.Reboot()),
-		RaspberryCommand.RunShellCommand => host.RunShellCommand(argument, token),
-		_ => Task.FromResult(Result.Fail<string>($"Unknown command '{command}'"))
-	};
+		using KernelModules.Lease? lease = AcquireFabric();
+		if (modules is not null && lease is null) return FabricUnavailable();
+		using var operation = lease is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token, lease.Token);
+		return command switch
+		{
+			RaspberryCommand.Shutdown => host.PowerOff(),
+			RaspberryCommand.Reboot => host.Reboot(),
+			RaspberryCommand.RunShellCommand => await host.RunShellCommand(argument, operation?.Token ?? token),
+			_ => Result.Fail<string>($"Unknown command '{command}'")
+		};
+	}
 
 	public async Task<IReadOnlyList<RaspberryInfoView>> HostInformation(CancellationToken token = default) =>
 	[

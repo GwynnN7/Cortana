@@ -9,7 +9,7 @@ public static class DeviceEndpoints
 {
 	public static void MapDeviceEndpoints(this IEndpointRouteBuilder app)
 	{
-		RouteGroupBuilder group = app.MapGroup("/devices").WithTags("Devices");
+		RouteGroupBuilder group = app.MapGroup("/devices").WithMetadata(new ModuleAccess(ModuleIds.Fabric)).WithTags("Devices");
 
 		group.MapGet("", (DeviceService devices, HttpRequest request) =>
 			{

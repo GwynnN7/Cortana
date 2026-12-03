@@ -17,9 +17,13 @@ public sealed class SettingsService
 		_store.Changed += (key, value) => _bus.Publish(new SettingChanged(key, value, DateTimeOffset.Now));
 	}
 
-	public IReadOnlyList<SettingView> All() => _store.All();
+	public IReadOnlyList<SettingView> All() => [.. _store.All().Where(view => IsAvailable(view.Setting))];
+
+	public bool IsAvailable(SettingKey key) => !ModuleIds.FormerSwitches.ContainsKey(key);
 
 	public SettingView Read(SettingKey key) => _store.View(key);
 
-	public Result<string> Write(SettingKey key, string value) => _store.Write(key, value);
+	public Result<string> Write(SettingKey key, string value) => ModuleIds.FormerSwitches.TryGetValue(key, out string? module)
+		? Result.Fail<string>($"Use the '{module}' module control")
+		: _store.Write(key, value);
 }

@@ -6,7 +6,7 @@ using CortanaLib.Runtime;
 namespace CortanaKernel.Application;
 
 /// Samples the Raspberry locally and turns any machine sample into readings plus facts
-public sealed class MetricsService(Fabric fabric) : BackgroundService
+public sealed class MetricsService(Fabric fabric)
 {
 	private static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
 
@@ -34,7 +34,7 @@ public sealed class MetricsService(Fabric fabric) : BackgroundService
 		fabric.Observe(SourceIds.Raspberry, Readings(sample), DateTimeOffset.Now);
 	}
 
-	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+	internal async Task Run(CancellationToken stoppingToken)
 	{
 		Publish(MachineMetrics.Collect());
 

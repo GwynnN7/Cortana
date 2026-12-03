@@ -1,3 +1,4 @@
+using CortanaKernel.Application;
 using CortanaKernel.Domain.Ai;
 using CortanaKernel.Domain.Scheduling;
 using CortanaKernel.Domain.Settings;
@@ -16,6 +17,15 @@ namespace CortanaKernel.Infrastructure.Persistence;
 internal static class KernelFiles
 {
 	public static string Path(string name) => CortanaEnvironment.Path_(CortanaFolder.Config, $"CortanaKernel/{name}");
+}
+
+public sealed class JsonModuleSettingsRepository : IModuleSettingsRepository
+{
+	private static readonly string File = KernelFiles.Path("Modules.json");
+
+	public Dictionary<string, bool> Load() => JsonStore.Read<Dictionary<string, bool>>(File) ?? [];
+
+	public bool Save(Dictionary<string, bool> enabled) => JsonStore.Write(File, enabled);
 }
 
 public sealed class JsonSettingsRepository : ISettingsRepository

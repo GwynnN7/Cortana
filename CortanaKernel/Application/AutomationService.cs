@@ -39,15 +39,23 @@ public sealed class AutomationEffects(
 	Lazy<DeviceService> devices,
 	Fabric fabric,
 	NotificationService notifications,
-	IEventBus bus) : IAutomationEffects
+	IEventBus bus,
+	KernelModules modules) : IAutomationEffects
 {
 	public void SwitchDevice(string device, PowerState state, string reason) =>
 		devices.Value.ApplyAutomatic(device, state, reason);
 
-	public void Observe(string sensor, double value) =>
-		fabric.Observe(SourceIds.Kernel, new Dictionary<string, double> { [sensor] = value }, DateTimeOffset.Now);
+	public void Observe(string sensor, double value)
+	{
+		using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Fabric);
+		if (lease is not null) fabric.Observe(SourceIds.Kernel, new Dictionary<string, double> { [sensor] = value }, DateTimeOffset.Now);
+	}
 
-	public void Compute(string composite, double value) => fabric.Compute(composite, value, DateTimeOffset.Now);
+	public void Compute(string composite, double value)
+	{
+		using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Fabric);
+		if (lease is not null) fabric.Compute(composite, value, DateTimeOffset.Now);
+	}
 
 	public void TellComputer(string message) =>
 		_ = devices.Value.CommandComputer(ComputerCommand.Notify, message, CommandOrigin.Automation);
@@ -61,19 +69,36 @@ public sealed class AutomationEffects(
 public sealed class AutomationService(
 	AutomationEngine engine,
 	SettingsStore settings,
-	IEventBus bus) : BackgroundService
+	IEventBus bus,
+	KernelModules modules,
+	Fabric fabric)
 {
 	private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
 
 	public AutomationEngine Engine => engine;
 
-	public AutomationView View() => engine.View();
+	public AutomationView View() => modules.IsEnabled(ModuleIds.Automation) ? engine.View() : DisabledView;
 
-	public Result<string> SetSleepMode(SwitchAction action, CommandOrigin origin) => engine.RequestSleepMode(action, origin);
+	internal static readonly AutomationView DisabledView = new(false, AutomationStatus.Off, TimeContext.Day,
+		false, null, false, null, null, null, false, false, null, false, false, false);
+
+	public void Reevaluate()
+	{
+		using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Automation);
+		if (lease is not null) engine.Evaluate();
+	}
+
+	public Result<string> SetSleepMode(SwitchAction action, CommandOrigin origin)
+	{
+		using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Automation);
+		return lease is null ? Unavailable() : engine.RequestSleepMode(action, origin);
+	}
 
 	/// Hands control back to automation immediately, without waiting for the hold to time out
 	public Result<string> ReleaseHolds(CommandOrigin origin)
 	{
+		using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Automation);
+		if (lease is null) return Unavailable();
 		if (engine.View().Status != AutomationStatus.Holding) return Result.Ok("Nothing is being held");
 
 		engine.ReleaseHolds($"requested by {origin}");
@@ -82,6 +107,8 @@ public sealed class AutomationService(
 
 	public Result<string> SetAutomation(SwitchAction action, CommandOrigin origin)
 	{
+		using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Automation);
+		if (lease is null) return Unavailable();
 		bool target = action switch
 		{
 			SwitchAction.On => true,
@@ -96,9 +123,29 @@ public sealed class AutomationService(
 		return Result.Ok(target ? "Automation on" : "Automation off");
 	}
 
-	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+	private static Result<string> Unavailable() => Result.Fail<string>("Automation is off");
+
+	internal void Reset()
 	{
-		Subscribe();
+		engine.Reset();
+		fabric.ClearDerivedReadings();
+		bus.Publish(new CompositeReadingsChanged(DateTimeOffset.Now));
+	}
+
+	internal async Task Run(CancellationToken stoppingToken)
+	{
+		void Handle(Action operation)
+		{
+			using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Automation);
+			if (lease is { Token.IsCancellationRequested: false }) operation();
+		}
+		using var readings = bus.Subscribe<SensorReadingReceived>(_ => Handle(engine.OnSensorReading));
+		using var availability = bus.Subscribe<SensorAvailabilityChanged>(_ => Handle(engine.OnSensorReading));
+		using var computers = bus.Subscribe<ComputerConnectionChanged>(fact =>
+			Handle(fact.Connected ? engine.OnComputerConnected : engine.OnComputerDisconnected));
+		using var devices = bus.Subscribe<UserDeviceActionPerformed>(fact => Handle(() => engine.OnUserDeviceAction(fact.Device)));
+		using var enabled = bus.Subscribe<AutomationEnabledChanged>(fact => Handle(() => engine.OnAutomationChanged(fact.Enabled, fact.Origin)));
+		using var settingsChanged = bus.Subscribe<SettingChanged>(fact => Handle(() => engine.OnSettingsChanged(fact.Setting)));
 		engine.Start();
 
 		using var timer = new PeriodicTimer(TickInterval);
@@ -115,17 +162,4 @@ public sealed class AutomationService(
 		}
 	}
 
-	private void Subscribe()
-	{
-		bus.Subscribe<SensorReadingReceived>(_ => engine.OnSensorReading());
-		bus.Subscribe<SensorAvailabilityChanged>(_ => engine.OnSensorReading());
-		bus.Subscribe<ComputerConnectionChanged>(fact =>
-		{
-			if (fact.Connected) engine.OnComputerConnected();
-			else engine.OnComputerDisconnected();
-		});
-		bus.Subscribe<UserDeviceActionPerformed>(fact => engine.OnUserDeviceAction(fact.Device));
-		bus.Subscribe<AutomationEnabledChanged>(fact => engine.OnAutomationChanged(fact.Enabled, fact.Origin));
-		bus.Subscribe<SettingChanged>(fact => engine.OnSettingsChanged(fact.Setting));
-	}
 }

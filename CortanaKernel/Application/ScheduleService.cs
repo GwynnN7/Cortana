@@ -14,7 +14,8 @@ public sealed class ScheduleService(
 	ServiceControlService services,
 	NotificationService notifications,
 	IEventBus bus,
-	TimeProvider clock) : BackgroundService
+	TimeProvider clock,
+	KernelModules? modules = null)
 {
 	private static readonly TimeSpan MaxSleep = TimeSpan.FromSeconds(30);
 
@@ -104,18 +105,21 @@ public sealed class ScheduleService(
 		}
 	}
 
-	public async Task<Result<string>> RunNow(string id)
+	public Task<Result<string>> RunNow(string id) => RunSchedule(id, CancellationToken.None);
+
+	internal async Task<Result<string>> RunSchedule(string id, CancellationToken token)
 	{
 		Schedule claimed;
 		lock (_gate)
 		{
+			token.ThrowIfCancellationRequested();
 			if (!_schedules.TryGetValue(id, out Schedule? schedule)) return Result.Fail<string>($"Schedule '{id}' not found");
 			claimed = Claim(schedule, Now);
 			if (!Save(id, claimed)) return Result.Fail<string>("Could not record the schedule run");
 		}
 
 		Wake();
-		return await Execute(claimed);
+		return await Execute(claimed, token);
 	}
 
 	private Result<ScheduleAction> BuildAction(ScheduleActionType type, string target, string value)
@@ -190,7 +194,14 @@ public sealed class ScheduleService(
 				return await devices.CommandRaspberry(Enum.Parse<RaspberryCommand>(action.Target, true), action.Value, token);
 
 			case ScheduleActionType.ChangeSetting:
-				return settings.Write(Enum.Parse<SettingKey>(action.Target, true), action.Value);
+				SettingKey setting = Enum.Parse<SettingKey>(action.Target, true);
+				if (modules is not null && ModuleIds.FormerSwitches.TryGetValue(setting, out string? module))
+				{
+					if (!Enum.TryParse(action.Value, ignoreCase: true, out SwitchAction toggle) || !Enum.IsDefined(toggle))
+						return Result.Fail<string>($"{setting} accepts On, Off or Toggle");
+					return await modules.Switch(module, toggle, token);
+				}
+				return settings.Write(setting, action.Value);
 
 			case ScheduleActionType.SendNotification:
 				NotificationChannel? channel = Enum.TryParse(action.Target, true, out NotificationChannel parsed) ? parsed : null;
@@ -241,14 +252,25 @@ public sealed class ScheduleService(
 
 	// ---------- the loop ----------
 
-	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+	internal async Task Run(CancellationToken stoppingToken)
 	{
 		Load();
-		SubscribeToEvents();
+		using var computers = bus.Subscribe<ComputerConnectionChanged>(fact =>
+			Raise(fact.Connected ? ScheduleEvent.ComputerTurnedOn : ScheduleEvent.ComputerTurnedOff, stoppingToken));
+		using var dayNight = bus.Subscribe<TimeContextChanged>(fact =>
+			Raise(fact.Context == TimeContext.Night ? ScheduleEvent.NightStarted : ScheduleEvent.MorningStarted, stoppingToken));
+		using var sleep = bus.Subscribe<SleepModeChanged>(fact =>
+			Raise(fact.Active ? ScheduleEvent.SleepModeStarted : ScheduleEvent.SleepModeEnded, stoppingToken));
+		using var motion = bus.Subscribe<MotionDetected>(_ => Raise(ScheduleEvent.MotionDetected, stoppingToken));
+		using var warnings = bus.Subscribe<WarningStateChanged>(fact =>
+		{
+			if (fact.Active) Raise(ScheduleEvent.WarningRaised, stoppingToken);
+		});
 
 		while (!stoppingToken.IsCancellationRequested)
 		{
-			await FireDue(stoppingToken);
+			using (KernelModules.Lease? lease = modules?.TryAcquire(ModuleIds.Schedules))
+				if (modules is null || lease is not null) await FireDue(stoppingToken);
 			await WaitForNext(stoppingToken);
 		}
 	}
@@ -274,30 +296,13 @@ public sealed class ScheduleService(
 		catch (OperationCanceledException) when (stopWaiting.IsCancellationRequested) { }
 	}
 
-	private void SubscribeToEvents()
-	{
-		bus.Subscribe<ComputerConnectionChanged>(fact =>
-			Raise(fact.Connected ? ScheduleEvent.ComputerTurnedOn : ScheduleEvent.ComputerTurnedOff));
-
-		bus.Subscribe<TimeContextChanged>(fact =>
-			Raise(fact.Context == TimeContext.Night ? ScheduleEvent.NightStarted : ScheduleEvent.MorningStarted));
-
-		bus.Subscribe<SleepModeChanged>(fact =>
-			Raise(fact.Active ? ScheduleEvent.SleepModeStarted : ScheduleEvent.SleepModeEnded));
-
-		bus.Subscribe<MotionDetected>(_ => Raise(ScheduleEvent.MotionDetected));
-
-		bus.Subscribe<WarningStateChanged>(fact =>
-		{
-			if (fact.Active) Raise(ScheduleEvent.WarningRaised);
-		});
-	}
-
 	/// Event schedules share the same durable claim boundary as timer-driven work.
-	private void Raise(ScheduleEvent trigger)
+	private void Raise(ScheduleEvent trigger, CancellationToken token)
 	{
 		_ = Task.Run(async () =>
 		{
+			using KernelModules.Lease? lease = modules?.TryAcquire(ModuleIds.Schedules);
+			if (token.IsCancellationRequested || modules is not null && lease is null) return;
 			string[] ids;
 			lock (_gate) ids = [.. _schedules.Keys];
 
@@ -306,6 +311,7 @@ public sealed class ScheduleService(
 				Schedule? claimed;
 				lock (_gate)
 				{
+					if (token.IsCancellationRequested) return;
 					DateTimeOffset now = Now;
 					if (!_schedules.TryGetValue(id, out Schedule? schedule) || !ScheduleTiming.ShouldFireOnEvent(schedule, trigger, now))
 						continue;
@@ -313,7 +319,7 @@ public sealed class ScheduleService(
 					if (!Save(id, claimed)) continue;
 				}
 
-				await Execute(claimed);
+				await Execute(claimed, token);
 			}
 		});
 	}

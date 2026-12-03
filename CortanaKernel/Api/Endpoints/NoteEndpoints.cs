@@ -1,5 +1,5 @@
+using CortanaKernel.Application;
 using CortanaKernel.Domain.Notes;
-using CortanaKernel.Domain.Settings;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
 
@@ -9,12 +9,10 @@ public static class NoteEndpoints
 {
 	public static void MapNoteEndpoints(this IEndpointRouteBuilder app)
 	{
-		RouteGroupBuilder group = app.MapGroup("/notes").WithTags("Notes");
+		RouteGroupBuilder group = app.MapGroup("/notes").WithMetadata(new ModuleAccess(ModuleIds.Notes)).WithTags("Notes");
 
-		group.MapGet("", (NoteStore store, SettingsStore flags, HttpRequest request) =>
+		group.MapGet("", (NoteStore store, HttpRequest request) =>
 			{
-				if (!flags.Flag(SettingKey.NotesEnabled)) return ApiResults.Unavailable(request, "Notes are switched off");
-
 				IReadOnlyList<Note> all = store.All();
 				string text = all.Count == 0
 					? "Nothing written down"
@@ -25,10 +23,9 @@ public static class NoteEndpoints
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Everything written down").Produces<NoteListResponse>();
 
-		group.MapPost("", (NoteRequest body, NoteStore store, SettingsStore flags, HttpRequest request) =>
-				flags.Flag(SettingKey.NotesEnabled)
-					? ApiResults.From(request, store.Write(body.Text, body.Kind, body.Source), note => $"Written down as {note.Id}")
-					: ApiResults.Unavailable(request, "Notes are switched off"))
+		group.MapPost("", (NoteRequest body, NoteStore store, HttpRequest request) =>
+
+				ApiResults.From(request, store.Write(body.Text, body.Kind, body.Source), note => $"Written down as {note.Id}"))
 			.Access(ApiAccess.Sensitive).WithSummary("Writes a note down");
 
 		group.MapPost("/{id}/done", (string id, NoteStore store, HttpRequest request) =>

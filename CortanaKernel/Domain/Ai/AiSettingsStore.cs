@@ -52,6 +52,9 @@ public sealed class AiSettingsStore(IAiSettingsRepository repository)
 
 	public int Integer(AiSettingKey key) => (int)Math.Round(Number(key));
 
+	public TimeSpan MemoryStateLifetime(int? hours = null) =>
+		TimeSpan.FromHours(Math.Clamp(hours ?? Number(AiSettingKey.MemoryStateHours), 1, 720));
+
 	public string Model
 	{
 		get { lock (_gate) return _model; }

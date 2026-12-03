@@ -1,6 +1,6 @@
-using CortanaKernel.Domain.Settings;
 using CortanaKernel.Domain.Ai;
 using CortanaKernel.Domain.Common;
+using CortanaKernel.Infrastructure.Ai;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
 using CortanaLib.Runtime;
@@ -13,9 +13,9 @@ public sealed class AiService(
 	IConversationRepository conversations,
 	CapabilityRegistry capabilities,
 	AiSettingsStore settings,
-	SettingsStore flags,
-	MemoryStore memories,
+	Lazy<MemoryStore> memories,
 	Lazy<SnapshotService> snapshots,
+	KernelModules modules,
 	NotificationService notifications,
 	IEventBus bus)
 {
@@ -96,6 +96,7 @@ public sealed class AiService(
 	public Task<bool> Append(string conversation, string text, CancellationToken token) =>
 		_turns.Run(conversation, () =>
 		{
+			token.ThrowIfCancellationRequested();
 			Conversation? current = conversations.Load(conversation);
 			DateTimeOffset now = DateTimeOffset.Now;
 
@@ -108,43 +109,24 @@ public sealed class AiService(
 	public Task<Result<string>> Forget(string conversation, CancellationToken token) =>
 		_turns.Run(conversation, () =>
 		{
+			token.ThrowIfCancellationRequested();
 			if (!conversations.Delete(conversation)) return Task.FromResult(Result.Fail<string>("Could not delete the conversation"));
 			bus.Publish(new ConversationUpdated(conversation, DateTimeOffset.Now));
 			return Task.FromResult(Result.Ok($"Conversation '{conversation}' forgotten"));
 		}, token);
 
-	public IReadOnlyList<MemoryEntry> Memories() => memories.All();
-
-	public Result<MemoryEntry> Remember(string text, MemoryKind kind, string source) =>
-		memories.Remember(text, kind, source, StateLifetime);
-
-	/// The longest a state may be asked to last. Beyond a month it is not where he is, it is who he is
-	private const double LongestState = 720;
-
-	public TimeSpan StateLifetime => StateHorizon(null);
-
-	/// How long a state should hold. She is the one who heard whether he said "back in an hour" or
-	/// "away for a few days", so she is allowed to say; the setting is only what it falls back to
-	public TimeSpan StateHorizon(int? hours) => TimeSpan.FromHours(hours is { } wanted
-		? Math.Clamp(wanted, 1, LongestState)
-		: Math.Clamp(settings.Number(AiSettingKey.MemoryStateHours), 1, LongestState));
-
-	public Result<string> ForgetMemory(string id) => memories.Forget(id);
-
 	/// What she currently believes about where he is, put in front of her every turn so a belief that
 	/// has gone stale, or was never written down, is obvious while there is still someone to ask
 	private string Standing() =>
-		memories.All().FirstOrDefault(memory => memory.Kind == MemoryKind.State)?.Text
+		memories.Value.All().FirstOrDefault(memory => memory.Kind == MemoryKind.State)?.Text
 		?? "nothing written down, so presumably going about his day here";
 
 	private string Recollection(string message)
 	{
-		if (!flags.Flag(SettingKey.MemoryEnabled)) return "";
-
 		var depth = (int)settings.Number(AiSettingKey.MemoryDepth);
 		if (depth <= 0) return "";
 
-		IReadOnlyList<MemoryEntry> recalled = memories.Recall(message, depth);
+		IReadOnlyList<MemoryEntry> recalled = memories.Value.Recall(message, depth);
 		return string.Join("\n", recalled.Select(memory => $"- ({memory.Kind.ToString().ToLowerInvariant()}) {memory.Text}"));
 	}
 
@@ -171,6 +153,10 @@ public sealed class AiService(
 			if (spoken.Length == 0) return fallback;
 
 			return spoken.Length <= limit ? spoken : string.Concat(spoken.AsSpan(0, limit - 1), "…");
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			throw;
 		}
 		catch (Exception ex)
 		{
@@ -206,16 +192,21 @@ public sealed class AiService(
 
 	private async Task<Result<string>> Exchange(AskRequest request, CommandOrigin origin, bool withTools, LlmFamily? model, CancellationToken token)
 	{
+		token.ThrowIfCancellationRequested();
 		Conversation? conversation = request.Remember ? conversations.Load(request.Conversation) : null;
-		IReadOnlyCollection<AiCapability> tools = withTools ? capabilities.For(request.Trusted) : [];
+		Dictionary<string, AiCapability> tools = withTools ? capabilities.For(request.Trusted).Where(tool =>
+			CapabilityRegistry.RequiredModule(tool.Name) is not { } module || modules.IsEnabled(module)).ToDictionary(tool => tool.Name) : [];
 
 		string context = "";
 		if (snapshots.Value.Doing() is { Length: > 0 } doing) context += $"\n- {doing}";
 
-		if (request.Trusted) context += $"\n- Where you believe gwynn7 is: {Standing()}";
-
-		if (request.Trusted && Recollection(request.Message) is { Length: > 0 } known)
-			context += $"\n\nWhat you know about gwynn7:\n{known}";
+		using KernelModules.Lease? memory = request.Trusted ? modules.TryAcquire(ModuleIds.Memory) : null;
+		if (memory is not null)
+		{
+			context += $"\n- Where you believe gwynn7 is: {Standing()}";
+			if (Recollection(request.Message) is { Length: > 0 } known)
+				context += $"\n\nWhat you know about gwynn7:\n{known}";
+		}
 
 		string instructions = SystemPrompt + context + "\n" + (request.Trusted
 			? OwnerNote
@@ -229,11 +220,23 @@ public sealed class AiService(
 			instructions,
 			conversation?.Messages ?? [],
 			message,
-			[.. tools.Select(capability => capability.Descriptor)],
+			[.. tools.Values.Select(capability => capability.Descriptor)],
 			settings.Number(AiSettingKey.Temperature),
 			model);
 
-		Result<string> reply = await provider.Complete(aiRequest, call => Invoke(call, request.Trusted, origin, token), token);
+		using var requestLifetime = memory is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token, memory.Token);
+		CancellationToken requestToken = requestLifetime?.Token ?? token;
+		Result<string> reply;
+		try
+		{
+			requestToken.ThrowIfCancellationRequested();
+			reply = await provider.Complete(aiRequest, call => Invoke(call, tools, origin, requestToken), requestToken);
+			requestToken.ThrowIfCancellationRequested();
+		}
+		catch (OperationCanceledException) when (!token.IsCancellationRequested && memory is { Token.IsCancellationRequested: true })
+		{
+			return Result.Fail<string>("Memory is off. Retry the request to continue without it");
+		}
 		if (!reply.IsOk) return reply;
 
 		if (!request.Remember) return reply;
@@ -257,16 +260,30 @@ public sealed class AiService(
 	}
 
 	/// The single door between the model and Cortana
-	private async Task<string> Invoke(AiToolCall call, bool trusted, CommandOrigin origin, CancellationToken token)
+	private async Task<string> Invoke(AiToolCall call, IReadOnlyDictionary<string, AiCapability> tools, CommandOrigin origin, CancellationToken token)
 	{
-		AiCapability? capability = capabilities.Find(call.Name);
-		if (capability == null) return $"Unknown tool '{call.Name}'";
-		if (!trusted && !capability.IsReadOnly) return $"'{call.Name}' is not available in this conversation";
+		token.ThrowIfCancellationRequested();
+		if (!tools.TryGetValue(call.Name, out AiCapability? capability)) return $"'{call.Name}' is not available in this conversation";
+		using KernelModules.Lease? lease = modules.TryAcquire(AiModule.Key);
+		if (lease is null) return "The AI module is unavailable";
+		string? required = CapabilityRegistry.RequiredModule(call.Name);
+		using KernelModules.Lease? dependency = required is null ? null : modules.TryAcquire(required);
+		if (required is not null && dependency is null) return $"Module '{required}' is unavailable";
+		using var operation = dependency is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token, dependency.Token);
+		CancellationToken operationToken = operation?.Token ?? token;
 
 		try
 		{
 			// A user asking through the AI is still the user
-			return await capability.Execute(call.Arguments, origin with { ViaAi = true }, token);
+			return await capability.Execute(call.Arguments, origin with { ViaAi = true }, operationToken);
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			throw;
+		}
+		catch (OperationCanceledException) when (dependency is { Token.IsCancellationRequested: true })
+		{
+			return $"Module '{required}' is stopping";
 		}
 		catch (Exception ex)
 		{

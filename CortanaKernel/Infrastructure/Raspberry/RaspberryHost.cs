@@ -18,17 +18,17 @@ public sealed class RaspberryHost : IHostMachine
 	private string? _publicIp;
 	private DateTime _publicIpAt = DateTime.MinValue;
 
-	public RaspberryHost()
+	private readonly Lazy<(string Gateway, NetworkProfile Profile)> _network = new(() =>
 	{
-		Gateway = ResolveGateway();
-		Profile = NetworkProfile.Select(Gateway);
-	}
+		string gateway = ResolveGateway();
+		return (gateway, NetworkProfile.Select(gateway));
+	});
 
-	public NetworkProfile Profile { get; }
+	public NetworkProfile Profile => _network.Value.Profile;
 
 	public Location Location => Profile.Location;
 
-	public string Gateway { get; }
+	public string Gateway => _network.Value.Gateway;
 
 	public double CpuTemperature
 	{

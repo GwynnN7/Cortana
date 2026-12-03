@@ -8,7 +8,7 @@ public static class HistoryEndpoints
 {
 	public static void MapHistoryEndpoints(this IEndpointRouteBuilder app)
 	{
-		RouteGroupBuilder group = app.MapGroup("/history").WithTags("History");
+		RouteGroupBuilder group = app.MapGroup("/history").WithMetadata(new ModuleAccess(ModuleIds.History)).WithTags("History");
 
 		group.MapGet("", (HistoryService history, HttpRequest request) =>
 			{

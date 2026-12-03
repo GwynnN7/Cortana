@@ -35,9 +35,18 @@ internal static class Cli
 		"pc" when args[1] == "keep-awake" && args.Length <= 3 => SetKeepAwake(args.Length == 3 ? args[2] : "on"),
 		"monitor" => Monitor(args.Contains("--watch")),
 		"status" => Status(),
+		"modules" => Modules(),
 		"help" or "--help" or "-h" => Task.FromResult(Help()),
 		_ => Task.FromResult(Unknown(args[0]))
 	};
+
+	private static async Task<int> Modules()
+	{
+		Result<string> result = await Client.ModulesText();
+		if (result.IsOk) Console.WriteLine(result.Value);
+		else Console.Error.WriteLine(result.Error);
+		return result.IsOk ? 0 : 1;
+	}
 
 	private static async Task<int> Media(ComputerCommand command)
 	{
@@ -73,6 +82,7 @@ internal static class Cli
 			  {Accent}pc{Reset} pause|play     pause or resume the desktop media player
 			  {Accent}pc{Reset} keep-awake [on|off]  control the local Caelestia idle inhibitor
 			  {Accent}status{Reset}            house, sensors, services and this computer
+			  {Accent}modules{Reset}           Kernel module status
 
 			Run with no arguments to start the resident agent.
 			{Dim}service, git, api, deploy, notify and flash are handled by the shell wrapper.{Reset}

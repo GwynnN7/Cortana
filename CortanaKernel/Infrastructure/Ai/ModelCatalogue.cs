@@ -8,7 +8,7 @@ using CortanaLib.Runtime;
 namespace CortanaKernel.Infrastructure.Ai;
 
 /// Provider-specific model ids, ranked per family, refreshed daily and removed when rate limited
-public sealed partial class ModelCatalogue : BackgroundService
+public sealed partial class ModelCatalogue
 {
 	/// What a limit turned out to be. Daily means the model is spent; anything else is a queue it is
 	/// standing in, and it will take requests again in seconds
@@ -65,7 +65,7 @@ public sealed partial class ModelCatalogue : BackgroundService
 		return limit;
 	}
 
-	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+	internal async Task RunAsync(CancellationToken stoppingToken)
 	{
 		await Refresh(stoppingToken);
 
@@ -84,7 +84,7 @@ public sealed partial class ModelCatalogue : BackgroundService
 		}
 	}
 
-	public async Task Refresh(CancellationToken token = default)
+	private async Task Refresh(CancellationToken token)
 	{
 		string? key = CortanaEnvironment.Read("CORTANA_GEMINI_KEY");
 		if (string.IsNullOrWhiteSpace(key)) return;
@@ -121,6 +121,7 @@ public sealed partial class ModelCatalogue : BackgroundService
 			_cooldowns.Clear();
 			Log.Write("Ai", $"Model table refreshed: {string.Join(" | ", rebuilt.Select(entry => $"{entry.Key} {entry.Value.FirstOrDefault()}"))}");
 		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested) { }
 		catch (Exception ex)
 		{
 			Log.Write("Ai", $"Could not refresh the model table: {ex.Message}");

@@ -9,7 +9,7 @@ namespace CortanaTelegram.Menus;
 /// Every reading, and the features that can be switched from here
 public sealed class SensorMenu : Menu
 {
-	private IReadOnlyList<PluginView> _features = [];
+	private IReadOnlyList<ModuleStatus> _features = [];
 	private int _tab;
 
 	public override string Tag => "sensor";
@@ -26,19 +26,18 @@ public sealed class SensorMenu : Menu
 
 	protected override async Task<string> Render()
 	{
+		if (_tab == 1)
+		{
+			var modules = await TelegramSession.Cortana.Modules();
+			_features = modules.Match(value => value.ToArray(), _ => []);
+			string switches = string.Join("\n", _features.Select(view =>
+				$"{(view.State == ModuleState.Enabled ? "🟢" : "🔴")} • <b>{view.Name}</b> · {view.State}"));
+			return $"\n🧩 <b>Modules</b>\n====================\n{(modules.IsOk ? switches : modules.Error)}\n";
+		}
 		Result<CortanaSnapshot> snapshot = await TelegramSession.Cortana.Snapshot();
 		if (!snapshot.IsOk) return "\n📡 <b>Sensors</b>\n====================\nCortana is offline\n";
 
 		CortanaSnapshot state = snapshot.Value;
-		_features = [.. state.Plugins.Where(view => view.CanDisable)];
-
-		if (_tab == 1)
-		{
-			string switches = string.Join("\n", _features.Select(view =>
-				$"{(view.Active ? "🟢" : "🔴")} • <b>{view.Name}</b> — {view.Purpose.ToLowerInvariant()}"));
-
-			return $"\n🧩 <b>Features</b>\n====================\n{switches}\n";
-		}
 
 		string rows = string.Join("\n", state.Sensors.Select(view =>
 			$"{view.Icon} • <b>{view.Name}:</b> {Reading(view)}"));
@@ -75,9 +74,9 @@ public sealed class SensorMenu : Menu
 		else
 		{
 			var column = 0;
-			foreach (PluginView view in _features)
+			foreach (ModuleStatus view in _features)
 			{
-				keyboard.AddButton($"{view.Name} {(view.Active ? "🟢" : "🔴")}", $"{Tag}-flip-{view.Id}");
+				keyboard.AddButton($"{view.Name} {(view.State == ModuleState.Enabled ? "🟢" : "🔴")}", $"{Tag}-flip-{view.Id}");
 				if (++column % 2 == 0) keyboard.AddNewRow();
 			}
 
@@ -117,7 +116,7 @@ public sealed class SensorMenu : Menu
 				string feature = command["sensor-flip-".Length..];
 
 				TelegramSession.Toast(Topic, await TelegramSession.Text(
-					TelegramSession.Cortana.SwitchPlugin(feature, SwitchAction.Toggle)));
+					TelegramSession.Cortana.SwitchModule(feature, SwitchAction.Toggle)));
 
 				await Show(query);
 				return;

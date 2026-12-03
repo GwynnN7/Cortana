@@ -197,6 +197,19 @@ public sealed class CortanaClient
 
 	public Task<Result<string>> SaveLayout(DashboardLayout layout) => PostText("layout", layout);
 
+	public Task<Result<IReadOnlyList<ModuleStatus>>> Modules() => GetJson<IReadOnlyList<ModuleStatus>>("modules");
+
+	public Task<Result<AiSettingListResponse>> Tuning() => GetJson<AiSettingListResponse>("settings/tuning");
+
+	public Task<Result<string>> SetTuning(AiSettingKey setting, double value) =>
+		PostText($"settings/tuning/{setting}", new NumberRequest(value));
+
+	public Task<Result<string>> SwitchModule(string module, SwitchAction action) =>
+		PostText($"modules/{Uri.EscapeDataString(module)}", new SwitchRequest(action));
+
+	public async Task<Result<string>> ModulesText() =>
+		(await Modules()).Map(modules => string.Join("\n", modules.Select(module => $"{module.Name} · {module.State}")));
+
 	public Task<Result<PluginListResponse>> Plugins() => GetJson<PluginListResponse>("plugins");
 
 	public Task<Result<string>> SwitchPlugin(string plugin, SwitchAction action) =>

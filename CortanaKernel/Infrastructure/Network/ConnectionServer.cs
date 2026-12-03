@@ -8,30 +8,55 @@ using CortanaLib.Runtime;
 
 namespace CortanaKernel.Infrastructure.Network;
 
-public sealed class ConnectionServer(DesktopComputerEndpoint desktop, StationSource station, Fabric fabric) : BackgroundService
+public sealed class ConnectionServer(DesktopComputerEndpoint desktop, StationSource station, Fabric fabric)
 {
 	private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
 	private const int MaxHello = 8192;
 
-	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+	internal Task Listen(CancellationToken stoppingToken)
 	{
-		int port = int.Parse(CortanaEnvironment.Require("CORTANA_TCP_PORT"));
+		string? configured = CortanaEnvironment.Read("CORTANA_TCP_PORT");
+		if (string.IsNullOrWhiteSpace(configured)) return Task.CompletedTask;
+		int port = int.Parse(configured);
 
-		using var server = new Socket(SocketType.Stream, ProtocolType.Tcp);
-		server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-		server.Bind(new IPEndPoint(IPAddress.Any, port));
-		server.Listen(8);
+		var server = new Socket(SocketType.Stream, ProtocolType.Tcp);
+		try
+		{
+			server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+			server.Bind(new IPEndPoint(IPAddress.Any, port));
+			server.Listen(8);
+		}
+		catch
+		{
+			server.Dispose();
+			throw;
+		}
 
 		Log.Write("Network", $"Listening for the desktop and the station on port {port}");
+		return Accept(server, stoppingToken);
+	}
 
-		while (!stoppingToken.IsCancellationRequested)
+	private async Task Accept(Socket server, CancellationToken stoppingToken)
+	{
+		var sessions = new HashSet<Task>();
+		try
 		{
-			Socket socket = await server.AcceptAsync(stoppingToken);
-			_ = Task.Run(() => Handshake(socket, stoppingToken));
+			while (!stoppingToken.IsCancellationRequested)
+			{
+				Socket socket = await server.AcceptAsync(stoppingToken);
+				sessions.RemoveWhere(task => task.IsCompleted);
+				sessions.Add(Handshake(socket, stoppingToken, waitForPeer: true));
+			}
+		}
+		catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+		finally
+		{
+			server.Dispose();
+			await Task.WhenAll(sessions);
 		}
 	}
 
-	internal async Task Handshake(Socket socket, CancellationToken token)
+	internal async Task Handshake(Socket socket, CancellationToken token, bool waitForPeer = false)
 	{
 		var peer = new JsonSocket(socket);
 		var bound = false;
@@ -65,10 +90,13 @@ public sealed class ConnectionServer(DesktopComputerEndpoint desktop, StationSou
 			}
 
 			Log.Write("Network", $"{hello.Source} announced {hello.Outputs.Count} output(s) and {hello.Inputs.Count} input(s)");
-			if (hello.Kind == SourceKind.Computer) desktop.Bind(peer, hello, Announce, token);
-			else station.Bind(peer, hello.Source, Announce, token);
+			token.ThrowIfCancellationRequested();
+			Task session = hello.Kind == SourceKind.Computer
+				? desktop.Bind(peer, hello, Announce, token)
+				: station.Bind(peer, hello.Source, Announce, token);
 
 			bound = true;
+			if (waitForPeer) await session;
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested) { }
 		catch (Exception ex)
@@ -96,7 +124,7 @@ public abstract class SocketClient(JsonSocket socket, string name, CancellationT
 	protected virtual void OnClosing() { }
 	protected abstract void OnClosed();
 
-	public void Start(int maxFrame, bool adjacentObjects = false) => _ = ReadLoop(maxFrame, adjacentObjects);
+	public Task Start(int maxFrame, bool adjacentObjects = false) => ReadLoop(maxFrame, adjacentObjects);
 
 	protected bool Send(string message)
 	{

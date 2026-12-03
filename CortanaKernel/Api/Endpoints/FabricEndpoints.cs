@@ -11,7 +11,7 @@ public static class FabricEndpoints
 {
 	public static void MapFabric(this IEndpointRouteBuilder app)
 	{
-		RouteGroupBuilder sources = app.MapGroup("/sources").WithTags("Fabric");
+		RouteGroupBuilder sources = app.MapGroup("/sources").WithMetadata(new ModuleAccess(ModuleIds.Fabric)).WithTags("Fabric");
 
 		sources.MapGet("", (Fabric fabric, HttpRequest request) =>
 			{
@@ -31,10 +31,11 @@ public static class FabricEndpoints
 
 				return ApiResults.Ok(request, text, new ChannelListResponse(all));
 			})
+			.WithMetadata(new ModuleAccess(ModuleIds.Fabric))
 			.Access(ApiAccess.ReadOnly).WithTags("Fabric").WithSummary("Every channel the hardware exposes, and whether something is registered on it")
 			.Produces<ChannelListResponse>();
 
-		RouteGroupBuilder registrations = app.MapGroup("/registrations").WithTags("Fabric");
+		RouteGroupBuilder registrations = app.MapGroup("/registrations").WithMetadata(new ModuleAccess(ModuleIds.Fabric)).WithTags("Fabric");
 
 		registrations.MapGet("", (Fabric fabric, HttpRequest request) =>
 			{
@@ -61,7 +62,7 @@ public static class FabricEndpoints
 		registrations.MapPost("/composites", (Composite body, Fabric fabric, AutomationService automation, HttpRequest request) =>
 			{
 				Result<Composite> saved = fabric.Register(body);
-				if (saved.IsOk) automation.Engine.Reevaluate();
+				if (saved.IsOk) automation.Reevaluate();
 
 				return ApiResults.From(request, saved,
 					composite => $"{composite.Name} is {string.Join(composite.Mode == BindMode.All ? " and " : " or ", composite.Inputs.Select(input => input.Sensor))}");
@@ -76,7 +77,7 @@ public static class FabricEndpoints
 
 				Result<IReadOnlyList<string>> bindCleanup = binds.Purge(id, id);
 				Result<IReadOnlyList<string>> warningCleanup = alerts.Purge(id);
-				automation.Engine.Evaluate();
+				automation.Reevaluate();
 				if (!bindCleanup.IsOk || !warningCleanup.IsOk)
 				{
 					string failure = string.Join(". ", new[] { bindCleanup.Error, warningCleanup.Error }.Where(error => error.Length > 0));
@@ -110,7 +111,7 @@ public static class FabricEndpoints
 						: ApiResults.Unavailable(request, "Could not save the dashboard layout"))
 			.Access(ApiAccess.Sensitive).WithTags("Fabric").WithSummary("Choose what the dashboard shows");
 
-		RouteGroupBuilder warnings = app.MapGroup("/warnings").WithTags("Fabric");
+		RouteGroupBuilder warnings = app.MapGroup("/warnings").WithMetadata(new ModuleAccess(ModuleIds.Warnings)).WithTags("Fabric");
 
 		warnings.MapGet("", (WarningStore store, WarningState state, HttpRequest request) =>
 			{
@@ -140,7 +141,7 @@ public static class FabricEndpoints
 				ApiResults.From(request, store.Delete(id)))
 			.Access(ApiAccess.Sensitive).WithSummary("Remove a warning");
 
-		RouteGroupBuilder binds = app.MapGroup("/binds").WithTags("Fabric");
+		RouteGroupBuilder binds = app.MapGroup("/binds").WithMetadata(new ModuleAccess(ModuleIds.Automation)).WithTags("Fabric");
 
 		binds.MapGet("", (BindStore store, AutomationService automation, HttpRequest request) =>
 			{
@@ -161,7 +162,7 @@ public static class FabricEndpoints
 		binds.MapPost("", (Bind body, BindStore store, AutomationService automation, HttpRequest request) =>
 			{
 				Result<Bind> saved = store.Save(body);
-				if (saved.IsOk) automation.Engine.Evaluate();
+				if (saved.IsOk) automation.Reevaluate();
 
 				return ApiResults.From(request, saved, bind => $"Bound {bind.Device} to {bind.Triggers.Count} trigger(s)" +
 					(bind.Triggers.Any(trigger => trigger.Sustains)
@@ -173,7 +174,7 @@ public static class FabricEndpoints
 		binds.MapPost("/{id}/restore", (string id, BindStore store, AutomationService automation, HttpRequest request) =>
 			{
 				Result<Bind> restored = store.Restore(id, FabricDefaults.Binds);
-				if (restored.IsOk) automation.Engine.Evaluate();
+				if (restored.IsOk) automation.Reevaluate();
 
 				return ApiResults.From(request, restored, bind => $"{bind.Id} is back to what ships with Cortana");
 			})
@@ -182,7 +183,7 @@ public static class FabricEndpoints
 		binds.MapDelete("/{id}", (string id, BindStore store, AutomationService automation, HttpRequest request) =>
 			{
 				Result<string> removed = store.Delete(id);
-				if (removed.IsOk) automation.Engine.Evaluate();
+				if (removed.IsOk) automation.Reevaluate();
 
 				return ApiResults.From(request, removed);
 			})
