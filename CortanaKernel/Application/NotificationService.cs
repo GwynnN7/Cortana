@@ -43,7 +43,7 @@ public sealed class NotificationService(
 		bus.Publish(new NotificationRaised(entry, entry.Timestamp));
 
 		var targets = _sinks.Where(sink => (entry.Target == null || entry.Target == sink.Channel) && Wants(sink.Channel, entry.Source)).ToList();
-		if (targets.Count == 0) return Result.Ok("Logged without delivery");
+		if (targets.Count == 0) return Result.Ok("Saved to inbox");
 
 		foreach (INotificationSink sink in targets) _ = Deliver(sink, entry);
 

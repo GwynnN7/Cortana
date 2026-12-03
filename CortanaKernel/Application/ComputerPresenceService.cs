@@ -3,6 +3,7 @@ using CortanaKernel.Domain.Common;
 using CortanaLib.Contracts;
 using CortanaKernel.Domain.Fabric;
 using CortanaLib.Primitives;
+using CortanaLib.Runtime;
 
 namespace CortanaKernel.Application;
 
@@ -20,7 +21,6 @@ public sealed class ComputerPresenceService(
 	ActivityRegistry activity,
 	Fabric fabric,
 	Lazy<SensorService> sensors,
-	NotificationService notifications,
 	IEventBus bus) : IComputerPresence
 {
 	public void Observed(IReadOnlyDictionary<string, double> values)
@@ -58,10 +58,8 @@ public sealed class ComputerPresenceService(
 			bus.Publish(new DeviceStateChanged(changed.Id, state, CommandOrigin.Internal, DateTimeOffset.Now));
 
 		LinkChanged();
-		if (!moved) return;
+		Log.Write("Computer", connected ? "Desktop agent connected" : "Desktop agent disconnected");
 
-		notifications.Raise(NotificationSource.Computer, connected ? "Computer Online" : "Computer Offline",
-			reason: connected ? "the desktop agent connected" : "the desktop agent disconnected", type: "desktop-connection");
-		bus.Publish(new ComputerConnectionChanged(connected, DateTimeOffset.Now));
+		if (moved) bus.Publish(new ComputerConnectionChanged(connected, DateTimeOffset.Now));
 	}
 }

@@ -20,7 +20,7 @@ public static class NotificationEndpoints
 
 		group.MapGet("/inbox", (NotificationChannel? channel, NotificationService inbox) =>
 				ApiResults.Json(new NotificationListResponse(inbox.Recent(300, channel))))
-			.Access(ApiAccess.ReadOnly).Produces<NotificationListResponse>();
+			.Access(ApiAccess.ReadOnly).WithSummary("Lists inbox notifications").Produces<NotificationListResponse>();
 
 		group.MapDelete("/inbox/{id}/{version}", (string id, string version, NotificationService inbox, HttpRequest request) =>
 				!IsNoticeId(id, version) ? ApiResults.BadRequest(request, "Invalid notification ID")
@@ -43,7 +43,7 @@ public static class NotificationEndpoints
 
 				return ApiResults.Ok(request, text, new NotificationListResponse(entries));
 			})
-			.Access(ApiAccess.ReadOnly).WithSummary("Recent activity, newest first").Produces<NotificationListResponse>();
+			.Access(ApiAccess.ReadOnly).WithSummary("Recent inbox notifications, newest first").Produces<NotificationListResponse>();
 
 		group.MapGet("/status", (PushService service, HttpRequest request) =>
 			{
@@ -54,7 +54,7 @@ public static class NotificationEndpoints
 
 		group.MapDelete("", (NotificationService notifications, HttpRequest request) =>
 				notifications.Clear() ? ApiResults.Message(request, "Cleared") : ApiResults.Unavailable(request, "Could not save inbox"))
-			.Access(ApiAccess.Sensitive).WithSummary("Empties the activity log");
+			.Access(ApiAccess.Sensitive).WithSummary("Empties the notification inbox");
 
 		group.MapPost("", (NotifyRequest body, NotificationService notifications, HttpRequest request) =>
 				ApiResults.From(request, notifications.Send(body)))

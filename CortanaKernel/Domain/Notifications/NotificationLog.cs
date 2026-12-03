@@ -17,8 +17,13 @@ public sealed class NotificationLog(INotificationRepository? repository = null)
 	private const int Capacity = 300;
 	private readonly Lock _gate = new();
 	private string _version = Guid.NewGuid().ToString("N");
-	private List<NotificationEntry> _entries = [.. (repository?.Load() ?? []).Where(item => item.Id is not null && item.Version is not null)
+	private List<NotificationEntry> _entries = [.. (repository?.Load() ?? []).Where(item =>
+		item.Id is not null && item.Version is not null && !IsLegacyDesktopConnection(item))
 		.OrderByDescending(item => item.Timestamp).DistinctBy(item => item.Id).Take(Capacity)];
+
+	private static bool IsLegacyDesktopConnection(NotificationEntry entry) =>
+		entry is { Source: NotificationSource.Computer, Type: "desktop-connection",
+			Reason: "the desktop agent connected" or "the desktop agent disconnected" };
 
 	public Result<NotificationEntry> Add(NotificationEntry entry)
 	{
