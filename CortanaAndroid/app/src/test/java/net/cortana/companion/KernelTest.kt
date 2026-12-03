@@ -19,6 +19,17 @@ class KernelTest {
     }
 
     @Test
+    fun disabledModulesOverrideLegacySettings() = withKernel(modules = """
+        [{"id":"notifications","active":false},{"id":"automation","active":false}]
+    """.trimIndent()) { kernel, requests ->
+        val status = kernel.status()
+        assertFalse(status.androidAlerts)
+        assertFalse(status.sleepAvailable)
+        assertThrows(KernelFailure::class.java) { Controls.state(status, null) }
+        assertEquals(listOf("GET /api/snapshot"), requests.toList())
+    }
+
+    @Test
     fun lampAndSleepShortcutsUseStableIdsAndExplicitDesiredState() = withKernel { kernel, requests ->
         assertEquals("Updated", kernel.apply(ShortcutAction("lamp", DesiredState.On)))
         assertEquals("Updated", kernel.apply(ShortcutAction(null, DesiredState.Off)))
@@ -69,6 +80,31 @@ class KernelTest {
     }
 
     @Test
+    fun notificationInboxSeparatesQuietUpdatesFromPromotedAlerts() = withKernel { kernel, requests ->
+        val (quiet, promoted) = kernel.inbox(androidOnly = true)
+        assertEquals("Fold 2 finished", quiet.message)
+        assertFalse(quiet.important)
+        assertTrue(promoted.important)
+        kernel.dismiss(promoted.id!!, promoted.version!!)
+        assertEquals(
+            listOf("GET /api/notifications/inbox?channel=Android", "DELETE /api/notifications/inbox/request/v2"),
+            requests.toList(),
+        )
+    }
+
+    @Test
+    fun openingANotificationSeedsChatAndNewChatStartsBlank() = withKernel { kernel, requests ->
+        val seeded = kernel.openNotice("request", "v2")
+        assertEquals(NativeTurn(false, "Approval needed", true), seeded.turns.single())
+        assertEquals(listOf(ChatSummary(seeded.id, "Approval needed")), kernel.chats())
+        assertTrue(kernel.newChat().turns.isEmpty())
+        assertEquals(
+            listOf("POST /api/notifications/inbox/request/v2/chat", "GET /api/ai/conversations", "POST /api/ai/conversations"),
+            requests.toList(),
+        )
+    }
+
+    @Test
     fun dashboardLinksReplaceOnlyTheApiSuffixAndAllowAnExplicitHost() {
         val proxied = Pairing.parse("https://home.example/cortana/API/", "fixture-only")
         val direct = Pairing.parse("http://kernel.example:5100/", "fixture-only")
@@ -81,7 +117,7 @@ class KernelTest {
         }
     }
 
-    private fun withKernel(block: (Kernel, List<String>) -> Unit) {
+    private fun withKernel(modules: String = "[]", block: (Kernel, List<String>) -> Unit) {
         val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
         val fake = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
         fake.createContext("/api/") { exchange ->
@@ -91,15 +127,17 @@ class KernelTest {
                 val path = exchange.requestURI.path
                 val method = exchange.requestMethod
                 val action = if (method == "POST") {
-                    " " + JSONObject(exchange.requestBody.bufferedReader().use { it.readText() }).getString("action")
+                    JSONObject(exchange.requestBody.bufferedReader().use { it.readText() }).optString("action")
+                        .takeIf(String::isNotBlank)?.let { " $it" }.orEmpty()
                 } else ""
                 val statusStream = path == "/api/events/notifications" && exchange.requestURI.query?.contains("status=true") == true
-                val recordedPath = if (statusStream) "$path?${exchange.requestURI.query}" else path
+                val recordedPath = exchange.requestURI.query?.let { "$path?$it" } ?: path
                 requests.add("$method $recordedPath$action")
                 when (path) {
                     "/api/snapshot" -> exchange.reply(200, """
                         {"timestamp":"2026-12-02T18:00:00+01:00",
                          "sources":[{"kind":"Computer","state":"Online"}],"automation":{"sleepMode":false},
+                         "plugins":$modules,"settings":[{"setting":"NotifyAndroid","value":"On"},{"setting":"NotificationsEnabled","value":"On"}],
                          "devices":[{"device":"lamp","name":"Reading lamp","state":"Off","shortcutEligible":true}]}
                     """.trimIndent())
                     "/api/notifications/status" -> exchange.reply(
@@ -107,6 +145,19 @@ class KernelTest {
                     )
                     "/api/devices/lamp/desired-state", "/api/automation/sleep" ->
                         exchange.reply(200, """{"message":"Updated"}""")
+                    "/api/notifications/inbox" -> exchange.reply(200, """
+                        {"entries":[
+                          {"id":"training","version":"v1","source":"Jobs","timestamp":"2026-12-02T18:00:00+01:00","level":"Info","message":"Fold 2 finished"},
+                          {"id":"request","version":"v2","source":"Jobs","timestamp":"2026-12-02T18:01:00+01:00","level":"Alert","message":"Approval needed"}
+                        ]}
+                    """.trimIndent())
+                    "/api/notifications/inbox/request/v2" -> exchange.reply(200, """{"message":"Dismissed"}""")
+                    "/api/notifications/inbox/request/v2/chat" -> exchange.reply(200, """
+                        {"conversation":"seeded","turns":[{"mine":false,"text":"Approval needed","fromNotification":true}]}
+                    """.trimIndent())
+                    "/api/ai/conversations" ->
+                        if (method == "POST") exchange.reply(200, """{"conversation":"blank","turns":[]}""")
+                        else exchange.reply(200, """{"conversations":[{"id":"seeded","title":"Approval needed"}]}""")
                     "/api/events/notifications" -> exchange.reply(
                         200,
                         (if (statusStream) "event: status\ndata: " +

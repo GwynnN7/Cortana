@@ -23,20 +23,51 @@ internal data class Pairing(val base: URI, val key: String) {
 internal data class CompanionStatus(
     val timestamp: String,
     val sleep: Boolean,
+    val sleepAvailable: Boolean,
     val desktopOnline: Boolean,
+    val activity: String,
     val devices: List<CompanionDevice>,
     val androidAlerts: Boolean,
 )
 
 internal data class CompanionDevice(val id: String, val name: String, val state: String, val shortcut: Boolean)
-internal data class StatusNotification(val line: String, val timestamp: String, val enabled: Boolean) {
+internal data class StatusNotification(val line: String, val timestamp: String, val enabled: Boolean, val inboxVersion: String? = null) {
     companion object {
         fun read(json: JSONObject) = StatusNotification(
-            json.getString("statusLine"), json.getString("timestamp"), json.getBoolean("enabled"),
+            json.getString("statusLine"), json.getString("timestamp"), json.getBoolean("enabled"), json.text("inboxVersion"),
         )
     }
 }
-internal data class Alert(val message: String, val timestamp: String, val source: String)
+internal data class Alert(
+    val message: String, val timestamp: String, val source: String,
+    val id: String? = null, val version: String? = null, val type: String? = null, val level: String = "Info",
+) {
+    val important get() = level.equals("Alert", ignoreCase = true)
+
+    companion object {
+        fun read(json: JSONObject) = Alert(
+            json.getString("message"), json.getString("timestamp"), json.getString("source"),
+            json.text("id"), json.text("version"), json.text("type"), json.optString("level", "Info"),
+        )
+    }
+}
+
+internal data class NativeTurn(val mine: Boolean, val text: String, val fromNotification: Boolean)
+internal data class NativeChat(val id: String, val turns: List<NativeTurn>) {
+    companion object {
+        fun read(json: JSONObject) = NativeChat(json.getString("conversation"), json.objects("turns").map {
+            NativeTurn(it.getBoolean("mine"), it.getString("text"), it.optBoolean("fromNotification"))
+        })
+    }
+}
+internal data class ChatSummary(val id: String, val title: String)
+
+private fun JSONObject.text(key: String): String? =
+    takeUnless { it.isNull(key) }?.optString(key)?.takeIf(String::isNotBlank)
+
+private fun JSONObject.objects(key: String): List<JSONObject> = getJSONArray(key).let { array ->
+    (0 until array.length()).map(array::getJSONObject)
+}
 internal enum class DesiredState { On, Off }
 internal data class ShortcutAction(val deviceId: String?, val desired: DesiredState)
 
@@ -54,13 +85,28 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
             }
             return fallback
         }
+        val features = json.optJSONArray("plugins")
+        fun moduleEnabled(id: String, fallback: Boolean = true): Boolean =
+            (0 until (features?.length() ?: 0))
+                .mapNotNull { features?.optJSONObject(it) }
+                .firstOrNull { it.optString("id") == id }
+                ?.optBoolean("active") ?: fallback
+        val desktopOnline = (0 until sources.length()).any {
+            val source = sources.getJSONObject(it)
+            source.optString("kind") == "Computer" && source.optString("state") == "Online"
+        }
+        val activity = json.optJSONObject("activity")
+        val activityName = when {
+            !desktopOnline -> "Home"
+            activity?.optBoolean("locked") == true -> "Locked"
+            else -> activity?.text("category") ?: "Idle"
+        }
         return CompanionStatus(
             json.getString("timestamp"),
             json.getJSONObject("automation").getBoolean("sleepMode"),
-            (0 until sources.length()).any {
-                val source = sources.getJSONObject(it)
-                source.optString("kind") == "Computer" && source.optString("state") == "Online"
-            },
+            moduleEnabled("automation") && enabled("SleepEnabled", true),
+            desktopOnline,
+            activityName,
             (0 until devices.length()).map {
                 val device = devices.getJSONObject(it)
                 val state = when {
@@ -73,11 +119,48 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
                     device.optBoolean("shortcutEligible"),
                 )
             },
-            enabled("NotifyAndroid") && enabled("NotificationsEnabled", true),
+            enabled("NotifyAndroid") && moduleEnabled("notifications", enabled("NotificationsEnabled", true)),
         )
     }
 
     fun statusNotification(): StatusNotification = StatusNotification.read(JSONObject(request("notifications/status")))
+
+    fun inbox(androidOnly: Boolean = false): List<Alert> =
+        JSONObject(request("notifications/inbox" + (if (androidOnly) "?channel=Android" else ""), maxBytes = 4 * 1024 * 1024))
+            .objects("entries").map(Alert::read)
+
+    fun dismiss(id: String, version: String) {
+        request("notifications/inbox/${id.segment()}/${version.segment()}", method = "DELETE")
+    }
+
+    fun openNotice(id: String, version: String): NativeChat =
+        NativeChat.read(JSONObject(request("notifications/inbox/${id.segment()}/${version.segment()}/chat", "{}")))
+
+    fun chats(): List<ChatSummary> = JSONObject(request("ai/conversations")).objects("conversations").map {
+        ChatSummary(it.getString("id"), it.getString("title"))
+    }
+
+    fun newChat(): NativeChat = NativeChat.read(JSONObject(request("ai/conversations", "{}")))
+
+    fun chat(id: String): NativeChat = NativeChat.read(JSONObject(request("ai/${id.segment()}")))
+
+    fun send(id: String, text: String): String {
+        val body = JSONObject().put("message", text).put("conversation", id).put("remember", true)
+        return JSONObject(request("ai", body.toString(), responseTimeout = 120000)).getString("reply")
+    }
+
+    fun routes(): Map<String, Boolean> {
+        val settings = org.json.JSONArray(request("settings"))
+        return (0 until settings.length()).map(settings::getJSONObject)
+            .filter { it.getString("setting").startsWith("Notify") }
+            .associate { it.getString("setting") to (it.getString("value") == "On") }
+    }
+
+    fun route(key: String, enabled: Boolean) {
+        request("settings/${key.segment()}", JSONObject().put("value", if (enabled) "On" else "Off").toString())
+    }
+
+    private fun String.segment() = URLEncoder.encode(this, Charsets.UTF_8.name()).replace("+", "%20")
 
     fun apply(action: ShortcutAction): String {
         val route = if (action.deviceId == null) "automation/sleep" else {
@@ -111,7 +194,7 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
                             if (data != null) when (event) {
                                 "notification" -> {
                                     val entry = JSONObject(data).getJSONObject("notification")
-                                    receive(Alert(entry.getString("message"), entry.getString("timestamp"), entry.getString("source")))
+                                    receive(Alert.read(entry))
                                 }
                                 "status" -> receiveStatus?.invoke(StatusNotification.read(JSONObject(data)))
                             }
@@ -126,29 +209,32 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
         }
     }
 
-    private fun request(path: String, payload: String? = null): String {
-        val connection = connect(path, "application/json")
+    private fun request(
+        path: String, payload: String? = null, method: String = if (payload == null) "GET" else "POST",
+        maxBytes: Int = 1024 * 1024, responseTimeout: Int? = null,
+    ): String {
+        val connection = connect(path, "application/json", responseTimeout)
         try {
+            connection.requestMethod = method
             if (payload != null) {
                 val bytes = payload.toByteArray(Charsets.UTF_8)
-                connection.requestMethod = "POST"
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
             }
             ensureSuccess(connection)
-            return connection.inputStream.use { it.readBounded(1024 * 1024) }
+            return connection.inputStream.use { it.readBounded(maxBytes) }
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun connect(path: String, accept: String) =
+    private fun connect(path: String, accept: String, responseTimeout: Int? = null) =
         (config.base.resolve(path).toURL().openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
             connectTimeout = if (commandTimeout) 1500 else 5000
-            readTimeout = when {
+            readTimeout = responseTimeout ?: when {
                 accept == "text/event-stream" -> 25000
                 commandTimeout -> 3000
                 else -> 7000

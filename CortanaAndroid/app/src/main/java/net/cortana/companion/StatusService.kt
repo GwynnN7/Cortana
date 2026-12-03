@@ -6,9 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.net.Uri
 import android.graphics.drawable.Icon
 import android.os.IBinder
-import android.os.SystemClock
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.*
 
@@ -16,25 +16,18 @@ class StatusService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val manager by lazy { getSystemService(NotificationManager::class.java) }
     private val store by lazy { PrivateStore(this) }
-    private var placementObserver: AutoCloseable? = null
     private var worker: Job? = null
-    private var countdown: Job? = null
-    private var pairing: Pairing? = null
+    private var inboxRefresh: Job? = null
     private var line = "Connecting…"
-    private var event: Event? = null
-    private var nextEventId = 0L
-
-    private data class Event(val title: String, val expiresAt: Long, val id: Long)
+    private var quiet: Alert? = null
+    private var inboxVersion: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         manager.createNotificationChannel(NotificationChannel("status", "Status", NotificationManager.IMPORTANCE_LOW))
-        manager.cancel(2) // Remove an alert left by an older companion.
-        placementObserver = store.observeAlertPlacement {
-            if (worker?.isActive == true) publish()
-        }
+        manager.createNotificationChannel(NotificationChannel("alerts", "Important alerts", NotificationManager.IMPORTANCE_HIGH))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -48,7 +41,6 @@ class StatusService : Service() {
                 stopSelf()
                 return@launch
             }
-            pairing = config
             val kernel = Kernel(config)
             var streamed = false
             // Some older proxies wait for the first SSE heartbeat before flushing headers.
@@ -59,10 +51,18 @@ class StatusService : Service() {
             fun accept(current: StatusNotification) {
                 if (!current.enabled || !manager.areNotificationsEnabled()) {
                     activeConnection = false
+                    inboxRefresh?.cancel()
+                    for (notice in manager.activeNotifications) {
+                        if (notice.id == ALERT_ID) manager.cancel(notice.tag, ALERT_ID)
+                    }
                     stopSelf()
                     return
                 }
                 line = current.line
+                if (current.inboxVersion != null && current.inboxVersion != inboxVersion) {
+                    inboxVersion = current.inboxVersion
+                    refreshInbox(kernel)
+                }
                 publish()
             }
 
@@ -96,6 +96,7 @@ class StatusService : Service() {
                 listen(kernel, onConnect = {
                     activeConnection = true
                     streamed = false
+                    inboxVersion = null
                     startLegacyPolling()
                 }, onStatus = { current ->
                     streamed = true
@@ -105,7 +106,10 @@ class StatusService : Service() {
                 }, onAlert = { alert ->
                     if (activeConnection) {
                         refreshLegacy()
-                        show(alert)
+                        if (inboxVersion == null) {
+                            if (alert.important) promote(alert) else quiet = alert
+                            publish()
+                        }
                     }
                 }, onDisconnect = {
                     activeConnection = false
@@ -115,7 +119,7 @@ class StatusService : Service() {
                 })
             }
             launch { Controls.changed.collect { refreshLegacy() } }
-            launch { Controls.dismissed.collect { id -> if (event?.id == id) reset() } }
+            launch { InboxUpdates.changed.collect { if (inboxVersion != null) refreshInbox(kernel) } }
         }
         return START_STICKY
     }
@@ -158,53 +162,89 @@ class StatusService : Service() {
         }
     }
 
-    private fun show(alert: Alert) {
-        val title = alert.message.lineSequence().joinToString(" ").trim()
-        if (title.isEmpty()) return
-        countdown?.cancel()
-        event = Event(title, SystemClock.elapsedRealtime() + EVENT_MILLIS, ++nextEventId)
-        countdown = scope.launch {
-            while (secondsLeft() > 0) {
-                publish()
-                delay(1000)
+    private fun refreshInbox(kernel: Kernel) {
+        inboxRefresh?.cancel()
+        inboxRefresh = scope.launch {
+            val entries = readInbox(kernel)
+            quiet = entries.firstOrNull { !it.important }
+            val important = entries.filter { it.important }
+            val keep = important.mapNotNull { it.id }.toSet()
+            for (notice in manager.activeNotifications) {
+                val tag = notice.tag
+                if (notice.id == ALERT_ID && tag != null && tag !in keep) manager.cancel(tag, ALERT_ID)
             }
-            event = null
+
+            val seen = store.seenAlerts()
+            val active = manager.activeNotifications.filter { it.id == ALERT_ID }.associateBy { it.tag }
+            for (entry in important.asReversed()) {
+                val id = entry.id ?: continue
+                val version = entry.version ?: continue
+                val previous = active[id]
+                if (seen[id] != version || (previous != null && previous.notification.extras.getString(EXTRA_VERSION) != version))
+                    promote(entry)
+            }
+            val versions = entries.mapNotNull { entry -> entry.id?.let { id -> entry.version?.let { id to it } } }.toMap()
+            store.saveSeenAlerts((versions.entries + seen.entries.filterNot { it.key in versions }).take(300).associate { it.toPair() })
             publish()
+            InboxUpdates.changedInService.tryEmit(Unit)
         }
     }
 
-    private fun secondsLeft(): Long =
-        (((event?.expiresAt ?: 0L) - SystemClock.elapsedRealtime() + 999L) / 1000L).coerceAtLeast(0)
+    private suspend fun readInbox(kernel: Kernel): List<Alert> {
+        var retry = 2000L
+        while (true) {
+            try {
+                return withContext(Dispatchers.IO) { kernel.inbox(androidOnly = true) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                delay(retry)
+                retry = (retry * 2).coerceAtMost(30000L)
+            }
+        }
+    }
 
-    private fun reset() {
-        countdown?.cancel()
-        event = null
-        publish()
+    private fun promote(alert: Alert) {
+        val title = alert.type?.replace('-', ' ')?.replaceFirstChar(Char::uppercaseChar) ?: alert.source
+        val builder = Notification.Builder(this, "alerts")
+            .setSmallIcon(R.drawable.ic_cortana)
+            .setContentTitle(title)
+            .setContentText(alert.message)
+            .setStyle(Notification.BigTextStyle().bigText(alert.message))
+            .setContentIntent(open(alert, chat = true))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setExtras(android.os.Bundle().apply { putString(EXTRA_VERSION, alert.version) })
+        if (alert.id != null && alert.version != null) {
+            builder.addAction(Notification.Action.Builder(null, "Dismiss", Controls.dismissAlert(this, alert.id, alert.version)).build())
+        }
+        manager.notify(alert.id ?: "legacy", ALERT_ID, builder.build())
     }
 
     private fun publish() = manager.notify(ID, notification())
 
-    private fun open(page: String): PendingIntent {
-        val target = pairing?.let { dashboardUrl(it.base, store.dashboard(), page) }
-        val intent = target?.let(DashboardTab::intent) ?: Intent(this, MainActivity::class.java)
-        return PendingIntent.getActivity(this, if (page.isEmpty()) 0 else 1, intent,
+    private fun open(alert: Alert? = null, chat: Boolean = false): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        if (chat) intent.action = OPEN_CHAT
+        if (alert?.id != null && alert.version != null) {
+            intent.data = Uri.parse("cortana-inbox://open/${alert.id}/${alert.version}")
+            intent.putExtra(EXTRA_ID, alert.id)
+            intent.putExtra(EXTRA_VERSION, alert.version)
+        }
+        return PendingIntent.getActivity(this, if (chat) 1 else 0, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     private fun notification(): Notification {
-        val current = event
-        val alert = current?.let { "${secondsLeft()}s · ${it.title}" }
-        val text = store.alertPlacement().notificationText(line, alert)
         val builder = Notification.Builder(this, "status")
-            .setContentText(text.body)
+            .setContentText(line)
             .setSmallIcon(R.drawable.ic_cortana)
             .setColor(CompanionPalette.Accent.toArgb())
-            .setContentIntent(open(if (current == null) "" else "logs"))
+            .setContentIntent(open(quiet, chat = quiet != null))
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
-            .setOngoing(current == null)
-        text.title?.let { builder.setContentTitle(it) }
-        if (current != null) builder.setDeleteIntent(Controls.dismiss(this, current.id))
+            .setOngoing(true)
+        quiet?.let { builder.setStyle(Notification.BigTextStyle().bigText(expandedStatusText(line, it.message))) }
         for (target in listOf(ControlTarget.Lamp, ControlTarget.Sleep)) {
             builder.addAction(Notification.Action.Builder(
                 Icon.createWithResource(this, target.icon), target.label, Controls.action(this, target),
@@ -214,14 +254,22 @@ class StatusService : Service() {
     }
 
     override fun onDestroy() {
-        placementObserver?.close()
         scope.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
 
-    private companion object {
-        const val ID = 1
-        const val EVENT_MILLIS = 10000L
+    internal companion object {
+        private const val ID = 1
+        const val ALERT_ID = 2
+        const val OPEN_CHAT = "net.cortana.companion.OPEN_CHAT"
+        const val EXTRA_ID = "inbox-id"
+        const val EXTRA_VERSION = "inbox-version"
+
+        fun cancelVersion(manager: NotificationManager, id: String, version: String) {
+            if (manager.activeNotifications.any {
+                    it.id == ALERT_ID && it.tag == id && it.notification.extras.getString(EXTRA_VERSION) == version
+                }) manager.cancel(id, ALERT_ID)
+        }
     }
 }

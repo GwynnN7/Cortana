@@ -4,26 +4,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NotificationTextTest {
-    private val status = "Coding · 🖥💡 · 💠 19.8°C"
-    private val alert = "10s · Temperature warning"
+    private val status = "Coding · 🖥💡 · 💨 · 19.8°C"
 
     @Test
-    fun regularNotificationUsesOnlyTheBodyInEitherMode() {
-        for (placement in AlertPlacement.entries) {
-            assertEquals(
-                NotificationText(null, status),
-                placement.notificationText(status, alert = null),
-            )
-        }
+    fun statusRemainsFirstWithAQuietUpdate() {
+        assertEquals("$status\n\nFold 1 finished", expandedStatusText(status, "Fold 1 finished"))
     }
 
     @Test
-    fun alertInTitleKeepsStatusInBody() {
-        assertEquals(NotificationText(alert, status), AlertPlacement.Title.notificationText(status, alert))
-    }
-
-    @Test
-    fun alertInBodyMovesStatusIntoTitle() {
-        assertEquals(NotificationText(status, alert), AlertPlacement.Body.notificationText(status, alert))
+    fun missingUpdateLeavesTheStatusLineAlone() {
+        assertEquals(status, expandedStatusText(status, null))
+        assertEquals(status, expandedStatusText(status, " "))
     }
 }

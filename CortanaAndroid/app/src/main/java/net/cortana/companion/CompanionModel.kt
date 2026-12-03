@@ -47,6 +47,12 @@ internal class CompanionModel(app: Application) : AndroidViewModel(app) {
         status = current
     }
 
+    fun toggle(deviceId: String?) = runCommand {
+        val config = pairing ?: return@runCommand
+        Controls.toggle(getApplication(), deviceId)
+        status = withContext(Dispatchers.IO) { Kernel(config).status() }
+    }
+
     fun forget() {
         if (working) return
         store.forget()

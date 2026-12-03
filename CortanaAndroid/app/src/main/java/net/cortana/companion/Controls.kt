@@ -41,10 +41,12 @@ internal enum class TileIcon(val label: String, val drawable: Int) {
 internal object Controls {
     private val switching = Mutex()
     val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val dismissed = MutableSharedFlow<Long>(extraBufferCapacity = 1)
 
     fun state(current: CompanionStatus, deviceId: String?): Pair<String, Boolean> {
-        if (deviceId == null) return ControlTarget.Sleep.label to current.sleep
+        if (deviceId == null) {
+            if (!current.sleepAvailable) throw KernelFailure("Sleep is unavailable")
+            return ControlTarget.Sleep.label to current.sleep
+        }
         val device = current.devices.firstOrNull { it.shortcut && it.id == deviceId }
             ?: throw KernelFailure("Device unavailable")
         if (device.state !in listOf("On", "Off")) throw KernelFailure("Device state uncertain")
@@ -72,8 +74,8 @@ internal object Controls {
 
     fun widgetAction(context: Context, id: Int): PendingIntent = pending(context, "widget:$id")
 
-    fun dismiss(context: Context, eventId: Long): PendingIntent =
-        pending(context, "dismiss:$eventId")
+    fun dismissAlert(context: Context, id: String, version: String): PendingIntent =
+        pending(context, "dismiss-inbox:$id:$version")
 
     private fun pending(context: Context, action: String) = PendingIntent.getBroadcast(
         context, 0, Intent(context, ControlReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE,
@@ -83,8 +85,21 @@ internal object Controls {
 class ControlReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
-        if (action.startsWith("dismiss:")) {
-            action.substringAfter(':').toLongOrNull()?.let { Controls.dismissed.tryEmit(it) }
+        if (action.startsWith("dismiss-inbox:")) {
+            val reference = action.split(':')
+            if (reference.size != 3) return
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    PrivateStore(context).pairing()?.let { Kernel(it).dismiss(reference[1], reference[2]) }
+                    withContext(Dispatchers.Main) {
+                        StatusService.cancelVersion(context.getSystemService(android.app.NotificationManager::class.java), reference[1], reference[2])
+                        InboxUpdates.changed.tryEmit(Unit)
+                    }
+                } catch (_: Exception) {
+                    withContext(Dispatchers.Main) { Toast.makeText(context, "Could not dismiss alert", Toast.LENGTH_SHORT).show() }
+                } finally { pending.finish() }
+            }
             return
         }
         val target = when (action) {

@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +46,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -76,13 +75,17 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<CompanionModel>()
+    private val chatModel by viewModels<ChatModel>()
+    private var requestedChat by mutableStateOf(false)
+    private var requestedNotice by mutableStateOf<Pair<String, String>?>(null)
     private val notices by lazy { getSystemService(NotificationManager::class.java) }
     private var notice by mutableStateOf<String?>(null)
     private val store by lazy { PrivateStore(this) }
     private var dashboardOverride by mutableStateOf<String?>(null)
 
     private enum class Section(val title: String, val icon: Int) {
-        Overview("Overview", R.drawable.ic_nav_overview),
+        Overview("Home", R.drawable.ic_nav_overview),
+        Chat("Chat", R.drawable.ic_nav_chat),
         Controls("Controls", R.drawable.ic_control_lamp),
         Settings("Settings", R.drawable.ic_nav_settings),
     }
@@ -96,13 +99,22 @@ class MainActivity : ComponentActivity() {
         val darkSystemBar = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = darkSystemBar, navigationBarStyle = darkSystemBar)
         if (handleShortcut(intent, savedInstanceState == null)) return
+        if (savedInstanceState == null) handleChatIntent(intent)
         dashboardOverride = store.dashboard()
         setContent { CompanionTheme { Screen() } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleShortcut(intent, true)
+        if (!handleShortcut(intent, true)) handleChatIntent(intent)
+    }
+
+    private fun handleChatIntent(intent: Intent) {
+        if (intent.action != StatusService.OPEN_CHAT) return
+        requestedChat = true
+        val id = intent.getStringExtra(StatusService.EXTRA_ID)
+        val version = intent.getStringExtra(StatusService.EXTRA_VERSION)
+        requestedNotice = if (id?.length == 32 && version?.length == 32) id to version else null
     }
 
     private fun handleShortcut(intent: Intent, dispatch: Boolean): Boolean {
@@ -139,6 +151,29 @@ class MainActivity : ComponentActivity() {
         }
 
         var section by rememberSaveable { mutableStateOf(Section.Overview) }
+        LaunchedEffect(pairing, requestedChat, requestedNotice, chatModel.working) {
+            chatModel.connect(pairing)
+            if (pairing != null && requestedChat && !chatModel.working) {
+                section = Section.Chat
+                requestedNotice?.let { (id, version) -> chatModel.openNotice(id, version) }
+                requestedNotice = null
+                requestedChat = false
+            }
+        }
+        LaunchedEffect(pairing, section) {
+            if (pairing == null) return@LaunchedEffect
+            if (section == Section.Settings) chatModel.loadRoutes()
+            if (section == Section.Chat) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    while (isActive) {
+                        chatModel.refresh()
+                        delay(10000)
+                    }
+                }
+                launch { InboxUpdates.changedInService.collect { chatModel.refresh() } }
+            }
+        }
+
         Scaffold(
             topBar = { Header() },
             bottomBar = {
@@ -153,10 +188,17 @@ class MainActivity : ComponentActivity() {
             },
         ) { padding ->
             val overviewScroll = rememberScrollState()
+            val chatScroll = rememberScrollState()
+            LaunchedEffect(chatModel.current?.id, chatModel.current?.turns?.size) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (chatModel.current != null) chatScroll.scrollTo(chatScroll.maxValue)
+                else chatScroll.scrollTo(0)
+            }
             val controlsScroll = rememberScrollState()
             val settingsScroll = rememberScrollState()
             val scroll = when (section) {
                 Section.Overview -> overviewScroll
+                Section.Chat -> chatScroll
                 Section.Controls -> controlsScroll
                 Section.Settings -> settingsScroll
             }
@@ -175,6 +217,7 @@ class MainActivity : ComponentActivity() {
                     if (pairing == null) Setup()
                     else when (section) {
                         Section.Overview -> Overview(pairing)
+                        Section.Chat -> ChatScreen(chatModel)
                         Section.Controls -> TileSettings()
                         Section.Settings -> Settings(pairing, onForget = { section = Section.Overview })
                     }
@@ -229,17 +272,6 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Overview(pairing: Pairing) {
-        val target = dashboardUrl(pairing.base, dashboardOverride)
-        CompanionCard {
-            Text("Dashboard", style = MaterialTheme.typography.titleLarge)
-            if (target == null) Text("Set a dashboard URL in Settings.", color = CompanionPalette.Muted)
-            else {
-                Text(target.host, style = MaterialTheme.typography.bodyMedium, color = CompanionPalette.Muted)
-                Button(onClick = { openDashboard(target) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Open dashboard")
-                }
-            }
-        }
         CompanionCard {
             Row(
                 Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -253,14 +285,43 @@ class MainActivity : ComponentActivity() {
             else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatusTile("Kernel", if (model.error == null) "Online" else "Stale", Modifier.weight(1f))
-                    StatusTile("Desktop", if (current.desktopOnline) "Online" else "Offline", Modifier.weight(1f))
-                    StatusTile("Sleep", if (current.sleep) "On" else "Off", Modifier.weight(1f))
+                    StatusTile("Activity", current.activity, Modifier.weight(1f))
+                    StatusTile(
+                        "Sleep",
+                        if (!current.sleepAvailable) "Unavailable" else if (current.sleep) "On" else "Off",
+                        Modifier.weight(1f),
+                    )
                 }
                 Text(
                     "Updated ${displayTime(current.timestamp)}",
                     color = CompanionPalette.Muted, style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
+        val current = model.status
+        if (current != null) CompanionCard {
+            Text("Devices", style = MaterialTheme.typography.titleLarge)
+            if (current.devices.isEmpty()) Text("No devices", color = CompanionPalette.Muted)
+            for (device in current.devices) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(device.name, Modifier.weight(1f))
+                    if (device.shortcut && device.state in listOf("On", "Off")) {
+                        Switch(checked = device.state == "On", enabled = !model.working,
+                            onCheckedChange = { model.toggle(device.id) })
+                    } else Text(device.state, color = CompanionPalette.Muted)
+                }
+            }
+            if (current.sleepAvailable) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Sleep")
+                    Switch(checked = current.sleep, enabled = !model.working, onCheckedChange = { model.toggle(null) })
+                }
+            }
+        }
+        dashboardUrl(pairing.base, dashboardOverride)?.let { target ->
+            TextButton(onClick = { openDashboard(target) }) { Text("Open web dashboard") }
         }
     }
 
@@ -303,35 +364,16 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Settings(pairing: Pairing, onForget: () -> Unit) {
+        NotificationRouting(chatModel, model::refresh)
         var editLink by rememberSaveable { mutableStateOf(false) }
         var confirmForget by rememberSaveable { mutableStateOf(false) }
-        var alertPlacement by remember { mutableStateOf(store.alertPlacement()) }
         CompanionCard {
-            Text("Notifications", style = MaterialTheme.typography.titleLarge)
+            Text("Android status", style = MaterialTheme.typography.titleLarge)
             when (model.status?.androidAlerts) {
                 true -> if (canNotify()) Text("Live status and alerts are enabled.", color = CompanionPalette.Muted)
                     else OutlinedButton(onClick = ::requestStatus) { Text("Allow notifications") }
-                false -> Text("Enable Notifications in Core and Android alerts in dashboard Settings.", color = CompanionPalette.Muted)
+                false -> Text("Android delivery is off. Enable Android here and Notifications in Core.", color = CompanionPalette.Muted)
                 null -> Text("Waiting for Kernel status…", color = CompanionPalette.Muted)
-            }
-            HorizontalDivider(color = CompanionPalette.Border)
-            Text("Alert text position", style = MaterialTheme.typography.titleMedium)
-            Text("During an alert, the status moves to the other line.", color = CompanionPalette.Muted)
-            Column(Modifier.selectableGroup()) {
-                for (choice in AlertPlacement.entries) {
-                    val selected = choice == alertPlacement
-                    Row(
-                        modifier = Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
-                            store.setAlertPlacement(choice)
-                            alertPlacement = choice
-                        }.padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = selected, onClick = null)
-                        Text(choice.label)
-                    }
-                }
             }
         }
         CompanionCard {
