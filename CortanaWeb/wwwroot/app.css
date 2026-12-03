@@ -150,7 +150,7 @@ a:hover:not(.pill-link) { color: var(--accent-strong); }
 
 .nav-icon { width: 1.2rem; text-align: center; font-size: 1rem; }
 
-.nav-menu-toggle { display: none; }
+.nav-menu, .menu-logout { display: none; }
 
 /* ---------- Sections ---------- */
 
@@ -477,49 +477,6 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
     border-top: 1px solid var(--border);
 }
 
-.modal.nav-drawer {
-    position: fixed;
-    inset: 0 auto 0 0;
-    margin: 0;
-    width: min(21rem, calc(100vw - 3rem));
-    max-width: none;
-    height: 100dvh;
-    max-height: none;
-    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
-    border: 0;
-    border-right: 1px solid var(--border-strong);
-    border-radius: 0;
-}
-
-.nav-drawer[open] { animation: drawer-enter 0.18s ease-out; }
-@keyframes drawer-enter {
-    from { transform: translateX(-100%); }
-    to { transform: translateX(0); }
-}
-
-.nav-drawer .modal-head { flex: 0 0 auto; padding: 0.65rem 0.9rem; }
-.nav-drawer .modal-head button { min-height: 44px; }
-.nav-drawer .modal-body {
-    flex: 1 1 auto;
-    padding: 0.55rem 0.65rem;
-    overscroll-behavior: contain;
-    display: flex;
-    flex-direction: column;
-}
-.drawer-links { display: grid; }
-.drawer-links .nav-link {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 0.75rem;
-    padding: 0.65rem 0.75rem;
-    min-height: 44px;
-    font-size: 0.94rem;
-    text-align: left;
-}
-.drawer-logout { margin-top: auto; padding-top: 0.5rem; }
-.drawer-logout button { min-height: 44px; }
-body:has(.nav-drawer[open]) { overflow: hidden; }
-
 @media (max-width: 700px) {
     .modal { max-height: 92vh; }
     .modal-foot { flex-wrap: wrap; }
@@ -764,23 +721,11 @@ body:has(.nav-drawer[open]) { overflow: hidden; }
         flex: 1;
     }
 
-    .nav-menu-toggle {
-        display: flex;
-        align-items: center;
-        border: 0;
-        background: transparent;
-        font-family: inherit;
-        line-height: inherit;
-        cursor: pointer;
-    }
-
-    .nav-links .nav-link.active,
-    .nav-menu-toggle[aria-expanded="true"],
-    .nav-links:has(.nav-secondary.active) .nav-menu-toggle {
-        background: var(--accent-dim);
-        color: var(--accent-strong);
-        box-shadow: inset 0 2px 0 var(--accent);
-    }
+    .nav-links .nav-menu { display: flex; }
+    .nav-links .nav-link.active { box-shadow: inset 0 2px 0 var(--accent); }
+    .menu-grid .quick { padding: 0.75rem 0.6rem; }
+    .menu-logout { display: block; margin-top: 1rem; }
+    .menu-logout .btn { min-height: 44px; }
 
     .nav-icon { font-size: 1.15rem; }
 

@@ -1,0 +1,25 @@
+@page "/menu"
+@attribute [Authorize(Policy = WebAuth.Policy)]
+@inject WebAuth Auth
+
+<PageTitle>Menu</PageTitle>
+
+<h1>Menu</h1>
+
+<section class="section">
+    <nav class="quick-grid menu-grid" aria-label="More pages">
+        @foreach (var (href, label, icon, _) in NavigationLinks.Pages.Where(link => !link.Primary))
+        {
+            <a class="quick" href="@href">
+                <Icon Name="@icon" Size="24"/>
+                @label
+            </a>
+        }
+    </nav>
+    @if (Auth.Enabled)
+    {
+        <form class="menu-logout" method="post" action="/auth/logout">
+            <button type="submit" class="btn btn-ghost btn-block">Sign out</button>
+        </form>
+    }
+</section>

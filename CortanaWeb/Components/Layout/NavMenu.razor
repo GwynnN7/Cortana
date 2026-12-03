@@ -1,6 +1,4 @@
 @inject WebAuth Auth
-@inject NavigationManager Navigation
-@implements IDisposable
 
 <nav class="nav" aria-label="Main navigation">
     <div class="brand">
@@ -12,18 +10,17 @@
     </div>
 
     <div class="nav-links">
-        @foreach ((string href, string label, string icon, bool primary) in Links)
+        @foreach ((string href, string label, string icon, bool primary) in NavigationLinks.Pages)
         {
             <NavLink class="@($"nav-link {(primary ? "nav-primary" : "nav-secondary")} {(href == "" ? "nav-home" : "")}")" href="@href" Match="@(href == "" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
                 <span class="nav-icon"><Icon Name="@icon" Size="20"/></span>
                 <span class="nav-label">@label</span>
             </NavLink>
         }
-        <button type="button" class="nav-link nav-menu-toggle" aria-haspopup="dialog"
-                aria-expanded="@(_drawerOpen ? "true" : "false")" aria-controls="mobile-menu" @onclick="OpenDrawer">
+        <NavLink class="nav-link nav-menu" href="menu" Match="NavLinkMatch.All">
             <span class="nav-icon"><Icon Name="menu" Size="20"/></span>
             <span class="nav-label">Menu</span>
-        </button>
+        </NavLink>
     </div>
 
     @if (Auth.Enabled)
@@ -33,59 +30,3 @@
         </form>
     }
 </nav>
-
-<Modal Id="mobile-menu" Class="nav-drawer" VisibleWhen="(max-width: 860px)" Title="Menu" Open="_drawerOpen" OnClose="CloseDrawer">
-    <nav class="drawer-links" aria-label="All pages">
-        @foreach (var (href, label, icon, _) in Links)
-        {
-            <NavLink class="nav-link" href="@href" Match="@(href == "" ? NavLinkMatch.All : NavLinkMatch.Prefix)"
-                     @onclick="CloseDrawer">
-                <span class="nav-icon"><Icon Name="@icon" Size="20"/></span>
-                <span>@label</span>
-            </NavLink>
-        }
-    </nav>
-    @if (Auth.Enabled)
-    {
-        <form class="drawer-logout" method="post" action="/auth/logout">
-            <button type="submit" class="btn btn-ghost btn-block">Sign out</button>
-        </form>
-    }
-</Modal>
-
-@code {
-    private bool _drawerOpen;
-
-    protected override void OnInitialized() => Navigation.LocationChanged += CloseOnNavigation;
-
-    public void Dispose() => Navigation.LocationChanged -= CloseOnNavigation;
-
-    private void OpenDrawer() => _drawerOpen = true;
-
-    private void CloseDrawer() => _drawerOpen = false;
-
-    private void CloseOnNavigation(object? sender, LocationChangedEventArgs args)
-    {
-        if (!_drawerOpen) return;
-        _ = InvokeAsync(() =>
-        {
-            CloseDrawer();
-            StateHasChanged();
-        });
-    }
-
-    private static readonly (string Href, string Label, string Icon, bool Primary)[] Links =
-    [
-        ("", "Dashboard", "dashboard", true),
-        ("devices", "Devices", "devices", true),
-        ("sensors", "Sensors", "sensors", true),
-        ("core", "Core", "raspberry", false),
-        ("memory", "Memory", "memory", false),
-        ("utility", "Utility", "utility", false),
-        ("notes", "Notes", "note", false),
-        ("hardware", "Hardware", "subfunctions", false),
-        ("docs", "Docs", "logs", false),
-        ("logs", "Logs", "logs", false),
-        ("settings", "Settings", "settings", false)
-    ];
-}
