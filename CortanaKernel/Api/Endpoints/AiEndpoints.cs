@@ -14,7 +14,7 @@ public static class AiEndpoints
 		group.MapGet("/conversations", (AiService ai) => ApiResults.Json(new ConversationListResponse(ai.NativeChats())))
 			.Access(ApiAccess.ReadOnly).Produces<ConversationListResponse>();
 		group.MapPost("/conversations", (AiService ai, HttpRequest request) =>
-				ApiResults.From(request, ai.NewNativeChat(), _ => "Chat created"))
+				ApiResults.Ok(request, "Chat ready", ai.NewNativeChat()))
 			.Access(ApiAccess.Sensitive).Produces<ConversationResponse>();
 
 		group.MapPost("", async (AskRequest body, AiService ai, HttpRequest request, CancellationToken token) =>

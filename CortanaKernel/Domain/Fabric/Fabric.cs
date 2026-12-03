@@ -522,11 +522,11 @@ public sealed class Fabric
 		get
 		{
 			lock (_gate)
-				return _devices.FirstOrDefault(device => device.Channels
-					.Any(channel => _sources.TryGetValue(channel.Source, out SourceDescriptor? source)
-						&& source.Kind == SourceKind.Computer));
+				return FindMachine();
 		}
 	}
+
+	private VirtualDevice? FindMachine() => _devices.FirstOrDefault(device => device.Channels.Any(IsComputer));
 
 	/// What every output was last set to, so a restart can put the hardware back where it was
 	public IReadOnlyDictionary<string, PowerState> Written
@@ -614,12 +614,16 @@ public sealed class Fabric
 		(string Id, string Name, string IconOn, string IconOff, string Source, PowerState State, bool Partial, bool Uncertain, bool ShortcutEligible)[] snapshot;
 
 		lock (_gate)
+		{
+			VirtualDevice? machine = FindMachine();
 			snapshot =
 			[
 				.. _devices.Select(device => (device.Id, device.Name, device.IconOn, device.IconOff,
 					device.Channels.Count > 0 ? device.Channels[0].Source : "",
-					Believed(device.Id), Divided(device.Id), Keys(device.Id).Any(_uncertain.Contains), !device.Pulse && !device.Channels.Any(IsComputer)))
+					Believed(device.Id), Divided(device.Id), Keys(device.Id).Any(_uncertain.Contains),
+					!device.Pulse && (device == machine || !device.Channels.Any(IsComputer))))
 			];
+		}
 
 		return
 		[

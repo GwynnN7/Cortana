@@ -81,7 +81,7 @@ public sealed class DeviceService(
 
 			VirtualDevice? device = devices.RegisteredDevices.FirstOrDefault(entry => entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 			if (device is null) return Result.Fail<string>($"Registration '{id}' was removed");
-			if (device.Pulse || device.Id.Equals(devices.Machine?.Id, StringComparison.OrdinalIgnoreCase))
+			if (device.Pulse)
 				return Result.Fail<string>("This registration is unavailable to desired-state shortcuts");
 
 			return Switch(device.Id, action, origin);

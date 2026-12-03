@@ -14,7 +14,7 @@ class KernelTest {
         val status = kernel.status()
         assertEquals("2026-12-02T18:00:00+01:00", status.timestamp)
         assertTrue(status.desktopOnline)
-        assertTrue(status.devices.single().shortcut)
+        assertTrue(status.devices.single { it.id == "lamp" }.shortcut)
         assertEquals(listOf("GET /api/snapshot"), requests.toList())
     }
 
@@ -47,6 +47,15 @@ class KernelTest {
         assertEquals("Sleep" to false, Controls.state(status, ControlTarget.Sleep))
         assertEquals("Updated", kernel.apply(ShortcutAction(null, DesiredState.Off, automation = true)))
         assertEquals(listOf("GET /api/snapshot", "POST /api/automation Off"), requests.toList())
+    }
+
+    @Test
+    fun computerIsAnAvailableTileAndUsesTheRegisteredDevice() = withKernel { kernel, requests ->
+        val status = kernel.status()
+        val computer = ControlTarget.choices(status).single { it.deviceId == "computer" }
+        assertEquals("Computer" to true, Controls.state(status, computer))
+        assertEquals("Updated", kernel.apply(ShortcutAction(computer.deviceId, DesiredState.Off)))
+        assertEquals(listOf("GET /api/snapshot", "POST /api/devices/computer/desired-state Off"), requests.toList())
     }
 
     @Test
@@ -91,10 +100,13 @@ class KernelTest {
 
     @Test
     fun notificationInboxSeparatesQuietUpdatesFromPromotedAlerts() = withKernel { kernel, requests ->
-        val (quiet, promoted) = kernel.inbox(androidOnly = true)
+        val (quiet, promoted, warning) = kernel.inbox(androidOnly = true)
         assertEquals("Fold 2 finished", quiet.message)
         assertFalse(quiet.important)
         assertTrue(promoted.important)
+        assertEquals(InboxLevel.Info, quiet.priority)
+        assertEquals(InboxLevel.Alert, promoted.priority)
+        assertEquals(InboxLevel.Warning, warning.priority)
         kernel.dismiss(promoted.id!!, promoted.version!!)
         assertEquals(
             listOf("GET /api/notifications/inbox?channel=Android", "DELETE /api/notifications/inbox/request/v2"),
@@ -103,13 +115,17 @@ class KernelTest {
     }
 
     @Test
-    fun openingANotificationSeedsChatAndNewChatStartsBlank() = withKernel { kernel, requests ->
+    fun openingANotificationReturnsCortanasFirstTurnAndChatCanBeDeleted() = withKernel { kernel, requests ->
+        val draft = NativeChat.draft()
+        assertTrue(draft.id.matches(Regex("android-[0-9a-f]{32}")))
+        assertTrue(draft.turns.isEmpty())
+        assertTrue(requests.isEmpty())
         val seeded = kernel.openNotice("request", "v2")
-        assertEquals(NativeTurn(false, "Approval needed", true), seeded.turns.single())
+        assertEquals(NativeTurn(false, "The tests need your approval.", false), seeded.turns.single())
         assertEquals(listOf(ChatSummary(seeded.id, "Approval needed", null)), kernel.chats())
-        assertTrue(kernel.newChat().turns.isEmpty())
+        kernel.deleteChat(seeded.id)
         assertEquals(
-            listOf("POST /api/notifications/inbox/request/v2/chat", "GET /api/ai/conversations", "POST /api/ai/conversations"),
+            listOf("POST /api/notifications/inbox/request/v2/chat", "GET /api/ai/conversations", "DELETE /api/ai/seeded"),
             requests.toList(),
         )
     }
@@ -148,26 +164,28 @@ class KernelTest {
                         {"timestamp":"2026-12-02T18:00:00+01:00",
                          "sources":[{"kind":"Computer","state":"Online"}],"automation":{"enabled":true,"sleepMode":false},
                          "plugins":$modules,"settings":[{"setting":"NotifyAndroid","value":"On"},{"setting":"NotificationsEnabled","value":"On"}],
-                         "devices":[{"device":"lamp","name":"Reading lamp","state":"Off","shortcutEligible":true}]}
+                         "devices":[{"device":"lamp","name":"Reading lamp","state":"Off","shortcutEligible":true},
+                                    {"device":"computer","name":"Computer","state":"On","shortcutEligible":true}]}
                     """.trimIndent())
                     "/api/notifications/status" -> exchange.reply(
                         200, """{"enabled":true,"statusLine":"Home · 💡 · 💠 21°C","timestamp":"2026-12-02T18:00:00+01:00"}""",
                     )
-                    "/api/devices/lamp/desired-state", "/api/automation/sleep", "/api/automation" ->
+                    "/api/devices/lamp/desired-state", "/api/devices/computer/desired-state", "/api/automation/sleep", "/api/automation" ->
                         exchange.reply(200, """{"message":"Updated"}""")
                     "/api/notifications/inbox" -> exchange.reply(200, """
                         {"entries":[
                           {"id":"training","version":"v1","source":"Jobs","timestamp":"2026-12-02T18:00:00+01:00","level":"Info","message":"Fold 2 finished"},
-                          {"id":"request","version":"v2","source":"Jobs","timestamp":"2026-12-02T18:01:00+01:00","level":"Alert","message":"Approval needed"}
+                          {"id":"request","version":"v2","source":"Jobs","timestamp":"2026-12-02T18:01:00+01:00","level":"Alert","message":"Approval needed"},
+                          {"id":"air","version":"v3","source":"Warnings","timestamp":"2026-12-02T18:02:00+01:00","level":"Warning","message":"Open a window"}
                         ]}
                     """.trimIndent())
                     "/api/notifications/inbox/request/v2" -> exchange.reply(200, """{"message":"Dismissed"}""")
                     "/api/notifications/inbox/request/v2/chat" -> exchange.reply(200, """
-                        {"conversation":"seeded","turns":[{"mine":false,"text":"Approval needed","fromNotification":true}]}
+                        {"conversation":"seeded","turns":[{"mine":false,"text":"The tests need your approval."}]}
                     """.trimIndent())
                     "/api/ai/conversations" ->
-                        if (method == "POST") exchange.reply(200, """{"conversation":"blank","turns":[]}""")
-                        else exchange.reply(200, """{"conversations":[{"id":"seeded","title":"Approval needed"}]}""")
+                        exchange.reply(200, """{"conversations":[{"id":"seeded","title":"Approval needed"}]}""")
+                    "/api/ai/seeded" -> exchange.reply(200, """{"message":"Conversation forgotten"}""")
                     "/api/events/notifications" -> exchange.reply(
                         200,
                         (if (statusStream) "event: status\ndata: " +

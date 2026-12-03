@@ -23,6 +23,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     var working by mutableStateOf(false)
         private set
+    var openingNotice by mutableStateOf(false)
+        private set
     var error by mutableStateOf<String?>(null)
         private set
 
@@ -39,6 +41,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         routes = emptyMap()
         current = null
         working = false
+        openingNotice = false
         error = null
     }
 
@@ -69,14 +72,27 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         removeNotice(id, version)
     }
 
-    fun openNotice(id: String, version: String) = runCommand({ it.openNotice(id, version) }) { chat ->
-        removeNotice(id, version)
-        current = chat
+    fun openNotice(id: String, version: String) {
+        if (pairing == null || working) return
+        openingNotice = true
+        runCommand({ it.openNotice(id, version) }) { chat ->
+            removeNotice(id, version)
+            current = chat
+        }
     }
 
     fun openChat(id: String) = runCommand({ it.chat(id) }) { current = it }
 
-    fun newChat() = runCommand(Kernel::newChat) { current = it }
+    fun newChat() {
+        if (pairing == null || working) return
+        error = null
+        current = NativeChat.draft()
+    }
+
+    fun deleteChat(id: String) = runCommand({ it.deleteChat(id) }) {
+        chats = chats.filterNot { it.id == id }
+        if (current?.id == id) current = null
+    }
 
     fun closeChat() {
         if (working) return
@@ -126,7 +142,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             } catch (failure: Exception) {
                 if (request == generation) error = failure.message ?: "Could not complete the request"
             } finally {
-                if (request == generation) working = false
+                if (request == generation) {
+                    working = false
+                    openingNotice = false
+                }
             }
         }
     }

@@ -13,7 +13,7 @@ public enum ChatRole
 public sealed record ChatMessage(ChatRole Role, string Text, DateTimeOffset At, string Author = "");
 
 public sealed record Conversation(string Id, IReadOnlyList<ChatMessage> Messages, DateTimeOffset LastUsed,
-	NotificationEntry? Notification = null);
+	NotificationEntry? Notification = null, bool NotificationIntroduced = false);
 
 public interface IConversationRepository
 {

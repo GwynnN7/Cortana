@@ -1,11 +1,6 @@
 package net.cortana.companion
 
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
-import android.content.Intent
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -154,25 +148,4 @@ private fun TileEditor(
         },
         dismissButton = { TextButton(onClick = { if (removing) removing = false else close() }) { Text("Cancel") } },
     )
-}
-
-@Composable
-internal fun WidgetSettings() {
-    val context = LocalContext.current
-    val manager = AppWidgetManager.getInstance(context)
-    val store = remember(context) { PrivateStore(context) }
-    val component = remember(context) { ComponentName(context, ControlWidget::class.java) }
-    fun widgets() = manager.getAppWidgetIds(component).associateWith(store::widget)
-    var configured by remember(context) { mutableStateOf(widgets()) }
-    val edit = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { configured = widgets() }
-
-    CompanionCard {
-        Text("Widgets", style = MaterialTheme.typography.titleLarge)
-        Text("Add Cortana toggle from your launcher’s widget picker.", color = CompanionPalette.Muted)
-        for ((id, target) in configured) {
-            OutlinedButton(onClick = {
-                edit.launch(Intent(context, WidgetSetup::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
-            }) { Text(target?.label ?: "Set up widget") }
-        }
-    }
 }

@@ -285,7 +285,6 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Settings(pairing: Pairing, onForget: () -> Unit) {
         TileSettings(store, model.status, ::addTile)
-        WidgetSettings()
         NotificationRouting(chatModel, model::refresh)
         var editLink by rememberSaveable { mutableStateOf(false) }
         var confirmForget by rememberSaveable { mutableStateOf(false) }

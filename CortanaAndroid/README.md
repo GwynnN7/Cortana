@@ -6,7 +6,7 @@ Pair once with the private Kernel API URL and the owner API key. **Home** shows 
 
 Enable **Notifications** in Kernel Core, turn on **Android** in companion Settings, and grant notification permission. The ongoing status shows desktop activity or **Home**, then separate groups for devices, sensors, warnings, and temperature. Under **Settings → Android status**, choose **Title** or **Body** for quiet updates. Quiet updates and separate alerts from warning rules appear for 10 seconds, and their messages stay in the Chat inbox. For a vibrating warning, use **Alert** level and enable vibration for Cortana's **Important alerts** channel in Android settings.
 
-The inbox keeps the latest update for each type. Open an item to start a chat with that update as the first entry, or dismiss it directly. Notification destinations and source filters are in Settings.
+The inbox keeps the latest update for each type and groups updates under **Alerts**, **Warnings**, and **Info**. Tap an item for Cortana to explain it in a new chat, or dismiss the item directly. A blank chat enters history after its first successful exchange. Delete saved chats from **Chat history**. Notification destinations and source filters are in Settings.
 
 ### Send a job update
 
@@ -23,9 +23,11 @@ Reuse the same type to replace the previous update for a job. Use a separate typ
 
 Under **Settings → Quick Settings**, configure up to six tiles. Choose an eligible device, Sleep, or Automation, and select an icon. Tap **Pin** on Android 13 or later. Earlier versions use the Android Quick Settings editor. Use that editor to remove a pinned tile.
 
-Add **Cortana toggle** from the launcher’s widget picker to use the same controls on your home screen or on supported lock-screen widget hosts. Edit existing widgets under **Settings → Widgets**.
+Add **Cortana toggle** from the launcher’s widget picker to use the same controls on your home screen or on supported lock-screen widget hosts.
 
 Taps read the current state and request the opposite state. Only eligible, non-pulsed devices with confirmed state can be switched. Device IDs survive renames. The app keeps the URL and credential encrypted with Android Keystore.
+
+The **Computer** tile requests Wake-on-LAN or an OS shutdown through the Kernel’s computer control.
 
 ## Build
 

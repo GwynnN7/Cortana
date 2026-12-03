@@ -4,6 +4,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
+import java.util.UUID
 import org.json.JSONObject
 
 internal data class Pairing(val base: URI, val key: String) {
@@ -40,11 +41,20 @@ internal data class StatusNotification(val line: String, val timestamp: String, 
         )
     }
 }
+internal enum class InboxLevel(val label: String) {
+    Alert("Alerts"), Warning("Warnings"), Info("Info");
+
+    companion object {
+        fun read(value: String) = entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: Info
+    }
+}
+
 internal data class Alert(
     val message: String, val timestamp: String, val source: String,
     val id: String? = null, val version: String? = null, val type: String? = null, val level: String = "Info",
 ) {
-    val important get() = level.equals("Alert", ignoreCase = true)
+    val priority get() = InboxLevel.read(level)
+    val important get() = priority == InboxLevel.Alert
 
     companion object {
         fun read(json: JSONObject) = Alert(
@@ -57,6 +67,8 @@ internal data class Alert(
 internal data class NativeTurn(val mine: Boolean, val text: String, val fromNotification: Boolean)
 internal data class NativeChat(val id: String, val turns: List<NativeTurn>) {
     companion object {
+        fun draft() = NativeChat("android-${UUID.randomUUID().toString().replace("-", "")}", emptyList())
+
         fun read(json: JSONObject) = NativeChat(json.getString("conversation"), json.objects("turns").map {
             NativeTurn(it.getBoolean("mine"), it.getString("text"), it.optBoolean("fromNotification"))
         })
@@ -140,15 +152,19 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
     }
 
     fun openNotice(id: String, version: String): NativeChat =
-        NativeChat.read(JSONObject(request("notifications/inbox/${id.segment()}/${version.segment()}/chat", "{}")))
+        NativeChat.read(JSONObject(request(
+            "notifications/inbox/${id.segment()}/${version.segment()}/chat", "{}", responseTimeout = 45000,
+        )))
 
     fun chats(): List<ChatSummary> = JSONObject(request("ai/conversations")).objects("conversations").map {
         ChatSummary(it.getString("id"), it.getString("title"), it.text("updatedAt"))
     }
 
-    fun newChat(): NativeChat = NativeChat.read(JSONObject(request("ai/conversations", "{}")))
-
     fun chat(id: String): NativeChat = NativeChat.read(JSONObject(request("ai/${id.segment()}")))
+
+    fun deleteChat(id: String) {
+        request("ai/${id.segment()}", method = "DELETE")
+    }
 
     fun send(id: String, text: String): String {
         val body = JSONObject().put("message", text).put("conversation", id).put("remember", true)
