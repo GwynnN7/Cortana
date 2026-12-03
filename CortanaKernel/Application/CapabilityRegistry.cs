@@ -284,16 +284,35 @@ public sealed class CapabilityRegistry
 					(await devices.CommandRaspberry(RaspberryCommand.RunShellCommand, arguments.Text("command"), token)).Match(result => result, error => error),
 				new AiToolParameter("command", "The shell command, running under bash on the Pi", AiParameterType.String, true)),
 
-			Action("SendNotification", "Send the user a message through the dashboard, Telegram or Discord.",
+			Management("GetNotificationInbox", "List recent notifications, including each current ID, version, level and type. Use this before dismissing an item.",
+				(arguments, _, _) => Task.FromResult(string.Join("\n", notifications.Recent(Math.Clamp(arguments.Integer("count", 10), 1, 25))
+					.Select(entry => $"{entry.Level} {entry.Type ?? entry.Source.ToString()} [{entry.Id}/{entry.Version}]: {entry.Message}"))),
+				new AiToolParameter("count", "Number of notifications, up to 25", AiParameterType.Integer, false)),
+
+			Management("DismissNotification", "Dismiss a specific inbox notification using its ID and version. A newer update of the same type stays in the inbox.",
+				(arguments, _, _) =>
+				{
+					string id = arguments.Text("id");
+					string version = arguments.Text("version");
+					if (notifications.Find(id, version) is null) return Task.FromResult("That notification changed or was already dismissed");
+					return Task.FromResult(notifications.Dismiss(id, version) ? "Dismissed" : "Could not save the inbox");
+				},
+				new AiToolParameter("id", "Notification ID from GetNotificationInbox", AiParameterType.String, true),
+				new AiToolParameter("version", "Notification version from GetNotificationInbox", AiParameterType.String, true)),
+
+			Action("SendNotification", "Send a message through the dashboard, Android, Telegram or Discord.",
 				(arguments, _, _) =>
 				{
 					NotificationChannel? channel = arguments.TryEnum("channel", out NotificationChannel parsed) ? parsed : null;
+					NotificationLevel level = arguments.TryEnum("level", out NotificationLevel importance) ? importance : NotificationLevel.Info;
 					return Task.FromResult(notifications
-						.Send(new NotifyRequest(arguments.Text("message"), NotificationSource.Ai, NotificationLevel.Info, channel))
+						.Send(new NotifyRequest(arguments.Text("message"), NotificationSource.Ai, level, channel, arguments.Text("type")))
 						.Match(result => result, error => error));
 				},
 				new AiToolParameter("message", "What to say", AiParameterType.String, true),
-				new AiToolParameter("channel", "Web, Telegram or Discord. Leave empty to use the configured channels", AiParameterType.String, false)),
+				new AiToolParameter("channel", "Web, Android, Telegram or Discord. Leave empty to use the configured channels", AiParameterType.String, false),
+				new AiToolParameter("type", "Stable label for one topic. Reuse it to replace a prior update about that topic", AiParameterType.String, false),
+				new AiToolParameter("level", "Info by default, Warning for a quiet warning, Alert when immediate attention is needed", AiParameterType.String, false)),
 
 			// ---------- management ----------
 			Management("ChangeSetting", "Change one automation setting. On/Off settings accept On, Off or Toggle; the others take a number.",

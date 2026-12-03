@@ -16,28 +16,33 @@ public sealed class NotificationService(
 {
 	private readonly IReadOnlyList<INotificationSink> _sinks = [.. sinks];
 
-	public void Raise(NotificationSource source, string message, NotificationLevel level = NotificationLevel.Info, string? reason = null)
+	public void Raise(NotificationSource source, string message, NotificationLevel level = NotificationLevel.Info, string? reason = null, string? type = null)
 	{
-		var entry = new NotificationEntry(DateTimeOffset.Now, source, level, message, reason);
-
-		log.Add(entry);
 		Log.Write(source.ToString(), message);
-		bus.Publish(new NotificationRaised(entry, entry.Timestamp));
-
-		foreach (INotificationSink sink in _sinks.Where(sink => Wants(sink.Channel, entry.Source)))
-			_ = Deliver(sink, entry);
+		Result<string> result = Publish(new NotificationEntry(DateTimeOffset.UtcNow, source, level, message, reason, Type: type));
+		if (!result.IsOk) Log.Error("Notifications", result.Error);
 	}
 
 	/// Explicit send, used by schedules and by the API, targeting one channel or all of them
 	public Result<string> Send(NotifyRequest request)
 	{
 		if (string.IsNullOrWhiteSpace(request.Message)) return Result.Fail<string>("Nothing to send");
+		if (request.Message.Length > 2000 || request.Type?.Length > 120 || request.Type is { } type && type.Any(char.IsControl))
+			return Result.Fail<string>("Use a type of up to 120 characters and a message of up to 2,000 characters");
+		if (!Enum.IsDefined(request.Source) || !Enum.IsDefined(request.Level) || request.Channel is { } channel && !Enum.IsDefined(channel))
+			return Result.Fail<string>("Unknown notification source, level, or destination");
+		return Publish(new NotificationEntry(DateTimeOffset.UtcNow, request.Source, request.Level, request.Message.Trim(),
+			Type: string.IsNullOrWhiteSpace(request.Type) ? null : request.Type.Trim(), Target: request.Channel));
+	}
 
-		var entry = new NotificationEntry(DateTimeOffset.Now, request.Source, request.Level, request.Message);
-		log.Add(entry);
+	private Result<string> Publish(NotificationEntry pending)
+	{
+		Result<NotificationEntry> saved = log.Add(pending);
+		if (!saved.IsOk) return Result.Fail<string>(saved.Error);
+		NotificationEntry entry = saved.Value;
 		bus.Publish(new NotificationRaised(entry, entry.Timestamp));
 
-		var targets = _sinks.Where(sink => (request.Channel == null || request.Channel == sink.Channel) && Wants(sink.Channel, entry.Source)).ToList();
+		var targets = _sinks.Where(sink => (entry.Target == null || entry.Target == sink.Channel) && Wants(sink.Channel, entry.Source)).ToList();
 		if (targets.Count == 0) return Result.Ok("Logged without delivery");
 
 		foreach (INotificationSink sink in targets) _ = Deliver(sink, entry);
@@ -45,9 +50,22 @@ public sealed class NotificationService(
 		return Result.Ok("Sent");
 	}
 
-	public IReadOnlyList<NotificationEntry> Recent(int limit) => log.Recent(limit);
+	public IReadOnlyList<NotificationEntry> Recent(int limit, NotificationChannel? channel = null) => channel is { } destination
+		? [.. log.Recent().Where(entry => (entry.Target is null || entry.Target == destination) && Wants(destination, entry.Source))
+			.Take(Math.Clamp(limit, 1, 300))]
+		: log.Recent(limit);
 
-	public void Clear() => log.Clear();
+	public NotificationEntry? Find(string id, string version) => log.Find(id, version);
+
+	public bool Dismiss(string id, string version) => Changed(log.Dismiss(id, version));
+
+	public bool Clear() => Changed(log.Clear());
+
+	private bool Changed(bool saved)
+	{
+		if (saved) bus.Publish(new NotificationInboxChanged(DateTimeOffset.UtcNow));
+		return saved;
+	}
 
 	public bool DeliveryEnabled => modules?.IsEnabled(ModuleIds.Notifications) ?? settings.Flag(SettingKey.NotificationsEnabled);
 

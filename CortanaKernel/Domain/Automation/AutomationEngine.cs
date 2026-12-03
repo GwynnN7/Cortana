@@ -29,7 +29,7 @@ public interface IAutomationEffects
 	void Observe(string sensor, double value);
 	void Compute(string composite, double value);
 	void TellComputer(string message);
-	void Notify(NotificationSource source, string message, NotificationLevel level = NotificationLevel.Info, string? reason = null);
+	void Notify(NotificationSource source, string message, string type, NotificationLevel level = NotificationLevel.Info, string? reason = null);
 	void Publish(IDomainEvent domainEvent);
 }
 
@@ -140,7 +140,7 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 		foreach (string device in expired)
 		{
 			effects.Publish(new DeviceHoldChanged(device, null, now));
-			effects.Notify(NotificationSource.Automation, "Automation resumed", reason: $"the hold on {device} expired");
+			effects.Notify(NotificationSource.Automation, "Automation resumed", $"hold:{device}", reason: $"the hold on {device} expired");
 			reevaluate = true;
 		}
 
@@ -195,7 +195,8 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 
 		Record(device.ToString(), "manual override", $"held for {duration.TotalMinutes:0} minutes");
 		effects.Publish(new DeviceHoldChanged(device, now + duration, now));
-		effects.Notify(NotificationSource.Automation, $"Automation held {duration.TotalMinutes:0}m", reason: $"a user action on {device} while automation was in control");
+		effects.Notify(NotificationSource.Automation, $"Automation held {duration.TotalMinutes:0}m", $"hold:{device}",
+			reason: $"a user action on {device} while automation was in control");
 	}
 
 	public void OnAutomationChanged(bool enabled, CommandOrigin origin)
@@ -290,7 +291,7 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 			string name = world.DeviceName(bind.Device);
 			Record(bind.Device, target.ToString(), decision.Reason);
 			effects.SwitchDevice(bind.Device, target, decision.Reason);
-			effects.Notify(NotificationSource.Automation, $"{name} {target.ToString().ToLowerInvariant()}", reason: decision.Reason);
+			effects.Notify(NotificationSource.Automation, $"{name} {target.ToString().ToLowerInvariant()}", $"device:{bind.Device}", reason: decision.Reason);
 		}
 	}
 
@@ -412,12 +413,15 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 			_overrides.Clear();
 		}
 
-		foreach (string device in released) effects.Publish(new DeviceHoldChanged(device, null, now));
+		foreach (string device in released)
+		{
+			effects.Publish(new DeviceHoldChanged(device, null, now));
+			effects.Notify(NotificationSource.Automation, "Automation resumed", $"hold:{device}", reason: reason);
+		}
 
 		if (released.Count > 0)
 		{
 			Record("automation", "resumed", reason);
-			effects.Notify(NotificationSource.Automation, "Automation resumed", reason: reason);
 		}
 
 		if (evaluate) Evaluate();

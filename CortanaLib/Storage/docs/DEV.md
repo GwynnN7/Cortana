@@ -1,6 +1,14 @@
 # Developer guide
 
-[Source map](FILES.md) · [Roadmap](roadmap.md) · [Implementation review](review.md)
+[Requirements](../../../REQUIREMENTS.md) · [Agent instructions](../../../AGENTS.md) · [Source map](FILES.md) · [Roadmap](roadmap.md) · [Implementation review](review.md)
+
+## Current architecture
+
+`CortanaKernel/Program.cs` assembles the HTTP API, application services, domain components, and adapters. `KernelModules` starts and stops optional capabilities while the Kernel is running, including Fabric and the AI interface at `/ai`. Use `/modules` to inspect and change module state. The Pi's Kernel systemd unit currently requests the Web unit. [Module lifecycle requirements](../../../REQUIREMENTS.md#optional-module-lifecycle)
+
+`/health` is a liveness probe. Authenticated `/status` stays available with every optional module off. `/snapshot` reports state from the available modules and the status stream signals when to refresh it. [Core API requirements](../../../REQUIREMENTS.md#core-api)
+
+The TCP listener accepts station sources by ID and uses one reserved desktop source. The desktop project provides both the CLI and the persistent desktop agent. Stations announce channels through the same handshake. The shipped ESP32 sketch supplies sensor readings and declares zero output channels. [Source map](FILES.md)
 
 ## Data flow
 
@@ -28,13 +36,30 @@ Web / bots / CLI ─── HTTP ────┤
 |---|---|
 | Fabric | A channel is identified by source **and** channel name. A device can span channels and channels can have aliases. Any active channel makes the group read On. Stable registration IDs connect history, warnings and binds. |
 | PC power | The machine registration’s `PoweredBy` identifies its supply. Manual Power Off requests a shutdown from the connected agent and starts a 60-second default timer when that agent disconnects. Reconnect or a later overlapping On cancels the cut. Automatic and Room cutoff on the shared feed stay blocked. Legacy null mappings require an explicit supply selection or independent-power declaration. [Power review](review.md#desktop-power) |
-| Presence | Motion can start presence. The desktop can sustain existing presence. Missing or pre-suspend idle information is unknown. A disconnected source loses its readings. Hypridle can report idle transitions through `cortana idle on/off`. |
+| Presence | Motion can start presence. The desktop can sustain existing presence. A missing idle marker is unknown. A disconnected source loses its readings. |
 | Automation | A serialized evaluation applies binds. The one-second tick handles expiries. Manual holds, sleep and fullscreen activity affect decisions. Warning rules use separate firing and clearing margins. |
 | Storage | Under `~/.config/cortana/CortanaKernel/`, JSON holds registrations, channels, rules, settings, schedules, notes, memory, conversations and day summaries. `History/YYYY-MM-DD.csv` has its own header. Adding a metric widens the current day by atomic replacement. New rows include offsets. Summaries exclude ambiguous legacy intervals and gaps longer than 65 minutes. |
 | Compatibility | Seed missing registrations additively. Keep legacy presence-role migration, stable IDs and user-edited triggers. Bind/warning reset is explicit. Settings readers skip retired enum names. Channel beliefs are reasserted on boot. |
 | Assistant | Owner memory is privileged. Untrusted conversations get read-only tools. Volition and morning greeting are separate opt-ins. Quiet is temporary. Daily summaries live in History. Personal recall excludes generated wrap-ups. Narrative composition gets no tools. A local `Prompt.txt` overrides the shipped prompt. |
-| Notifications | Core controls notification delivery globally. Settings filters event sources and destinations. Browsers receive occasional alerts. The Android foreground service maintains the live status notification and private alert stream. |
+| Notifications | The Kernel persists the latest inbox entry for each source and type in `Notifications.json`. Core controls delivery globally, and Settings filters sources and destinations. The Android foreground service maintains live status and promotes Alert-level messages. Android can turn an inbox entry into a chat with that entry as its initial context. |
 | Web | String component parameters need Razor binding, e.g. `Current="@_tab"`. Update the service-worker cache version when changing cached assets. The narrow layout uses the Dashboard More grid for secondary pages. |
+
+## Desk activity with Hypridle
+
+Use a listener dedicated to reporting input. Keep the existing timeout you want for Desk Activity. `ignore_inhibit` applies only to this listener, so Keep Awake can suppress locking and suspend without changing what counts as desk activity.
+
+```ini
+listener {
+    timeout = 300
+    ignore_inhibit = true
+    on-timeout = cortana idle on --input
+    on-resume = cortana idle off --input
+}
+```
+
+Desk Activity follows the most recent `cortana idle` callback. Idle off gives **On** and idle on gives **Off**. Keep Awake changes Caelestia’s idle mode through Quickshell IPC. The input-only listener keeps callbacks running independently of that mode.
+
+`--input` records to `$XDG_RUNTIME_DIR/cortana/idle-input`. The unflagged command writes `idle` in the same directory. With either command, the latest marker wins. Use `ignore_inhibit` on the Hypridle listener to keep its callbacks running during Keep Awake.
 
 ## Verify a change
 

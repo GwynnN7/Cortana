@@ -41,6 +41,7 @@ public sealed record ScheduleTriggered(string Id, string Name, string Outcome, D
 public sealed record ServiceStateChanged(ServiceId Service, bool Running, DateTimeOffset At) : IDomainEvent;
 
 public sealed record NotificationRaised(NotificationEntry Entry, DateTimeOffset At) : IDomainEvent;
+public sealed record NotificationInboxChanged(DateTimeOffset At) : IDomainEvent;
 
 public sealed record ConversationUpdated(string Conversation, DateTimeOffset At) : IDomainEvent;
 

@@ -60,8 +60,8 @@ public sealed class AutomationEffects(
 	public void TellComputer(string message) =>
 		_ = devices.Value.CommandComputer(ComputerCommand.Notify, message, CommandOrigin.Automation);
 
-	public void Notify(NotificationSource source, string message, NotificationLevel level = NotificationLevel.Info, string? reason = null) =>
-		notifications.Raise(source, message, level, reason);
+	public void Notify(NotificationSource source, string message, string type, NotificationLevel level = NotificationLevel.Info, string? reason = null) =>
+		notifications.Raise(source, message, level, reason, type);
 
 	public void Publish(IDomainEvent domainEvent) => bus.Publish(domainEvent);
 }

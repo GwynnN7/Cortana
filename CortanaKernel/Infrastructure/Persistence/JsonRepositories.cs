@@ -1,5 +1,6 @@
 using CortanaKernel.Application;
 using CortanaKernel.Domain.Ai;
+using CortanaKernel.Domain.Notifications;
 using CortanaKernel.Domain.Scheduling;
 using CortanaKernel.Domain.Settings;
 using CortanaKernel.Domain.Fabric;
@@ -26,6 +27,13 @@ public sealed class JsonModuleSettingsRepository : IModuleSettingsRepository
 	public Dictionary<string, bool> Load() => JsonStore.Read<Dictionary<string, bool>>(File) ?? [];
 
 	public bool Save(Dictionary<string, bool> enabled) => JsonStore.Write(File, enabled);
+}
+
+public sealed class JsonNotificationRepository : INotificationRepository
+{
+	private static readonly string File = KernelFiles.Path("Notifications.json");
+	public IReadOnlyList<NotificationEntry> Load() => JsonStore.Read<List<NotificationEntry>>(File) ?? [];
+	public bool Save(IReadOnlyList<NotificationEntry> entries) => JsonStore.Write(File, entries);
 }
 
 public sealed class JsonSettingsRepository : ISettingsRepository

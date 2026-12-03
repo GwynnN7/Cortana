@@ -178,9 +178,10 @@ public sealed class ScheduleService(
 		_ => "it was run"
 	};
 
-	private async Task<Result<string>> Dispatch(ScheduleAction action, CancellationToken token)
+	private async Task<Result<string>> Dispatch(Schedule schedule, CancellationToken token)
 	{
 		CommandOrigin origin = CommandOrigin.Scheduler;
+		ScheduleAction action = schedule.Action;
 
 		switch (action.Type)
 		{
@@ -205,7 +206,7 @@ public sealed class ScheduleService(
 
 			case ScheduleActionType.SendNotification:
 				NotificationChannel? channel = Enum.TryParse(action.Target, true, out NotificationChannel parsed) ? parsed : null;
-				return notifications.Send(new NotifyRequest(action.Value, NotificationSource.Schedule, NotificationLevel.Info, channel));
+				return notifications.Send(new NotifyRequest(action.Value, NotificationSource.Schedule, NotificationLevel.Info, channel, schedule.Id));
 
 			case ScheduleActionType.ControlService:
 				return await services.Control(Enum.Parse<ServiceId>(action.Target, true), Enum.Parse<ServiceAction>(action.Value, true), token);
@@ -227,7 +228,7 @@ public sealed class ScheduleService(
 		try
 		{
 			token.ThrowIfCancellationRequested();
-			result = await Dispatch(schedule.Action, token);
+			result = await Dispatch(schedule, token);
 		}
 		catch (Exception ex)
 		{
@@ -235,9 +236,10 @@ public sealed class ScheduleService(
 		}
 
 		string outcome = result.Match(value => value, error => $"Failed: {error}");
-		notifications.Raise(NotificationSource.Schedule, $"{schedule.Name}: {outcome}",
-			result.IsOk ? NotificationLevel.Info : NotificationLevel.Warning,
-			Why(schedule));
+		if (!result.IsOk || schedule.Action.Type != ScheduleActionType.SendNotification)
+			notifications.Raise(NotificationSource.Schedule, $"{schedule.Name}: {outcome}",
+				result.IsOk ? NotificationLevel.Info : NotificationLevel.Warning,
+				Why(schedule), type: schedule.Id);
 
 		lock (_gate)
 		{

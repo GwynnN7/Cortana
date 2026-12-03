@@ -61,7 +61,7 @@ public sealed class ComputerPresenceService(
 		if (!moved) return;
 
 		notifications.Raise(NotificationSource.Computer, connected ? "Computer Online" : "Computer Offline",
-			reason: connected ? "the desktop agent connected" : "the desktop agent disconnected");
+			reason: connected ? "the desktop agent connected" : "the desktop agent disconnected", type: "desktop-connection");
 		bus.Publish(new ComputerConnectionChanged(connected, DateTimeOffset.Now));
 	}
 }

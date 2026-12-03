@@ -11,9 +11,13 @@ public sealed record AskRequest(
 public sealed record AskResponse(string Reply, string Conversation);
 
 /// One stored turn, as any client would render it
-public sealed record ChatTurn(bool Mine, string Text, DateTimeOffset At);
+public sealed record ChatTurn(bool Mine, string Text, DateTimeOffset At, bool FromNotification = false);
 
 public sealed record ConversationResponse(string Conversation, IReadOnlyList<ChatTurn> Turns);
+
+public sealed record ConversationSummary(string Id, string Title, DateTimeOffset UpdatedAt);
+
+public sealed record ConversationListResponse(IReadOnlyList<ConversationSummary> Conversations);
 
 public static class Conversations
 {

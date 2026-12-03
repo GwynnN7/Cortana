@@ -12,4 +12,4 @@ public sealed record RaspberryRequest(RaspberryCommand Command, string Argument 
 
 public sealed record ServiceRequest(ServiceAction Action);
 
-public sealed record NotifyRequest(string Message, NotificationSource Source = NotificationSource.Kernel, NotificationLevel Level = NotificationLevel.Info, NotificationChannel? Channel = null);
+public sealed record NotifyRequest(string Message, NotificationSource Source = NotificationSource.Kernel, NotificationLevel Level = NotificationLevel.Info, NotificationChannel? Channel = null, string? Type = null);

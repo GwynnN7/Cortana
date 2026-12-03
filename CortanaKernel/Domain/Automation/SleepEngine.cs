@@ -104,7 +104,7 @@ public sealed class SleepEngine(SettingsStore settings, IAutomationWorld world, 
 	{
 		if (!Enabled) return;
 
-		effects.Notify(NotificationSource.Automation, "Night started",
+		effects.Notify(NotificationSource.Automation, "Night started", "time-context",
 			reason: $"the clock reached the configured night hour of {settings.Number(SettingKey.NightHour)}");
 
 		if (Active)
@@ -128,7 +128,7 @@ public sealed class SleepEngine(SettingsStore settings, IAutomationWorld world, 
 		if (world.ComputerConnected)
 		{
 			effects.TellComputer("It's late, you should go to sleep.");
-			effects.Notify(NotificationSource.Automation, "Night, but the computer is on",
+			effects.Notify(NotificationSource.Automation, "Night, but the computer is on", "time-context",
 				reason: "automatic sleep is blocked while the computer is connected, so the computer was told instead");
 			host.Record("sleep", "deferred", "the computer is on, so the computer was notified instead");
 			return;
@@ -145,7 +145,7 @@ public sealed class SleepEngine(SettingsStore settings, IAutomationWorld world, 
 			_entryDueAt = null;
 		}
 
-		effects.Notify(NotificationSource.Automation, "Good morning",
+		effects.Notify(NotificationSource.Automation, "Good morning", "time-context",
 			reason: $"the clock reached the configured morning hour of {settings.Number(SettingKey.MorningHour)}");
 
 		if (!Active)
@@ -254,7 +254,7 @@ public sealed class SleepEngine(SettingsStore settings, IAutomationWorld world, 
 
 		string reason = active ? $"activated by {origin}" : $"ended by {origin}";
 		effects.Publish(new SleepModeChanged(active, automatic, reason, now));
-		effects.Notify(NotificationSource.Sleep, active ? "Sleep mode on" : "Sleep mode off", reason: reason);
+		effects.Notify(NotificationSource.Sleep, active ? "Sleep mode on" : "Sleep mode off", "sleep-mode", reason: reason);
 		host.Record("sleep", active ? "active" : "off", reason);
 
 		host.Reevaluate();

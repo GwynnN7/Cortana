@@ -16,6 +16,7 @@ public static class NotificationSettings
 			[NotificationSource.Schedule] = SettingKey.NotifyFromSchedule,
 			[NotificationSource.Service] = SettingKey.NotifyFromService,
 			[NotificationSource.Ai] = SettingKey.NotifyFromAi,
-			[NotificationSource.Cortana] = SettingKey.NotifyFromCortana
+			[NotificationSource.Cortana] = SettingKey.NotifyFromCortana,
+			[NotificationSource.Jobs] = SettingKey.NotifyFromJobs
 		};
 }

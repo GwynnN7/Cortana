@@ -35,9 +35,11 @@ public sealed class PushService
 	private readonly WarningStore _warnings;
 	private readonly WarningState _warningState;
 	private readonly KernelModules? _modules;
+	private readonly NotificationLog? _inbox;
 
 	public PushService(SettingsStore settings, ActivityRegistry activity, IComputerEndpoint desktop,
-		Fabric fabric, AutomationEngine automation, WarningStore warnings, WarningState warningState, KernelModules? modules = null)
+		Fabric fabric, AutomationEngine automation, WarningStore warnings, WarningState warningState, KernelModules? modules = null,
+		NotificationLog? inbox = null)
 	{
 		_settings = settings;
 		_activity = activity;
@@ -47,6 +49,7 @@ public sealed class PushService
 		_warnings = warnings;
 		_warningState = warningState;
 		_modules = modules;
+		_inbox = inbox;
 		_keys = LoadKeys();
 
 		foreach (PushDeviceRequest device in JsonStore.Read<List<PushDeviceRequest>>(DevicePath) ?? [])
@@ -90,7 +93,9 @@ public sealed class PushService
 	public AndroidStatus ReadAndroidStatus()
 	{
 		bool enabled = DeliveryEnabled && _settings.Flag(SettingKey.NotifyAndroid);
-		return new(enabled, enabled ? StatusLine() : "", DateTimeOffset.UtcNow);
+		string? inboxVersion = _inbox is null ? null : $"{_inbox.Version}:{string.Concat(
+			NotificationSettings.Sources.Values.Select(key => _settings.Flag(key) ? '1' : '0'))}";
+		return new(enabled, enabled ? StatusLine() : "", DateTimeOffset.UtcNow, inboxVersion);
 	}
 
 	public string StatusLine()
@@ -100,26 +105,22 @@ public sealed class PushService
 		var parts = new List<string> { DesktopActivityLabel(connected, activity) };
 
 		AutomationView automation = _modules?.IsEnabled(ModuleIds.Automation) == false ? AutomationService.DisabledView : _automation.View();
-		if (automation.Status == AutomationStatus.Off) parts.Add("Auto off");
-		else if (automation.HoldingUntil.HasValue) parts.Add("Auto held");
-
+		SensorView[] readings = [.. _fabric.Sensors(inStatusOnly: true).Where(sensor => sensor.Available)];
 		string devices = string.Concat(_fabric.RegisteredDevices
 			.Where(device => device.InStatus && _fabric.IsOn(device.Id))
 			.Select(device => device.IconOn));
 		if (activity?.Playing is { Paused: false }) devices += "♪";
+		if (automation.SleepMode) devices += "💤";
+		devices += string.Concat(readings.Where(sensor => sensor.Kind == ReadingKind.Boolean).Select(sensor => sensor.Icon));
 		if (devices.Length > 0) parts.Add(devices);
 
 		string alerts = string.Concat(_warnings.All()
 			.Where(warning => warning is { Enabled: true, InStatus: true } && _warningState.IsActive(warning.Id))
 			.Select(warning => warning.Icon));
-		if (automation.SleepMode) alerts += "💤";
 		if (alerts.Length > 0) parts.Add(alerts);
 
-		string readings = string.Join(' ', _fabric.Sensors(inStatusOnly: true)
-			.Where(sensor => sensor.Available)
-			.Select(sensor => sensor.Kind == ReadingKind.Boolean ? sensor.Icon : sensor.Value + sensor.Unit)
-			.Where(reading => !string.IsNullOrWhiteSpace(reading)));
-		if (readings.Length > 0) parts.Add(readings);
+		if (readings.FirstOrDefault(sensor => sensor.Sensor == SensorIds.Temperature) is { } temperature)
+			parts.Add(temperature.Value + temperature.Unit);
 
 		return string.Join(" · ", parts);
 	}

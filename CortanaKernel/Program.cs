@@ -68,6 +68,7 @@ builder.Services.AddSingleton<IVolitionRepository, JsonVolitionRepository>();
 builder.Services.AddSingleton<VolitionStore>();
 builder.Services.AddSingleton<VolitionService>();
 builder.Services.AddSingleton<NotificationLog>();
+builder.Services.AddSingleton<INotificationRepository, JsonNotificationRepository>();
 builder.Services.AddSingleton<SettingsStore>();
 builder.Services.AddSingleton<AiSettingsStore>();
 builder.Services.AddSingleton<DayNightClock>();

@@ -13,7 +13,8 @@ public enum ApiAccess
 {
 	Public,
 	ReadOnly,
-	Sensitive
+	Sensitive,
+	NotificationIngest
 }
 
 public sealed record ApiAccessMetadata(ApiAccess Access);
@@ -64,12 +65,19 @@ public static class ApiKeyMiddleware
 {
 	public static IApplicationBuilder UseCortanaApiAccess(this IApplicationBuilder app, ApiKeyGate gate)
 	{
+		var producer = new ApiKeyGate(CortanaEnvironment.Read("CORTANA_NOTIFICATION_KEY"));
 		return app.Use(async (context, next) =>
 		{
 			Endpoint? endpoint = context.GetEndpoint();
 			ApiAccess access = ApiAccessExtensions.For(endpoint);
 
 			if (endpoint is null || access == ApiAccess.Public || HttpMethods.IsOptions(context.Request.Method))
+			{
+				await next(context);
+				return;
+			}
+			if (access == ApiAccess.NotificationIngest &&
+				context.Request.Headers.TryGetValue("X-Api-Key", out StringValues notificationKey) && producer.Matches(notificationKey))
 			{
 				await next(context);
 				return;

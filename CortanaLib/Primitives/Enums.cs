@@ -102,7 +102,8 @@ public enum NotificationSource
 	Schedule,
 	Service,
 	Ai,
-	Cortana
+	Cortana,
+	Jobs
 }
 
 public enum NotificationChannel
@@ -150,7 +151,8 @@ public enum SettingKey
 	NotifyFromSchedule,
 	NotifyFromService,
 	NotifyFromAi,
-	NotifyFromCortana
+	NotifyFromCortana,
+	NotifyFromJobs
 }
 
 public enum VideoQuality

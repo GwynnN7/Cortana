@@ -311,7 +311,8 @@ public sealed class DeviceService(
 				}
 
 				notifications.Raise(NotificationSource.Computer, $"{feed.Name} switched off",
-					reason: $"The desktop stayed disconnected for {grace.TotalSeconds:0} seconds after the shutdown request");
+					reason: $"The desktop stayed disconnected for {grace.TotalSeconds:0} seconds after the shutdown request",
+					type: "desktop-supply-shutdown");
 			}
 			catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
 			{
@@ -321,7 +322,7 @@ public sealed class DeviceService(
 			{
 				Log.Error("Devices", $"The shutdown sequence failed: {ex.Message}");
 				notifications.Raise(NotificationSource.Computer, $"Could not finish switching {feed.Name} off",
-					NotificationLevel.Warning, ex.Message);
+					NotificationLevel.Warning, ex.Message, type: "desktop-supply-shutdown");
 			}
 			finally
 			{

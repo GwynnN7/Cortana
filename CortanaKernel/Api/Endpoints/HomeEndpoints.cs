@@ -130,7 +130,7 @@ public static class HomeEndpoints
 
 			AndroidStatus current = readStatus();
 			if (displayed is null || displayed.StatusLine != current.StatusLine
-				|| displayed.Enabled != current.Enabled || pending.Count > 0)
+				|| displayed.Enabled != current.Enabled || displayed.InboxVersion != current.InboxVersion || pending.Count > 0)
 			{
 				await Send(context, "status", current, token);
 				displayed = current;

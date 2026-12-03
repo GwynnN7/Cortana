@@ -1,5 +1,6 @@
 using CortanaLib.Primitives;
 using CortanaKernel.Application;
+using CortanaKernel.Infrastructure.Ai;
 using CortanaKernel.Infrastructure.Push;
 using CortanaLib.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -11,6 +12,27 @@ public static class NotificationEndpoints
 	public static void MapNotificationEndpoints(this IEndpointRouteBuilder app)
 	{
 		RouteGroupBuilder group = app.MapGroup("/notifications").WithTags("Notifications");
+
+		group.MapPost("/incoming", (IncomingNotification body, NotificationService inbox, HttpRequest request) =>
+				string.IsNullOrWhiteSpace(body.Type) ? ApiResults.BadRequest(request, "A notification type is required")
+					: ApiResults.From(request, inbox.Send(new NotifyRequest(body.Message, NotificationSource.Jobs, body.Level, Type: body.Type))))
+			.Access(ApiAccess.NotificationIngest).WithSummary("Posts a job update using the notification-only key");
+
+		group.MapGet("/inbox", (NotificationChannel? channel, NotificationService inbox) =>
+				ApiResults.Json(new NotificationListResponse(inbox.Recent(300, channel))))
+			.Access(ApiAccess.ReadOnly).Produces<NotificationListResponse>();
+
+		group.MapDelete("/inbox/{id}/{version}", (string id, string version, NotificationService inbox, HttpRequest request) =>
+				!IsNoticeId(id, version) ? ApiResults.BadRequest(request, "Invalid notification ID")
+					: inbox.Dismiss(id, version) ? ApiResults.Message(request, "Dismissed")
+					: ApiResults.Unavailable(request, "Could not save inbox"))
+			.Access(ApiAccess.Sensitive);
+
+		group.MapPost("/inbox/{id}/{version}/chat", async (string id, string version, NotificationService inbox, AiService ai,
+				HttpRequest request, CancellationToken token) =>
+				!IsNoticeId(id, version) ? ApiResults.BadRequest(request, "Invalid notification ID")
+					: ApiResults.From(request, await ai.OpenNotification(id, version, inbox, token), _ => "Chat opened"))
+			.WithMetadata(new ModuleAccess(AiModule.Key)).Access(ApiAccess.Sensitive).Produces<ConversationResponse>();
 
 		group.MapGet("", (int? limit, NotificationService notifications, HttpRequest request) =>
 			{
@@ -31,10 +53,7 @@ public static class NotificationEndpoints
 			.Access(ApiAccess.ReadOnly).WithSummary("Live status for the Android notification").Produces<AndroidStatus>();
 
 		group.MapDelete("", (NotificationService notifications, HttpRequest request) =>
-			{
-				notifications.Clear();
-				return ApiResults.Message(request, "Cleared");
-			})
+				notifications.Clear() ? ApiResults.Message(request, "Cleared") : ApiResults.Unavailable(request, "Could not save inbox"))
 			.Access(ApiAccess.Sensitive).WithSummary("Empties the activity log");
 
 		group.MapPost("", (NotifyRequest body, NotificationService notifications, HttpRequest request) =>
@@ -78,4 +97,6 @@ public static class NotificationEndpoints
 			})
 			.Access(ApiAccess.Sensitive).WithSummary("Sends a test alert to every registered browser");
 	}
+
+	private static bool IsNoticeId(string id, string version) => Guid.TryParseExact(id, "N", out _) && Guid.TryParseExact(version, "N", out _);
 }

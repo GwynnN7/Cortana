@@ -11,6 +11,12 @@ public static class AiEndpoints
 	{
 		RouteGroupBuilder group = app.MapGroup("/ai").WithTags("AI").WithMetadata(new ModuleAccess(AiModule.Key));
 
+		group.MapGet("/conversations", (AiService ai) => ApiResults.Json(new ConversationListResponse(ai.NativeChats())))
+			.Access(ApiAccess.ReadOnly).Produces<ConversationListResponse>();
+		group.MapPost("/conversations", (AiService ai, HttpRequest request) =>
+				ApiResults.From(request, ai.NewNativeChat(), _ => "Chat created"))
+			.Access(ApiAccess.Sensitive).Produces<ConversationResponse>();
+
 		group.MapPost("", async (AskRequest body, AiService ai, HttpRequest request, CancellationToken token) =>
 			{
 				if (!ai.IsConfigured) return ApiResults.Unavailable(request, "No language model is configured");

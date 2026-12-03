@@ -81,7 +81,7 @@ public sealed class SensorService(
 		bus.Publish(new SensorAvailabilityChanged(online, DateTimeOffset.Now));
 		notifications.Raise(NotificationSource.Sensors, online ? $"{name} online" : $"{name} offline",
 			online ? NotificationLevel.Info : NotificationLevel.Warning,
-			online ? $"{name} reconnected and sent a reading" : $"{name} stopped sending readings");
+			online ? $"{name} reconnected and sent a reading" : $"{name} stopped sending readings", type: $"availability:{source}");
 	}
 
 	public void EvaluateWarnings(DateTimeOffset now)
@@ -105,7 +105,7 @@ public sealed class SensorService(
 			{
 				state.Raise(warning.Id, now);
 				notifications.Raise(NotificationSource.Warnings, warning.Message, warning.Level,
-					WarningRules.Explain(warning, fabric.Read, fabric.Sensor));
+					WarningRules.Explain(warning, fabric.Read, fabric.Sensor), type: warning.Id);
 				bus.Publish(new WarningStateChanged(warning.Id, true, now));
 				continue;
 			}
@@ -114,7 +114,7 @@ public sealed class SensorService(
 			{
 				state.Clear(warning.Id);
 				notifications.Raise(NotificationSource.Warnings, $"{warning.Name} back to normal",
-					reason: WarningRules.Explain(warning, fabric.Read, fabric.Sensor));
+					reason: WarningRules.Explain(warning, fabric.Read, fabric.Sensor), type: warning.Id);
 				bus.Publish(new WarningStateChanged(warning.Id, false, now));
 			}
 		}
