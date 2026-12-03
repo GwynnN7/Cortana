@@ -7,7 +7,7 @@
 
     <div class="field-row history-controls">
         <label>Reading
-        <select @bind="_metric" @bind:after="Reset">
+        <select aria-label="Reading" @bind="_metric" @bind:after="Reset">
             @foreach (string metric in Metrics)
             {
                 <option value="@metric">@Pretty(metric)</option>
@@ -15,7 +15,7 @@
         </select>
         </label>
         <label>Period
-        <select @bind="_hours" @bind:after="Reset">
+        <select aria-label="Period" @bind="_hours" @bind:after="Reset">
             <option value="6">6 hours</option>
             <option value="12">12 hours</option>
             <option value="24">24 hours</option>
@@ -27,9 +27,9 @@
         @if (HasSensorBounds)
         {
             <label>Scale
-                <select @bind="_sensorScale">
-                    <option value="false">Fit readings</option>
-                    <option value="true">Sensor range</option>
+                <select aria-label="Scale" @bind="_scale">
+                    <option value="@ChartScale.Fit">Fit readings</option>
+                    <option value="@ChartScale.Sensor">Sensor range</option>
                 </select>
             </label>
         }
@@ -55,7 +55,8 @@
     }
     else if (_series is not null)
     {
-        <HistoryChart Series="_series" Min="Bounds().Low" Max="Bounds().High" Binary="IsBinary"/>
+        var (low, high) = Bounds();
+        <HistoryChart Series="_series" Min="low" Max="high" Binary="IsBinary"/>
     }
 </section>
 
@@ -71,10 +72,11 @@
     private bool _loading;
     private int _offset;
     private int _retentionDays = 180;
-    private bool _sensorScale;
+    private enum ChartScale { Fit, Sensor }
+    private ChartScale _scale;
     private DateTimeOffset _anchor = DateTimeOffset.Now;
 
-    private int MaxOffset => Math.Max(1, (_retentionDays * 24 + _hours - 1) / _hours);
+    private int MaxOffset => (_retentionDays * 24 - 1) / _hours;
     private DateTimeOffset? Until => _offset == 0 ? null : _anchor.AddHours(-(double)_hours * _offset);
 
     private string Window
@@ -102,7 +104,7 @@
     {
         if (IsBinary) return (0, 1);
         SensorView? sensor = Registered(_metric);
-        return _sensorScale && HasSensorBounds ? (sensor?.Min, sensor?.Max) : (null, null);
+        return _scale == ChartScale.Sensor && HasSensorBounds ? (sensor?.Min, sensor?.Max) : (null, null);
     }
 
     /// The series the Kernel records itself, which are not registered sensors and so have no name to

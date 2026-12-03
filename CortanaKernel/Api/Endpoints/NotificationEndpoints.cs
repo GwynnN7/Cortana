@@ -16,7 +16,7 @@ public static class NotificationEndpoints
 		group.MapPost("/incoming", (IncomingNotification body, NotificationService inbox, HttpRequest request) =>
 				string.IsNullOrWhiteSpace(body.Type) ? ApiResults.BadRequest(request, "A notification type is required")
 					: ApiResults.From(request, inbox.Send(new NotifyRequest(body.Message, NotificationSource.Jobs, body.Level, Type: body.Type))))
-			.Access(ApiAccess.NotificationIngest).WithSummary("Posts a job update using the notification-only key");
+			.Access(ApiAccess.Sensitive).WithSummary("Posts a job update");
 
 		group.MapGet("/inbox", (NotificationChannel? channel, NotificationService inbox) =>
 				ApiResults.Json(new NotificationListResponse(inbox.Recent(300, channel))))

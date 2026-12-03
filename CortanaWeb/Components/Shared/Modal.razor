@@ -1,7 +1,7 @@
 @inject IJSRuntime Js
 @implements IAsyncDisposable
 
-<dialog class="modal" aria-labelledby="@_heading" @ref="_dialog">
+<dialog id="@Id" class="modal @Class" aria-labelledby="@_heading" @ref="_dialog">
     @if (Open)
     {
         <header class="modal-head">
@@ -19,6 +19,9 @@
 @code {
     [Parameter] public bool Open { get; set; }
     [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? VisibleWhen { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment? Footer { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
@@ -32,8 +35,8 @@
     {
         if (_visible == Open) return;
         _module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./modal.js");
-        await _module.InvokeVoidAsync("setOpen", _dialog, Open);
         _visible = Open;
+        await _module.InvokeVoidAsync("setOpen", _dialog, _visible, VisibleWhen);
     }
 
     public async ValueTask DisposeAsync()

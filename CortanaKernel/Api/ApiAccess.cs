@@ -13,8 +13,7 @@ public enum ApiAccess
 {
 	Public,
 	ReadOnly,
-	Sensitive,
-	NotificationIngest
+	Sensitive
 }
 
 public sealed record ApiAccessMetadata(ApiAccess Access);
@@ -65,7 +64,6 @@ public static class ApiKeyMiddleware
 {
 	public static IApplicationBuilder UseCortanaApiAccess(this IApplicationBuilder app, ApiKeyGate gate)
 	{
-		var producer = new ApiKeyGate(CortanaEnvironment.Read("CORTANA_NOTIFICATION_KEY"));
 		return app.Use(async (context, next) =>
 		{
 			Endpoint? endpoint = context.GetEndpoint();
@@ -76,13 +74,6 @@ public static class ApiKeyMiddleware
 				await next(context);
 				return;
 			}
-			if (access == ApiAccess.NotificationIngest &&
-				context.Request.Headers.TryGetValue("X-Api-Key", out StringValues notificationKey) && producer.Matches(notificationKey))
-			{
-				await next(context);
-				return;
-			}
-
 			if (!gate.IsConfigured)
 			{
 				await Deny(context, StatusCodes.Status503ServiceUnavailable, "CORTANA_API_KEY is not configured on the server, so this route is disabled");

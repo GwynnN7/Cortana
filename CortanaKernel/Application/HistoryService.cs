@@ -45,6 +45,7 @@ public sealed class HistoryService(
 		if (points.Count == 0)
 			return Result.Ok(new HistorySeries(wanted, Unit(wanted), 0, 0, 0, 0, from, to, []));
 
+		var (samples, segmentStarts) = ChartSamples(points);
 		return Result.Ok(new HistorySeries(
 			wanted,
 			Unit(wanted),
@@ -54,7 +55,8 @@ public sealed class HistoryService(
 			Math.Round(points.Average(point => point.Value), 1),
 			from,
 			to,
-			Thin(points)));
+			samples,
+			segmentStarts));
 	}
 
 	public Result<AnalysisResult> Analyse(AnalysisRequest request)
@@ -389,11 +391,30 @@ public sealed class HistoryService(
 
 	private static double Percent(double used, double total) => total > 0 ? Math.Round(used / total * 100, 1) : 0;
 
-	private static IReadOnlyList<HistoryPoint> Thin(IReadOnlyList<HistoryPoint> points)
+	private (IReadOnlyList<HistoryPoint> Samples, IReadOnlyList<int> SegmentStarts) ChartSamples(IReadOnlyList<HistoryPoint> points)
 	{
-		if (points.Count <= MaxSamples) return points;
+		int count = Math.Min(points.Count, MaxSamples);
+		double step = (points.Count - 1d) / Math.Max(1, count - 1);
+		var samples = new List<HistoryPoint>(count) { points[0] };
+		var segmentStarts = new List<int>();
+		TimeSpan gapLimit = TimeSpan.FromMinutes(Math.Clamp(3 * aiSettings.Integer(AiSettingKey.HistorySampleMinutes), 2, 65));
 
-		int step = (int)Math.Ceiling(points.Count / (double)MaxSamples);
-		return [.. points.Where((_, index) => index % step == 0)];
+		// Check the original intervals so downsampling neither creates nor hides a gap.
+		var previous = 0;
+		for (var sample = 1; sample < count; sample++)
+		{
+			int index = (int)Math.Round(sample * step);
+			for (int raw = previous + 1; raw <= index; raw++)
+			{
+				if (points[raw].At - points[raw - 1].At <= gapLimit) continue;
+				segmentStarts.Add(sample);
+				break;
+			}
+
+			samples.Add(points[index]);
+			previous = index;
+		}
+
+		return (samples, segmentStarts);
 	}
 }

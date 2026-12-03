@@ -14,56 +14,62 @@
 @if (_tab == "sources")
 {
     <section class="section">
-        <header class="section-head">
-            <h2>Sources</h2>
-            <span class="badge">@_sources.Count</span>
-        </header>
+        <header class="section-head"><h2>Sources</h2></header>
 
-        <div class="memory-list">
-            @foreach (SourceView source in _sources)
-            {
-                <article class="memory">
-                    <div class="memory-main">
-                        <span class="memory-text">@SourceName(source.Id)</span>
-                        <span class="memory-meta">
-                            @source.Kind.ToString().ToLower() · @source.Outputs outputs · @source.Inputs inputs
-                            @if (source.LastSeen is { } seen)
-                            {
-                                <text> · seen @seen.ToString("HH:mm")</text>
-                            }
-                        </span>
-                    </div>
-                    <span class="badge @(source.State == SourceState.Online ? "badge-ok" : "badge-bad")">@source.State.ToString().ToLower()</span>
-                </article>
-            }
-        </div>
+        @if (SourceIdsShown.Count == 0)
+        {
+            <p class="section-hint">No sources</p>
+        }
 
-    </section>
-
-    @foreach (var source in _channels.GroupBy(channel => channel.Source).OrderBy(group => group.Key))
-    {
-        <section class="section">
-            <header class="section-head"><h2>@SourceName(source.Key)</h2></header>
-            <div class="channel-groups">
-                @foreach (var direction in source.GroupBy(channel => channel.IsOutput).OrderByDescending(group => group.Key))
-                {
-                    <div class="channel-group">
-                        <h3>@(direction.Key ? "Outputs" : "Inputs")</h3>
-                        @foreach (ChannelView channel in direction.OrderBy(channel => channel.Channel))
+        @foreach (string id in SourceIdsShown)
+        {
+            SourceView? source = Source(id);
+            <section class="hardware-group" @key="id">
+                <header class="hardware-group-head">
+                    <h3><span aria-hidden="true">@SourceIcon(id)</span> @SourceName(id)</h3>
+                    @if (source?.State == SourceState.Online)
+                    {
+                        <span class="badge badge-ok">Online</span>
+                    }
+                    else
+                    {
+                        <span class="badge badge-bad">Offline</span>
+                        @if (source?.LastSeen is { } seen)
                         {
-                            <div class="channel-row">
-                                <span>@channel.Channel</span>
-                                @if (channel.Registered)
+                            <span class="memory-meta">Last seen @seen.ToString("dd MMM, HH:mm")</span>
+                        }
+                    }
+                </header>
+
+                <div class="channel-groups">
+                    @foreach (var direction in _channels.Where(channel => SameSource(channel.Source, id))
+                        .GroupBy(channel => channel.IsOutput).OrderByDescending(group => group.Key))
+                    {
+                        <div class="channel-group">
+                            <h4>@(direction.Key ? "Outputs" : "Inputs")</h4>
+                            <div class="hardware-channel-list">
+                                @foreach (ChannelView channel in direction.OrderBy(channel => channel.Channel, StringComparer.OrdinalIgnoreCase))
                                 {
-                                    <span class="memory-meta">@channel.RegisteredAs</span>
+                                    <article class="memory hardware-channel" @key="channel.Channel">
+                                        <span class="hardware-channel-icon" aria-hidden="true">@(channel.IsOutput ? "🔌" : "🔵")</span>
+                                        <div class="memory-main">
+                                            <span class="memory-text">@channel.Channel</span>
+                                            <span class="memory-meta">@(channel.Registered ? channel.RegisteredAs : "Unassigned")</span>
+                                        </div>
+                                    </article>
                                 }
                             </div>
-                        }
-                    </div>
+                        </div>
+                    }
+                </div>
+
+                @if (!_channels.Any(channel => SameSource(channel.Source, id)))
+                {
+                    <p class="section-hint">No channels reported</p>
                 }
-            </div>
-        </section>
-    }
+            </section>
+        }
+    </section>
 }
 else if (_tab == "devices")
 {
@@ -74,38 +80,52 @@ else if (_tab == "devices")
             <button class="btn btn-small" disabled="@_busy" @onclick="() => Open(Form.Device)">New device</button>
         </header>
 
-        <div class="memory-list">
-            @foreach (VirtualDevice device in _registered.Devices)
-            {
-                <article class="memory">
-                    <div class="memory-main">
-                        <span class="memory-text">@device.IconOn @device.Name</span>
-                        <span class="memory-meta">
-                            @string.Join(", ", device.Channels.Select(channel => $"{channel.Source}/{channel.Channel}"))
-                            @if (device.InStatus)
-                            {
-                                <text> · status line</text>
-                            }
-                        </span>
-                    </div>
-                    <div class="btn-row wrap">
-                        <button class="btn btn-small" disabled="@_busy" @onclick="() => Edit(device)">Edit</button>
-                        <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Remove(device.Id)">Remove</button>
-                    </div>
+        @if (_registered.Devices.Count == 0)
+        {
+            <p class="section-hint">No devices registered</p>
+        }
 
-                    @if (_confirming == device.Id)
+        @foreach (var group in _registered.Devices.GroupBy(DeviceSource, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => SourceName(group.Key), StringComparer.OrdinalIgnoreCase))
+        {
+            <section class="hardware-group" @key="group.Key">
+                <header class="hardware-group-head">
+                    <h3><span aria-hidden="true">@SourceIcon(group.Key)</span> @SourceName(group.Key)</h3>
+                </header>
+                <div class="memory-list">
+                    @foreach (VirtualDevice device in group.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
                     {
-                        <div class="memory-edit">
-                            <span class="memory-meta is-suspended">Also removes @string.Join(" and ", Cascade(device.Id))</span>
-                            <div class="btn-row">
-                                <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Remove(device.Id)">Confirm</button>
-                                <button class="btn btn-small" disabled="@_busy" @onclick="() => _confirming = null">Keep</button>
+                        <article class="memory" @key="device.Id">
+                            <div class="memory-main">
+                                <span class="memory-text">@device.IconOn @device.Name</span>
+                                <span class="memory-meta">
+                                    @string.Join(", ", device.Channels.Select(channel => $"{SourceName(channel.Source)} · {channel.Channel}"))
+                                    @if (device.InStatus)
+                                    {
+                                        <text> · status line</text>
+                                    }
+                                </span>
                             </div>
-                        </div>
+                            <div class="btn-row wrap">
+                                <button class="btn btn-small" disabled="@_busy" @onclick="() => Edit(device)">Edit</button>
+                                <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Remove(device.Id)">Remove</button>
+                            </div>
+
+                            @if (_confirming == device.Id)
+                            {
+                                <div class="memory-edit">
+                                    <span class="memory-meta is-suspended">Also removes @string.Join(" and ", Cascade(device.Id))</span>
+                                    <div class="btn-row">
+                                        <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Remove(device.Id)">Confirm</button>
+                                        <button class="btn btn-small" disabled="@_busy" @onclick="() => _confirming = null">Keep</button>
+                                    </div>
+                                </div>
+                            }
+                        </article>
                     }
-                </article>
-            }
-        </div>
+                </div>
+            </section>
+        }
     </section>
 }
 else if (_tab == "sensors")
@@ -117,46 +137,60 @@ else if (_tab == "sensors")
             <button class="btn btn-small" disabled="@_busy" @onclick="() => Open(Form.Sensor)">New sensor</button>
         </header>
 
-        <div class="memory-list">
-            @foreach (VirtualSensor sensor in _registered.Sensors)
-            {
-                <article class="memory">
-                    <div class="memory-main">
-                        <span class="memory-text">@sensor.IconHigh @sensor.Name</span>
-                        <span class="memory-meta">
-                            @sensor.Source/@sensor.Channel @sensor.Unit
-                            @if (sensor is { Min: not null, Max: not null })
-                            {
-                                <text> · @sensor.Min–@sensor.Max</text>
-                            }
-                            @if (sensor.Offset != 0)
-                            {
-                                <text> · offset @sensor.Offset</text>
-                            }
-                            @if (sensor.InStatus)
-                            {
-                                <text> · status line</text>
-                            }
-                        </span>
-                    </div>
-                    <div class="btn-row wrap">
-                        <button class="btn btn-small" disabled="@_busy" @onclick="() => Edit(sensor)">Edit</button>
-                        <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Remove(sensor.Id)">Remove</button>
-                    </div>
+        @if (_registered.Sensors.Count == 0)
+        {
+            <p class="section-hint">No sensors registered</p>
+        }
 
-                    @if (_confirming == sensor.Id)
+        @foreach (var group in _registered.Sensors.GroupBy(sensor => sensor.Source, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => SourceName(group.Key), StringComparer.OrdinalIgnoreCase))
+        {
+            <section class="hardware-group" @key="group.Key">
+                <header class="hardware-group-head">
+                    <h3><span aria-hidden="true">@SourceIcon(group.Key)</span> @SourceName(group.Key)</h3>
+                </header>
+                <div class="memory-list">
+                    @foreach (VirtualSensor sensor in group.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
                     {
-                        <div class="memory-edit">
-                            <span class="memory-meta is-suspended">Also removes @string.Join(" and ", Cascade(sensor.Id))</span>
-                            <div class="btn-row">
-                                <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Remove(sensor.Id)">Confirm</button>
-                                <button class="btn btn-small" disabled="@_busy" @onclick="() => _confirming = null">Keep</button>
+                        <article class="memory" @key="sensor.Id">
+                            <div class="memory-main">
+                                <span class="memory-text">@sensor.IconHigh @sensor.Name</span>
+                                <span class="memory-meta">
+                                    @sensor.Channel @sensor.Unit
+                                    @if (sensor is { Min: not null, Max: not null })
+                                    {
+                                        <text> · @sensor.Min–@sensor.Max</text>
+                                    }
+                                    @if (sensor.Offset != 0)
+                                    {
+                                        <text> · offset @sensor.Offset</text>
+                                    }
+                                    @if (sensor.InStatus)
+                                    {
+                                        <text> · status line</text>
+                                    }
+                                </span>
                             </div>
-                        </div>
+                            <div class="btn-row wrap">
+                                <button class="btn btn-small" disabled="@_busy" @onclick="() => Edit(sensor)">Edit</button>
+                                <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Remove(sensor.Id)">Remove</button>
+                            </div>
+
+                            @if (_confirming == sensor.Id)
+                            {
+                                <div class="memory-edit">
+                                    <span class="memory-meta is-suspended">Also removes @string.Join(" and ", Cascade(sensor.Id))</span>
+                                    <div class="btn-row">
+                                        <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Remove(sensor.Id)">Confirm</button>
+                                        <button class="btn btn-small" disabled="@_busy" @onclick="() => _confirming = null">Keep</button>
+                                    </div>
+                                </div>
+                            }
+                        </article>
                     }
-                </article>
-            }
-        </div>
+                </div>
+            </section>
+        }
 
     </section>
 
@@ -755,9 +789,46 @@ else
         if (!_picked.Contains(channel)) _picked.Add(channel);
     }
 
-    private string SourceName(string id) =>
-        id == SourceIds.Computer ? "Computer" : id == SourceIds.Raspberry ? "Raspberry Pi"
-            : _sources.FirstOrDefault(source => source.Id == id)?.Name ?? id;
+    private IReadOnlyList<string> SourceIdsShown =>
+        [.. _sources.Select(source => source.Id).Concat(_channels.Select(channel => channel.Source))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(id => SourceName(id), StringComparer.OrdinalIgnoreCase)];
+
+    private static bool SameSource(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private SourceView? Source(string id) =>
+        State.Snapshot?.Sources.FirstOrDefault(source => SameSource(source.Id, id))
+        ?? _sources.FirstOrDefault(source => SameSource(source.Id, id));
+
+    private static string? DeviceSource(VirtualDevice device)
+    {
+        string[] sources = [.. device.Channels.Select(channel => channel.Source).Distinct(StringComparer.OrdinalIgnoreCase)];
+        return sources.Length switch { 0 => "", 1 => sources[0], _ => null };
+    }
+
+    private string SourceName(string? id) => id switch
+    {
+        null => "Multiple sources",
+        "" => "Unassigned",
+        SourceIds.Computer => "Computer",
+        SourceIds.Raspberry => "Raspberry Pi",
+        SourceIds.Kernel => "Cortana",
+        _ => Source(id)?.Name ?? id
+    };
+
+    private string SourceIcon(string? id) => id switch
+    {
+        null => "🔗",
+        SourceIds.Computer => "🖥️",
+        SourceIds.Raspberry => "🍓",
+        SourceIds.Kernel => "🧠",
+        _ => Source(id)?.Kind switch
+        {
+            SourceKind.Station => "📡",
+            SourceKind.Board => "🔌",
+            SourceKind.Computer => "🖥️",
+            _ => "◇"
+        }
+    };
 
     // ---------- names ----------
 

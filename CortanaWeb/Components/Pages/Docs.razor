@@ -1,49 +1,68 @@
 @page "/docs"
 @attribute [Authorize(Policy = WebAuth.Policy)]
-@rendermode InteractiveServer
 
 <PageTitle>Docs</PageTitle>
 
 <h1>Docs</h1>
 
 <section class="section">
-    <header class="section-head">
-        <h2>API</h2>
-    </header>
+    <header class="section-head"><h2>How Cortana fits together</h2></header>
 
-    <p class="section-hint">Browse Kernel routes and request bodies. For a terminal-friendly response, send <code>Accept: text/plain</code>.</p>
-
-    <div class="btn-row btn-row-spaced">
-        <a class="btn" href="/api/scalar/v1" target="_blank" rel="noopener">Open the API reference</a>
-        <a class="btn btn-ghost" href="/api/openapi/v1.json" target="_blank" rel="noopener">OpenAPI document</a>
+    <div class="architecture-flow">
+        <article class="architecture-card">
+            <h3>Clients</h3>
+            <p>Web, Android, Telegram, Discord, and the desktop CLI.</p>
+            <span class="architecture-link">HTTP API</span>
+        </article>
+        <span class="architecture-arrow" aria-hidden="true">↔</span>
+        <article class="architecture-card architecture-kernel">
+            <h3>Kernel</h3>
+            <p>Runs on the Pi. Owns the house state, rules, and optional modules.</p>
+            <a href="/core">Manage modules</a>
+        </article>
+        <span class="architecture-arrow" aria-hidden="true">↔</span>
+        <article class="architecture-card">
+            <h3>Hardware</h3>
+            <p>ESP32 stations, the Pi’s GPIO, and the desktop agent.</p>
+            <span class="architecture-link">TCP and GPIO</span>
+        </article>
     </div>
+
+    <p class="architecture-library"><code>CortanaLib</code> shares contracts, utilities, and the .NET API client across the Kernel and its clients.</p>
 </section>
 
 <section class="section">
-    <header class="section-head">
-        <h2>Using the house</h2>
-    </header>
+    <header class="section-head"><h2>Kernel modules</h2></header>
 
-    <div class="docs-grid">
-        @foreach ((string title, string body) in Notes)
-        {
-            <article class="docs-note">
-                <strong>@title</strong>
-                <span>@body</span>
-            </article>
-        }
-    </div>
+    <dl class="architecture-modules">
+        <div><dt><a href="/hardware">Fabric</a></dt><dd>Connects sources and maps their channels to named devices and sensors.</dd></div>
+        <div><dt>Automation</dt><dd>Runs binds and handles room presence, night, and sleep.</dd></div>
+        <div><dt><a href="/sensors">History</a></dt><dd>Records readings for graphs and daily summaries.</dd></div>
+        <div><dt>Schedules</dt><dd>Runs actions at a set time or when an event happens.</dd></div>
+        <div><dt>Warnings and notifications</dt><dd>Warnings watch conditions. Notifications keep and deliver the latest updates.</dd></div>
+        <div><dt>AI and memory</dt><dd>Chat uses Kernel tools. Memory keeps facts and preferences for Cortana to recall.</dd></div>
+        <div><dt><a href="/notes">Notes</a></dt><dd>Keeps things you want to jot down or follow up on.</dd></div>
+        <div><dt>Volition</dt><dd>Lets Cortana start a conversation or send a greeting.</dd></div>
+    </dl>
 </section>
 
-@code {
-    private static readonly (string Title, string Body)[] Notes =
-    [
-        ("Devices and sensors", "In Hardware, register a device or sensor on a channel reported by the station, desktop or Pi. Devices sharing an output switch together."),
-        ("Binds and presence", "A bind lets readings control a device. For room presence, motion can start the timer and activity at the desk can keep it running."),
-        ("Warnings", "Set thresholds and a cooldown in Hardware. Separate firing and clearing thresholds keep alerts stable near a boundary."),
-        ("Desktop", "Open the computer panel for power and application controls. Run cortana pc in a terminal to see what the Kernel last heard from the agent."),
-        ("History", "In Sensors, choose a metric and time window. Room and desktop readings share timestamps so you can compare them."),
-        ("Notes and memory", "Use Notes for things to do. Memory holds facts, preferences, current state and recent daily summaries."),
-        ("Unprompted messages", "Enable Volition on Core to allow unsolicited speech. Morning greeting has its own switch. Quiet pauses speech temporarily. Silent daily summaries use no model request.")
-    ];
-}
+<section class="section">
+    <header class="section-head"><h2>From a reading to an action</h2></header>
+
+    <ol class="architecture-steps">
+        <li><strong>Source</strong><span>The ESP32 reports motion through an input.</span></li>
+        <li><strong>Sensor</strong><span>Fabric maps that input to Room motion.</span></li>
+        <li><strong>Bind</strong><span>Automation can use Room motion to switch a lamp.</span></li>
+    </ol>
+
+    <a class="btn btn-small" href="/hardware">Open Hardware</a>
+</section>
+
+<section class="section">
+    <header class="section-head"><h2>API reference</h2></header>
+
+    <div class="btn-row wrap">
+        <a class="btn" href="/api/scalar/v1" target="_blank" rel="noopener">Browse routes</a>
+        <a class="btn btn-ghost" href="/api/openapi/v1.json" target="_blank" rel="noopener">OpenAPI JSON</a>
+    </div>
+</section>

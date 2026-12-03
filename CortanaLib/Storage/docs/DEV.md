@@ -42,7 +42,7 @@ Web / bots / CLI ─── HTTP ────┤
 | Compatibility | Seed missing registrations additively. Keep legacy presence-role migration, stable IDs and user-edited triggers. Bind/warning reset is explicit. Settings readers skip retired enum names. Channel beliefs are reasserted on boot. |
 | Assistant | Owner memory is privileged. Untrusted conversations get read-only tools. Volition and morning greeting are separate opt-ins. Quiet is temporary. Daily summaries live in History. Personal recall excludes generated wrap-ups. Narrative composition gets no tools. A local `Prompt.txt` overrides the shipped prompt. |
 | Notifications | The Kernel persists the latest inbox entry for each source and type in `Notifications.json`. Core controls delivery globally, and Settings filters sources and destinations. The Android foreground service maintains live status and promotes Alert-level messages. Android can turn an inbox entry into a chat with that entry as its initial context. |
-| Web | String component parameters need Razor binding, e.g. `Current="@_tab"`. Update the service-worker cache version when changing cached assets. The narrow layout uses the Dashboard More grid for secondary pages. |
+| Web | String component parameters need Razor binding, e.g. `Current="@_tab"`. Update the service-worker cache version when changing cached assets. On narrow screens, Menu in the bottom bar opens the shared navigation links in a sidebar. |
 
 ## Desk activity with Hypridle
 

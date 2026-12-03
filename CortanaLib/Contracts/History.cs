@@ -2,6 +2,7 @@ namespace CortanaLib.Contracts;
 
 public sealed record HistoryPoint(DateTimeOffset At, double Value, bool TimeUncertain = false);
 
+/// SegmentStarts contains indices in Samples where a new line starts after missing readings.
 public sealed record HistorySeries(
 	string Metric,
 	string Unit,
@@ -11,7 +12,8 @@ public sealed record HistorySeries(
 	double Average,
 	DateTimeOffset From,
 	DateTimeOffset To,
-	IReadOnlyList<HistoryPoint> Samples);
+	IReadOnlyList<HistoryPoint> Samples,
+	IReadOnlyList<int>? SegmentStarts = null);
 
 public sealed record HistoryInfoResponse(IReadOnlyList<string> Metrics, int RetentionDays, int SampleMinutes, long Bytes);
 

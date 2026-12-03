@@ -1,28 +1,8 @@
 @using System.Globalization
 
-@if (Series is { Samples.Count: 0 })
+@if (Series is { } history)
 {
     <div class="chart-wrap chart-empty-window">
-        <svg class="chart" viewBox="0 0 @Width @Height" preserveAspectRatio="none" role="img" aria-label="No data in this window">
-            @foreach (double tick in Ticks)
-            {
-                <line x1="0" x2="@Width" y1="@Y(tick).ToString("F1", Invariant)" y2="@Y(tick).ToString("F1", Invariant)"
-                      stroke="var(--border)" stroke-width="1"/>
-            }
-        </svg>
-        <span class="chart-empty-label">No readings in this period</span>
-    </div>
-
-    <div class="chart-axis">
-        @foreach (DateTimeOffset moment in TimeTicks)
-        {
-            <span>@moment.ToString(Format)</span>
-        }
-    </div>
-}
-else if (Series is { Samples.Count: > 1 })
-{
-    <div class="chart-wrap">
         <div class="chart-y">
             @foreach (double tick in Ticks)
             {
@@ -31,7 +11,7 @@ else if (Series is { Samples.Count: > 1 })
         </div>
 
         <svg class="chart" viewBox="0 0 @Width @Height" preserveAspectRatio="none" role="img"
-             aria-label="@Series.Metric over time">
+             aria-label="@history.Metric over time">
             <defs>
                 <linearGradient id="chart-fill-@Id" x1="0" x2="0" y1="0" y2="1">
                     <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.35"/>
@@ -41,14 +21,24 @@ else if (Series is { Samples.Count: > 1 })
 
             @foreach (double tick in Ticks)
             {
-                <line x1="0" x2="@Width" y1="@Y(tick).ToString("F1", Invariant)" y2="@Y(tick).ToString("F1", Invariant)"
+                <line x1="0" x2="@Width" y1="@Coordinate(Y(tick))" y2="@Coordinate(Y(tick))"
                       stroke="var(--border)" stroke-width="1"/>
             }
 
             <path d="@Area" fill="url(#chart-fill-@Id)"/>
-            <path d="@Line" fill="none" stroke="var(--accent)" stroke-width="2"
+            <path class="chart-line" d="@Line" fill="none" stroke="var(--accent)" stroke-width="2"
                   stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+            @foreach (List<int> segment in _segments.Where(segment => segment.Count == 1))
+            {
+                int index = segment[0];
+                <circle cx="@Coordinate(X(index))" cy="@Coordinate(Y(history.Samples[index].Value))"
+                        r="3" fill="var(--accent)"/>
+            }
         </svg>
+        @if (history.Samples.Count == 0)
+        {
+            <span class="chart-empty-label">No readings in this period</span>
+        }
     </div>
 
     <div class="chart-axis">
@@ -58,25 +48,19 @@ else if (Series is { Samples.Count: > 1 })
         }
     </div>
 
-    <div class="chart-legend">
-        <span>min <strong>@Value(Series.Min)</strong></span>
-        <span>avg <strong>@Value(Series.Average)</strong></span>
-        <span>max <strong>@Value(Series.Max)</strong></span>
-        <span class="note">@Series.Points samples</span>
-    </div>
-}
-else if (Series is { Points: 1 })
-{
-    <p class="chart-empty">One reading in this period.</p>
-}
-else
-{
-    <p class="chart-empty">No readings in this period.</p>
+    @if (history.Points > 0)
+    {
+        <div class="chart-legend">
+            <span>min <strong>@Value(history.Min)</strong></span>
+            <span>avg <strong>@Value(history.Average)</strong></span>
+            <span>max <strong>@Value(history.Max)</strong></span>
+            <span class="note">@history.Points @(history.Points == 1 ? "sample" : "samples")</span>
+        </div>
+    }
 }
 
 @code {
     [Parameter, EditorRequired] public HistorySeries? Series { get; set; }
-
     [Parameter] public double? Min { get; set; }
     [Parameter] public double? Max { get; set; }
     [Parameter] public bool Binary { get; set; }
@@ -85,30 +69,53 @@ else
     private const int Height = 160;
 
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
-
     private readonly string Id = Guid.NewGuid().ToString("N")[..6];
+    private readonly List<List<int>> _segments = [];
+    private double _low;
+    private double _high = 1;
 
-    private double Low => Min ?? Padded().Low;
-    private double High => Max ?? Padded().High;
+    private double Span => _high > _low ? _high - _low : 1;
 
-    private double Span => High - Low < 0.001 ? 1 : High - Low;
-
-    private (double Low, double High) Padded()
+    protected override void OnParametersSet()
     {
-        if (Series!.Samples.Count == 0) return (0, 1);
+        _segments.Clear();
+        if (Series is not { } history) return;
 
-        double low = Series.Samples.Min(point => point.Value);
-        double high = Series!.Samples.Max(point => point.Value);
+        var (low, high) = Padded(history.Samples);
+        _low = Min ?? low;
+        _high = Max ?? high;
+        if (history.Samples.Count == 0) return;
+
+        HashSet<int>? breaks = history.SegmentStarts?.ToHashSet();
+        TimeSpan gap = breaks is null ? GapLimit(history.Samples, thinned: history.Points > history.Samples.Count) : default;
+        _segments.Add([0]);
+        for (var index = 1; index < history.Samples.Count; index++)
+        {
+            if (breaks?.Contains(index) ?? (history.Samples[index].At - history.Samples[index - 1].At > gap))
+                _segments.Add([]);
+            _segments[^1].Add(index);
+        }
+    }
+
+    private static (double Low, double High) Padded(IReadOnlyList<HistoryPoint> samples)
+    {
+        if (samples.Count == 0) return (0, 1);
+
+        double low = samples.Min(point => point.Value);
+        double high = samples.Max(point => point.Value);
         double margin = high - low < 0.5 ? 0.5 : (high - low) * 0.1;
-
         return (Math.Floor(low - margin), Math.Ceiling(high + margin));
     }
 
     private IEnumerable<double> Ticks =>
-        Binary ? [1, 0] : Enumerable.Range(0, 4).Select(step => High - Span * step / 3);
+        Binary ? [1, 0] : Enumerable.Range(0, 4).Select(step => _high - Span * step / 3);
 
-    private string Label(double value) =>
-        Binary ? value >= 0.5 ? "On" : "Off" : value.ToString(Span >= 10 ? "0" : "0.#", Invariant);
+    private string Label(double value)
+    {
+        if (Binary) return value >= 0.5 ? "On" : "Off";
+        string format = Span switch { >= 10 => "0", >= 1 => "0.#", >= 0.1 => "0.##", _ => "0.####" };
+        return value.ToString(format, Invariant);
+    }
 
     private string Value(double value) =>
         Binary ? $"{value * 100:0}% on" : $"{value.ToString("0.#", Invariant)}{Series!.Unit}";
@@ -121,48 +128,27 @@ else
     private double X(int index)
     {
         double span = (Series!.To - Series.From).TotalSeconds;
-
         return span <= 0
             ? (double)index / Math.Max(1, Series.Samples.Count - 1) * Width
             : Math.Clamp((Series.Samples[index].At - Series.From).TotalSeconds / span, 0, 1) * Width;
     }
 
-    private double Y(double value) => Height - (Math.Clamp(value, Low, High) - Low) / Span * Height;
+    private double Y(double value) => Height - (Math.Clamp(value, _low, _high) - _low) / Span * Height;
 
-    internal static TimeSpan GapLimit(IReadOnlyList<HistoryPoint> samples)
+    internal static TimeSpan GapLimit(IReadOnlyList<HistoryPoint> samples, bool thinned = false)
     {
         double[] deltas = [.. samples.Zip(samples.Skip(1), (a, b) => (b.At - a.At).TotalSeconds).Where(delta => delta > 0).Order()];
         if (deltas.Length == 0) return TimeSpan.FromMinutes(15);
-        return TimeSpan.FromSeconds(Math.Clamp(deltas[deltas.Length / 2] * 3, 120, 3900));
+        return TimeSpan.FromSeconds(Math.Clamp(deltas[deltas.Length / 2] * 3, 120, thinned ? double.PositiveInfinity : 3900));
     }
 
-    private List<List<int>> Segments
-    {
-        get
-        {
-            var segments = new List<List<int>>();
-            segments.Add(new List<int>());
-            TimeSpan gap = GapLimit(Series!.Samples);
+    private static string Coordinate(double value) => value.ToString("F1", Invariant);
 
-            for (var index = 0; index < Series!.Samples.Count; index++)
-            {
-                if (index > 0 && Series.Samples[index].At - Series.Samples[index - 1].At > gap && segments[^1].Count > 0)
-                    segments.Add(new List<int>());
+    private string Trace(List<int> segment) => string.Join(" ", segment.Select((index, position) =>
+        $"{(position == 0 ? "M" : "L")}{Coordinate(X(index))},{Coordinate(Y(Series!.Samples[index].Value))}"));
 
-                segments[^1].Add(index);
-            }
+    private string Line => string.Join(" ", _segments.Where(segment => segment.Count > 1).Select(Trace));
 
-            return segments.Where(segment => segment.Count > 0).ToList();
-        }
-    }
-
-    private string Line => string.Join(" ", Segments.Select(segment =>
-        string.Join(" ", segment.Select((index, position) =>
-            $"{(position == 0 ? "M" : "L")}{X(index).ToString("F1", Invariant)},{Y(Series!.Samples[index].Value).ToString("F1", Invariant)}"))));
-
-    private string Area => string.Join(" ", Segments.Where(segment => segment.Count > 1).Select(segment =>
-        string.Join(" ", segment.Select((index, position) =>
-            $"{(position == 0 ? "M" : "L")}{X(index).ToString("F1", Invariant)},{Y(Series!.Samples[index].Value).ToString("F1", Invariant)}"))
-        + $" L{X(segment[^1]).ToString("F1", Invariant)},{Height.ToString(Invariant)}"
-        + $" L{X(segment[0]).ToString("F1", Invariant)},{Height.ToString(Invariant)} Z"));
+    private string Area => string.Join(" ", _segments.Where(segment => segment.Count > 1).Select(segment =>
+        $"{Trace(segment)} L{Coordinate(X(segment[^1]))},{Height} L{Coordinate(X(segment[0]))},{Height} Z"));
 }

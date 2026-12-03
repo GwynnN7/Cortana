@@ -104,29 +104,57 @@
 {
     <section class="section">
         <header class="section-head"><h2>Connections</h2></header>
-        <ul class="log-list">
-            @foreach (BotHealth bot in integrations.Bots)
+
+        @if (integrations.Bots.Count > 0)
+        {
+            <div class="connection-grid">
+                @foreach (BotHealth bot in integrations.Bots)
+                {
+                    var (status, tone) = ConnectionStatus(bot);
+                    <article class="card connection-card" @key="bot.Bot">
+                        <header>
+                            <span class="device-icon" aria-hidden="true">@BotIcon(bot.Bot)</span>
+                            <h3>@bot.Bot</h3>
+                            <span class="badge @tone">@status</span>
+                        </header>
+                        @if (bot.LastSuccess is { } last)
+                        {
+                            <p>Last success <time datetime="@last.ToString("O")">@last.ToLocalTime().ToString("dd MMM, HH:mm")</time></p>
+                        }
+                        @if (bot.RecentFailures > 0)
+                        {
+                            <p class="connection-failures">@bot.RecentFailures recent @(bot.RecentFailures == 1 ? "failure" : "failures")</p>
+                        }
+                    </article>
+                }
+            </div>
+        }
+
+        <details class="connection-requests">
+            <summary>Request activity</summary>
+            @if (integrations.Commands.Count == 0)
             {
-                <li>@bot.Bot · @(bot.ProcessRunning ? "Running" : "Stopped") ·
-                    @(bot.Connected == true ? "Connected" : bot.Connected == false ? "Disconnected" : "Waiting")
-                    @if (bot.LastSuccess is { } last)
-                    {
-                        <text> · last success @last.ToString("dd MMM HH:mm:ss zzz")</text>
-                    }
-                    @if (bot.RecentFailures > 0)
-                    {
-                        <text> · @bot.RecentFailures recent failures</text>
-                    }
-                </li>
+                <p class="section-hint">No requests recorded yet</p>
             }
-        </ul>
-        <h3>Requests</h3>
-        <ul class="log-list">
-            @foreach (CommandUsage usage in integrations.Commands)
+            else
             {
-                <li>@usage.Surface · @usage.Succeeded successful · @usage.Failed failed</li>
+                <table class="connection-table">
+                    <thead>
+                        <tr><th scope="col">Client</th><th scope="col">Succeeded</th><th scope="col">Failed</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (CommandUsage usage in integrations.Commands)
+                        {
+                            <tr @key="usage.Surface">
+                                <th scope="row">@(usage.Surface == CommandSurface.Api ? "API" : usage.Surface.ToString())</th>
+                                <td>@usage.Succeeded</td>
+                                <td class="@(usage.Failed > 0 ? "connection-failures" : "")">@usage.Failed</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
             }
-        </ul>
+        </details>
     </section>
 }
 
@@ -223,6 +251,18 @@
         ModuleState.Disabled => "Off",
         _ => state.ToString()
     };
+
+    private static (string Text, string Tone) ConnectionStatus(BotHealth bot) => bot switch
+    {
+        { ProcessRunning: false } => ("Stopped", ""),
+        { Connected: true } => ("Connected", "badge-ok"),
+        { Connected: false } => ("Disconnected", "badge-bad"),
+        _ => ("Waiting", "")
+    };
+
+    private static string BotIcon(string name) =>
+        Enum.TryParse(name, ignoreCase: true, out ServiceId service) && Icons.TryGetValue(service, out string? icon)
+            ? icon : "🔗";
 
     private string ModuleName(string id) => _modules.FirstOrDefault(module => module.Id == id)?.Name ?? id;
 

@@ -57,7 +57,7 @@ internal static class Cli
 		{
 			Console.WriteLine(PublishUsage);
 			Console.WriteLine("The default level is info. Use - to read the message from stdin.");
-			Console.WriteLine("Set CORTANA_API and CORTANA_NOTIFICATION_KEY to connect.");
+			Console.WriteLine("Set CORTANA_API and CORTANA_API_KEY to connect.");
 			return 0;
 		}
 
@@ -81,15 +81,14 @@ internal static class Cli
 		if (message == "-") message = await Console.In.ReadToEndAsync();
 		if (string.IsNullOrWhiteSpace(message)) return PublishError("Enter a notification message.");
 
-		string? key = CortanaEnvironment.Read("CORTANA_NOTIFICATION_KEY");
-		if (string.IsNullOrWhiteSpace(key)) return PublishError("CORTANA_NOTIFICATION_KEY is not set.");
+		if (string.IsNullOrWhiteSpace(CortanaEnvironment.Read("CORTANA_API_KEY")))
+			return PublishError("CORTANA_API_KEY is not set.");
 
 		string? url = CortanaEnvironment.Read("CORTANA_API");
 		if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? address) || address.Scheme is not ("http" or "https"))
 			return PublishError("Set CORTANA_API to the Kernel API URL.");
 
-		var client = new CortanaClient(url, key).As(CommandSurface.Desktop);
-		Result<string> result = await client.Publish(new IncomingNotification(type, message, importance.Value));
+		Result<string> result = await Client.Publish(new IncomingNotification(type, message, importance.Value));
 		if (!result.IsOk) return PublishError(result.Error);
 
 		Console.WriteLine(result.Value);

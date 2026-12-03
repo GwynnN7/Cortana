@@ -10,7 +10,7 @@ The Chat inbox keeps the latest update for each type. Open an item to start a ch
 
 ### Send a job update
 
-Set a separate `CORTANA_NOTIFICATION_KEY` in the Kernel environment and provide it to training jobs and test agents as an environment variable. Set `CORTANA_API` in the producer environment to the Kernel API base URL, including `/api` when using the dashboard proxy. The companion uses the owner key for inbox and chat access.
+Provide training jobs and test agents with `CORTANA_API_KEY`, the shared Kernel API key. Set `CORTANA_API` to the Kernel API base URL, including `/api` when using the dashboard proxy.
 
 ```bash
 cortana publish training:my-run "Fold 2 finished"
