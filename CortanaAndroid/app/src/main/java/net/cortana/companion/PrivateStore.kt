@@ -61,35 +61,41 @@ internal class PrivateStore(context: Context) {
         preferences.edit().putString("seen-alerts", JSONObject(values).toString()).apply()
     }
 
-    fun tile(slot: Int): String? = preferences.getString("tile:$slot", null)
-
-    fun setTile(slot: Int, id: String) {
-        preferences.edit().putString("tile:$slot", id).apply()
+    fun tile(slot: TileSlot): ControlTarget? {
+        val saved = preferences.getString("tile-target:${slot.key}", null)
+        if (saved != null) return saved.takeIf(String::isNotEmpty)?.let(::readTarget)
+        val deviceId = preferences.getString("tile:${slot.key}", null) ?: return slot.initial
+        val iconName = preferences.getString("tile-icon:${slot.key}", null)
+        val icon = TileIcon.entries.firstOrNull { it.name == iconName } ?: TileIcon.default(slot.key)
+        return ControlTarget(deviceId, deviceId, icon.drawable)
     }
 
-    fun tileIcon(slot: Int): TileIcon {
-        val name = preferences.getString("tile-icon:$slot", null)
-        return TileIcon.entries.firstOrNull { it.name == name } ?: TileIcon.default(slot)
+    fun setTile(slot: TileSlot, target: ControlTarget?) {
+        preferences.edit().putString("tile-target:${slot.key}", target?.let(::writeTarget).orEmpty()).apply()
     }
 
-    fun setTileIcon(slot: Int, icon: TileIcon) {
-        preferences.edit().putString("tile-icon:$slot", icon.name).apply()
-    }
-
-    fun widget(id: Int): ControlTarget? {
-        val value = preferences.getString("widget:$id", null) ?: return null
-        val widget = JSONObject(value)
-        val deviceId = widget.optString("device").ifEmpty { null }
-        val iconName = widget.optString("icon")
-        val icon = if (deviceId == null) ControlTarget.Sleep.icon
-            else (TileIcon.entries.find { it.name == iconName } ?: TileIcon.Device).drawable
-        return ControlTarget(widget.getString("label"), deviceId, icon)
-    }
+    fun widget(id: Int): ControlTarget? = preferences.getString("widget:$id", null)?.let(::readTarget)
 
     fun setWidget(id: Int, target: ControlTarget) {
+        preferences.edit().putString("widget:$id", writeTarget(target)).apply()
+    }
+
+    private fun readTarget(value: String): ControlTarget {
+        val json = JSONObject(value)
+        val deviceId = json.optString("device").ifEmpty { null }
+        val automation = json.optBoolean("automation")
+        val icon = TileIcon.entries.firstOrNull { it.name == json.optString("icon") }?.drawable ?: when {
+            automation -> ControlTarget.Automation.icon
+            deviceId == null -> ControlTarget.Sleep.icon
+            else -> TileIcon.Device.drawable
+        }
+        return ControlTarget(json.getString("label"), deviceId, icon, automation)
+    }
+
+    private fun writeTarget(target: ControlTarget): String {
         val icon = TileIcon.entries.find { it.drawable == target.icon }?.name
-        val value = JSONObject().put("label", target.label).put("device", target.deviceId).put("icon", icon)
-        preferences.edit().putString("widget:$id", value.toString()).apply()
+        return JSONObject().put("label", target.label).put("device", target.deviceId)
+            .put("automation", target.automation).put("icon", icon).toString()
     }
 
     fun deleteWidget(id: Int) {

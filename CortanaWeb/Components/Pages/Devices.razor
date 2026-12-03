@@ -60,7 +60,8 @@
             .Concat((State.Snapshot?.Sources ?? []).Where(source => source.Kind == SourceKind.Computer).Select(source => source.Id))
             .Distinct().OrderBy(source => source != SourceIds.Computer).ThenBy(source => source);
 
-    private IReadOnlyList<(string Key, string Label)> Tabs => [.. Sources.Select(source => (source, source == SourceIds.Computer ? "Computer" : source))];
+    private IReadOnlyList<(string Key, string Label)> Tabs =>
+        [.. Sources.Select(source => (source, SourceLabels.Name(source, State.Source(source)?.Name)))];
 
     private IReadOnlyList<DeviceView> Shown =>
         [.. (State.Snapshot?.Devices ?? []).Where(view => _tab.Length == 0 || view.Source == _tab)];

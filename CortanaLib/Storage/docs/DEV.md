@@ -58,6 +58,8 @@ listener {
 }
 ```
 
+Restart Hypridle after editing the listener so the running daemon reads the change. For the systemd user unit, run `systemctl --user restart hypridle.service`.
+
 Desk Activity follows the most recent `cortana idle` callback. Idle off gives **On** and idle on gives **Off**. Keep Awake changes Caelestia’s idle mode through Quickshell IPC. The input-only listener keeps callbacks running independently of that mode.
 
 `cortana idle` writes `$XDG_RUNTIME_DIR/cortana/idle`. The agent can still read the old marker until the next callback so an upgrade preserves the current reading.

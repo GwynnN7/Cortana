@@ -3,8 +3,10 @@ namespace CortanaLib.Contracts;
 public enum NoteKind
 {
 	Personal,
+	// Legacy values still read from saved notes and older clients.
 	Feature,
-	Link
+	Link,
+	Cortana
 }
 
 public sealed record Note(

@@ -47,12 +47,6 @@ internal class CompanionModel(app: Application) : AndroidViewModel(app) {
         status = current
     }
 
-    fun toggle(deviceId: String?) = runCommand {
-        val config = pairing ?: return@runCommand
-        Controls.toggle(getApplication(), deviceId)
-        status = withContext(Dispatchers.IO) { Kernel(config).status() }
-    }
-
     fun forget() {
         if (working) return
         store.forget()
@@ -71,7 +65,7 @@ internal class CompanionModel(app: Application) : AndroidViewModel(app) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: IOException) {
-                error = "The Kernel is unreachable. Check your private network and refresh."
+                error = "The Kernel is unreachable. Check your private network."
             } catch (failure: KernelFailure) {
                 error = failure.message
             } catch (invalid: IllegalArgumentException) {

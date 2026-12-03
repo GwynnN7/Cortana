@@ -6,8 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -19,7 +23,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun ChatScreen(model: ChatModel) {
@@ -32,7 +41,7 @@ internal fun ChatScreen(model: ChatModel) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("Chat", style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = model::closeChat, enabled = !model.working) { Text("Inbox") }
+                TextButton(onClick = model::closeChat, enabled = !model.working) { Text("Home") }
             }
             if (chat.turns.isEmpty()) Text("New chat", color = CompanionPalette.Muted)
             for (turn in chat.turns) {
@@ -60,36 +69,72 @@ internal fun ChatScreen(model: ChatModel) {
     }
 
     CompanionCard {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("Inbox", style = MaterialTheme.typography.titleLarge)
-            Button(onClick = model::newChat, enabled = !model.working) { Text("New chat") }
-        }
+        Text("Inbox", style = MaterialTheme.typography.titleLarge)
         if (model.inbox.isEmpty()) Text("No notifications", color = CompanionPalette.Muted)
         for (alert in model.inbox) {
             val id = alert.id ?: continue
             val version = alert.version ?: continue
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Column(
-                    Modifier.fillMaxWidth().clickable(enabled = !model.working, onClickLabel = "Open chat") { model.openNotice(id, version) },
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(alert.type ?: alert.source, style = MaterialTheme.typography.titleSmall)
-                    Text(alert.message)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { model.openNotice(id, version) }, enabled = !model.working) { Text("Open chat") }
+            Surface(shape = MaterialTheme.shapes.medium, color = CompanionPalette.Raised) {
+                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f)
+                            .clickable(enabled = !model.working, onClickLabel = "Open chat") { model.openNotice(id, version) }
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            painterResource(if (alert.important) R.drawable.ic_control_bolt else R.drawable.ic_cortana),
+                            null, Modifier.size(20.dp),
+                            tint = if (alert.important) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(alert.message, style = MaterialTheme.typography.bodyMedium)
+                            val byline = listOfNotNull(
+                                "Important".takeIf { alert.important }, readableDate(alert.timestamp),
+                            ).joinToString(" · ")
+                            if (byline.isNotEmpty()) Text(byline, color = CompanionPalette.Muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                     TextButton(onClick = { model.dismiss(id, version) }, enabled = !model.working) { Text("Dismiss") }
                 }
             }
         }
     }
-    if (model.chats.isNotEmpty()) CompanionCard {
-        Text("Chats", style = MaterialTheme.typography.titleLarge)
+
+    CompanionCard {
+        Text("Chat history", style = MaterialTheme.typography.titleLarge)
+        if (model.chats.isEmpty()) Text("No saved chats", color = CompanionPalette.Muted)
         for (thread in model.chats) {
-            TextButton(onClick = { model.openChat(thread.id) }, enabled = !model.working) { Text(thread.title) }
+            Surface(
+                onClick = { model.openChat(thread.id) },
+                enabled = !model.working,
+                shape = MaterialTheme.shapes.medium,
+                color = CompanionPalette.Raised,
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.ic_nav_chat), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(thread.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        readableDate(thread.updatedAt)?.let {
+                            Text(it, color = CompanionPalette.Muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
         }
     }
+}
+
+private fun readableDate(value: String?): String? = value?.let {
+    runCatching {
+        OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("d MMM · HH:mm"))
+    }.getOrNull()
 }
 
 @Composable

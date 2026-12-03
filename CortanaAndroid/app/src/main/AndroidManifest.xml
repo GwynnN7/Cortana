@@ -4,6 +4,18 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="https"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="http"/>
+        </intent>
+    </queries>
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_cortana_launcher"
@@ -25,22 +37,22 @@
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
         </service>
-        <service android:name=".DeviceTile" android:label="Device tile 1" android:icon="@drawable/ic_control_plug"
+        <service android:name=".DeviceTile" android:label="Cortana tile 1" android:icon="@drawable/ic_control_plug"
             android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
         </service>
-        <service android:name=".SecondDeviceTile" android:label="Device tile 2" android:icon="@drawable/ic_control_fan"
+        <service android:name=".SecondDeviceTile" android:label="Cortana tile 2" android:icon="@drawable/ic_control_fan"
             android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
         </service>
-        <service android:name=".ThirdDeviceTile" android:label="Device tile 3" android:icon="@drawable/ic_control_power"
+        <service android:name=".ThirdDeviceTile" android:label="Cortana tile 3" android:icon="@drawable/ic_control_power"
             android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
         </service>
-        <service android:name=".FourthDeviceTile" android:label="Device tile 4" android:icon="@drawable/ic_control_room"
+        <service android:name=".FourthDeviceTile" android:label="Cortana tile 4" android:icon="@drawable/ic_control_room"
             android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>

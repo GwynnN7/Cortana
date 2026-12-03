@@ -25,7 +25,8 @@ class KernelTest {
         val status = kernel.status()
         assertFalse(status.androidAlerts)
         assertFalse(status.sleepAvailable)
-        assertThrows(KernelFailure::class.java) { Controls.state(status, null) }
+        assertThrows(KernelFailure::class.java) { Controls.state(status, ControlTarget.Sleep) }
+        assertThrows(KernelFailure::class.java) { Controls.state(status, ControlTarget.Automation) }
         assertEquals(listOf("GET /api/snapshot"), requests.toList())
     }
 
@@ -37,6 +38,15 @@ class KernelTest {
             listOf("POST /api/devices/lamp/desired-state On", "POST /api/automation/sleep Off"),
             requests.toList(),
         )
+    }
+
+    @Test
+    fun automationTileReadsAndSwitchesAutomationIndependentlyOfSleep() = withKernel { kernel, requests ->
+        val status = kernel.status()
+        assertEquals("Automation" to true, Controls.state(status, ControlTarget.Automation))
+        assertEquals("Sleep" to false, Controls.state(status, ControlTarget.Sleep))
+        assertEquals("Updated", kernel.apply(ShortcutAction(null, DesiredState.Off, automation = true)))
+        assertEquals(listOf("GET /api/snapshot", "POST /api/automation Off"), requests.toList())
     }
 
     @Test
@@ -96,7 +106,7 @@ class KernelTest {
     fun openingANotificationSeedsChatAndNewChatStartsBlank() = withKernel { kernel, requests ->
         val seeded = kernel.openNotice("request", "v2")
         assertEquals(NativeTurn(false, "Approval needed", true), seeded.turns.single())
-        assertEquals(listOf(ChatSummary(seeded.id, "Approval needed")), kernel.chats())
+        assertEquals(listOf(ChatSummary(seeded.id, "Approval needed", null)), kernel.chats())
         assertTrue(kernel.newChat().turns.isEmpty())
         assertEquals(
             listOf("POST /api/notifications/inbox/request/v2/chat", "GET /api/ai/conversations", "POST /api/ai/conversations"),
@@ -136,14 +146,14 @@ class KernelTest {
                 when (path) {
                     "/api/snapshot" -> exchange.reply(200, """
                         {"timestamp":"2026-12-02T18:00:00+01:00",
-                         "sources":[{"kind":"Computer","state":"Online"}],"automation":{"sleepMode":false},
+                         "sources":[{"kind":"Computer","state":"Online"}],"automation":{"enabled":true,"sleepMode":false},
                          "plugins":$modules,"settings":[{"setting":"NotifyAndroid","value":"On"},{"setting":"NotificationsEnabled","value":"On"}],
                          "devices":[{"device":"lamp","name":"Reading lamp","state":"Off","shortcutEligible":true}]}
                     """.trimIndent())
                     "/api/notifications/status" -> exchange.reply(
                         200, """{"enabled":true,"statusLine":"Home · 💡 · 💠 21°C","timestamp":"2026-12-02T18:00:00+01:00"}""",
                     )
-                    "/api/devices/lamp/desired-state", "/api/automation/sleep" ->
+                    "/api/devices/lamp/desired-state", "/api/automation/sleep", "/api/automation" ->
                         exchange.reply(200, """{"message":"Updated"}""")
                     "/api/notifications/inbox" -> exchange.reply(200, """
                         {"entries":[

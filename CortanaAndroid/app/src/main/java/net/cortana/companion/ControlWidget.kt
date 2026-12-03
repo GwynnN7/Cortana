@@ -67,21 +67,22 @@ class WidgetSetup : ComponentActivity() {
         ViewCompat.requestApplyInsets(list)
         val store = PrivateStore(this)
         lifecycleScope.launch {
-            val devices = withContext(Dispatchers.IO) {
-                runCatching { store.pairing()?.let { Kernel(it).status().devices } }.getOrNull().orEmpty()
+            val status = withContext(Dispatchers.IO) {
+                runCatching { store.pairing()?.let { Kernel(it).status() } }.getOrNull()
             }
-            val targets = buildList {
-                add(ControlTarget.Lamp)
-                add(ControlTarget.Sleep)
-                for (device in devices.filter { it.shortcut && it.id != ControlTarget.Lamp.deviceId }) {
-                    val slot = (1..4).firstOrNull { store.tile(it) == device.id }
-                    add(ControlTarget(device.name, device.id, slot?.let { store.tileIcon(it).drawable }
-                        ?: R.drawable.ic_control_device))
-                }
+            val tiles = TileSlot.entries.mapNotNull(store::tile)
+            val choices = if (status == null) listOf(ControlTarget.Lamp, ControlTarget.Sleep) else ControlTarget.choices(status)
+            val targets = choices.map { target ->
+                val tile = tiles.firstOrNull(target::sameAction)
+                target.copy(icon = tile?.icon ?: target.icon)
             }
-            list.adapter = ArrayAdapter(this@WidgetSetup, android.R.layout.simple_list_item_1, targets.map { it.label })
+            list.adapter = ArrayAdapter(
+                this@WidgetSetup,
+                android.R.layout.simple_list_item_1,
+                targets.map { it.label }.ifEmpty { listOf("No controls available") },
+            )
             list.setOnItemClickListener { _, _, position, _ ->
-                val target = targets[position]
+                val target = targets.getOrNull(position) ?: return@setOnItemClickListener
                 store.setWidget(id, target)
                 ControlWidget.render(this@WidgetSetup, manager, id, target)
                 setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))

@@ -130,13 +130,13 @@ public sealed class CapabilityRegistry
 					: "Nothing stored yet")),
 
 			Management("WriteNote",
-				"Write something down for gwynn7 to act on later: a feature he wants added, a link worth keeping, or anything he asks you to note. A note is a task, not a fact about him, so use Remember for who he is and this for what he wants done.",
+				"Save something gwynn7 asks you to note for later. Automatically choose Cortana for notes about you or the Cortana project, including feature requests, bugs, and ideas. Choose Personal for his other notes, tasks, and links. Use Remember for facts about him.",
 				(arguments, origin, _) => Task.FromResult(
 					notes.Value.Write(arguments.Text("text"),
 						arguments.TryEnum("kind", out NoteKind kind) ? kind : NoteKind.Personal,
 						origin.Surface.ToString()).Match(note => $"Written down as {note.Id}: {note.Text}", error => error)),
 				new AiToolParameter("text", "The note, in his words where he gave them", AiParameterType.String, true),
-				new AiToolParameter("kind", $"One of: {string.Join(", ", Enum.GetNames<NoteKind>())}", AiParameterType.String, false)),
+				new AiToolParameter("kind", "Cortana for notes about Cortana or the project, Personal for everything else", AiParameterType.String, true)),
 
 			Management("ReadNotes",
 				"List everything written down, with the id of each, so gwynn7 can be reminded of what is still open.",

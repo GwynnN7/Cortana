@@ -1,5 +1,7 @@
 package net.cortana.companion
 
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabColorSchemeParams
@@ -8,6 +10,17 @@ import androidx.compose.ui.graphics.toArgb
 import java.net.URI
 
 internal object DashboardTab {
+    fun installedWebApp(context: Context, url: URI): Intent? {
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url.toASCIIString()))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        // Chrome WebAPKs can advertise BROWSABLE without DEFAULT.
+        val webApp = context.packageManager.queryIntentActivities(view, 0)
+            .map { it.activityInfo }
+            .firstOrNull { it.exported && it.packageName.startsWith("org.chromium.webapk.") }
+            ?: return null
+        return view.setComponent(ComponentName(webApp.packageName, webApp.name))
+    }
+
     fun intent(url: URI): Intent = CustomTabsIntent.Builder()
         .setColorScheme(CustomTabsIntent.COLOR_SCHEME_DARK)
         .setDefaultColorSchemeParams(

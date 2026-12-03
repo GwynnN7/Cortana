@@ -46,7 +46,8 @@
     private IEnumerable<string> Sources =>
         (State.Snapshot?.Sensors ?? []).Select(view => view.Source).Distinct().Order();
 
-    private IReadOnlyList<(string Key, string Label)> Tabs => [.. Sources.Select(source => (source, source))];
+    private IReadOnlyList<(string Key, string Label)> Tabs =>
+        [.. Sources.Select(source => (source, SourceLabels.Name(source, State.Source(source)?.Name)))];
 
     private IReadOnlyList<SensorView> Readings =>
         [.. (State.Snapshot?.Sensors ?? []).Where(view => view.Source == _tab)];

@@ -40,13 +40,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon as ComposeIcon
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -70,8 +67,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.net.URI
-import java.time.OffsetDateTime
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -87,9 +82,8 @@ class MainActivity : ComponentActivity() {
     private var dashboardOverride by mutableStateOf<String?>(null)
 
     private enum class Section(val title: String, val icon: Int) {
-        Overview("Home", R.drawable.ic_nav_overview),
-        Chat("Chat", R.drawable.ic_nav_chat),
-        Controls("Controls", R.drawable.ic_control_lamp),
+        Home("Home", R.drawable.ic_nav_chat),
+        Dashboard("Dashboard", R.drawable.ic_nav_overview),
         Settings("Settings", R.drawable.ic_nav_settings),
     }
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -153,11 +147,11 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        var section by rememberSaveable { mutableStateOf(Section.Overview) }
+        var section by rememberSaveable { mutableStateOf(Section.Home) }
         LaunchedEffect(pairing, requestedChat, requestedNotice, chatModel.working) {
             chatModel.connect(pairing)
             if (pairing != null && requestedChat && !chatModel.working) {
-                section = Section.Chat
+                section = Section.Home
                 requestedNotice?.let { (id, version) -> chatModel.openNotice(id, version) }
                 requestedNotice = null
                 requestedChat = false
@@ -166,7 +160,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(pairing, section) {
             if (pairing == null) return@LaunchedEffect
             if (section == Section.Settings) chatModel.loadRoutes()
-            if (section == Section.Chat) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (section == Section.Home) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     while (isActive) {
                         chatModel.refresh()
@@ -180,30 +174,49 @@ class MainActivity : ComponentActivity() {
         Scaffold(
             topBar = { Header() },
             bottomBar = {
-                if (pairing != null) NavigationBar {
-                    for (tab in Section.entries) NavigationBarItem(
-                        selected = section == tab,
-                        onClick = { section = tab },
-                        icon = { ComposeIcon(painterResource(tab.icon), null) },
-                        label = { Text(tab.title) },
-                    )
+                if (pairing != null) Surface(color = CompanionPalette.Panel) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (section == Section.Home && chatModel.current == null) {
+                            Button(
+                                onClick = chatModel::newChat,
+                                enabled = !chatModel.working,
+                                modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                            ) { Text("New chat") }
+                        }
+                        NavigationBar {
+                            for (tab in Section.entries) NavigationBarItem(
+                                selected = section == tab,
+                                onClick = {
+                                    if (tab == Section.Dashboard) {
+                                        val target = dashboardUrl(pairing.base, dashboardOverride)
+                                        if (target != null) openDashboard(target)
+                                        else notice = "Set the dashboard URL in Settings."
+                                    } else if (tab == Section.Home && section == Section.Home) {
+                                        chatModel.closeChat()
+                                    } else section = tab
+                                },
+                                icon = { ComposeIcon(painterResource(tab.icon), null) },
+                                label = { Text(tab.title) },
+                            )
+                        }
+                    }
                 }
             },
         ) { padding ->
-            val overviewScroll = rememberScrollState()
+            val homeScroll = rememberScrollState()
             val chatScroll = rememberScrollState()
-            LaunchedEffect(chatModel.current?.id, chatModel.current?.turns?.size) {
-                androidx.compose.runtime.withFrameNanos { }
-                if (chatModel.current != null) chatScroll.scrollTo(chatScroll.maxValue)
-                else chatScroll.scrollTo(0)
-            }
-            val controlsScroll = rememberScrollState()
             val settingsScroll = rememberScrollState()
-            val scroll = when (section) {
-                Section.Overview -> overviewScroll
-                Section.Chat -> chatScroll
-                Section.Controls -> controlsScroll
-                Section.Settings -> settingsScroll
+            LaunchedEffect(section, chatModel.current?.id, chatModel.current?.turns?.size) {
+                if (section == Section.Home && chatModel.current != null) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    chatScroll.scrollTo(chatScroll.maxValue)
+                }
+            }
+            val scroll = when {
+                section == Section.Settings -> settingsScroll
+                chatModel.current != null -> chatScroll
+                else -> homeScroll
             }
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
                 Column(
@@ -218,12 +231,8 @@ class MainActivity : ComponentActivity() {
                     }
                     model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (pairing == null) Setup()
-                    else when (section) {
-                        Section.Overview -> Overview(pairing)
-                        Section.Chat -> ChatScreen(chatModel)
-                        Section.Controls -> TileSettings()
-                        Section.Settings -> Settings(pairing, onForget = { section = Section.Overview })
-                    }
+                    else if (section == Section.Settings) Settings(pairing, onForget = { section = Section.Home })
+                    else ChatScreen(chatModel)
                 }
             }
         }
@@ -274,99 +283,9 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Overview(pairing: Pairing) {
-        CompanionCard {
-            Row(
-                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Live status", style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = model::refresh, enabled = !model.working) { Text("Refresh") }
-            }
-            val current = model.status
-            if (current == null) Text("Waiting for Kernel status…", color = CompanionPalette.Muted)
-            else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatusTile("Kernel", if (model.error == null) "Online" else "Stale", Modifier.weight(1f))
-                    StatusTile("Activity", current.activity, Modifier.weight(1f))
-                    StatusTile(
-                        "Sleep",
-                        if (!current.sleepAvailable) "Unavailable" else if (current.sleep) "On" else "Off",
-                        Modifier.weight(1f),
-                    )
-                }
-                Text(
-                    "Updated ${displayTime(current.timestamp)}",
-                    color = CompanionPalette.Muted, style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-        val current = model.status
-        if (current != null) CompanionCard {
-            Text("Devices", style = MaterialTheme.typography.titleLarge)
-            if (current.devices.isEmpty()) Text("No devices", color = CompanionPalette.Muted)
-            for (device in current.devices) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(device.name, Modifier.weight(1f))
-                    if (device.shortcut && device.state in listOf("On", "Off")) {
-                        Switch(checked = device.state == "On", enabled = !model.working,
-                            onCheckedChange = { model.toggle(device.id) })
-                    } else Text(device.state, color = CompanionPalette.Muted)
-                }
-            }
-            if (current.sleepAvailable) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("Sleep")
-                    Switch(checked = current.sleep, enabled = !model.working, onCheckedChange = { model.toggle(null) })
-                }
-            }
-        }
-        dashboardUrl(pairing.base, dashboardOverride)?.let { target ->
-            TextButton(onClick = { openDashboard(target) }) { Text("Open web dashboard") }
-        }
-    }
-
-    @Composable
-    private fun StatusTile(label: String, value: String, modifier: Modifier) {
-        Surface(modifier, shape = MaterialTheme.shapes.small, color = CompanionPalette.Raised) {
-            Column(Modifier.padding(10.dp)) {
-                Text(label, color = CompanionPalette.Muted, style = MaterialTheme.typography.labelMedium)
-                Text(value, style = MaterialTheme.typography.titleSmall)
-            }
-        }
-    }
-
-    @Composable
-    private fun TileSettings() {
-        CompanionCard {
-            Text("Quick Settings", style = MaterialTheme.typography.titleLarge)
-            Text("Add toggles to your notification shade.", color = CompanionPalette.Muted)
-            if (Build.VERSION.SDK_INT < 33) Text("Add tiles from the Quick Settings edit menu.")
-            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { addTile(LampTile::class.java, "Lamp", ControlTarget.Lamp.icon) }) {
-                    Text("Add Lamp")
-                }
-                OutlinedButton(onClick = { addTile(SleepTile::class.java, "Sleep", ControlTarget.Sleep.icon) }) {
-                    Text("Add Sleep")
-                }
-            }
-        }
-        CompanionCard {
-            Text("Device tiles", style = MaterialTheme.typography.titleLarge)
-            val slots = listOf(DeviceTile::class.java, SecondDeviceTile::class.java, ThirdDeviceTile::class.java, FourthDeviceTile::class.java)
-            val devices = model.status?.devices.orEmpty().filter { it.shortcut }
-            for ((index, service) in slots.withIndex()) DeviceTileSettings(index + 1, service, devices)
-        }
-        CompanionCard {
-            Text("Widgets", style = MaterialTheme.typography.titleLarge)
-            Text("Choose Cortana toggle in the Android widget picker to add a device or Sleep.", color = CompanionPalette.Muted)
-        }
-    }
-
-    @Composable
     private fun Settings(pairing: Pairing, onForget: () -> Unit) {
+        TileSettings(store, model.status, ::addTile)
+        WidgetSettings()
         NotificationRouting(chatModel, model::refresh)
         var editLink by rememberSaveable { mutableStateOf(false) }
         var confirmForget by rememberSaveable { mutableStateOf(false) }
@@ -463,6 +382,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openDashboard(target: URI) {
+        val installed = DashboardTab.installedWebApp(this, target)
+        if (installed != null) {
+            try {
+                startActivity(installed)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // The installed app may have been removed since resolving the URL.
+            } catch (_: SecurityException) {
+                // Android can restrict launching an installed app.
+            }
+        }
         try {
             startActivity(DashboardTab.intent(target))
         } catch (_: ActivityNotFoundException) {
@@ -470,57 +400,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable
-    private fun DeviceTileSettings(slot: Int, service: Class<out ControlTile>, devices: List<CompanionDevice>) {
-        var deviceId by remember { mutableStateOf(store.tile(slot)) }
-        var icon by remember { mutableStateOf(store.tileIcon(slot)) }
-        var choosingDevice by remember { mutableStateOf(false) }
-        var choosingIcon by remember { mutableStateOf(false) }
-        val device = devices.find { it.id == deviceId }
-
-        Box {
-            OutlinedButton(onClick = { choosingDevice = true }, enabled = devices.isNotEmpty()) {
-                Text("$slot · ${device?.name ?: "Choose device"}")
-            }
-            DropdownMenu(expanded = choosingDevice, onDismissRequest = { choosingDevice = false }) {
-                devices.forEach { choice ->
-                    DropdownMenuItem(text = { Text(choice.name) }, onClick = {
-                        store.setTile(slot, choice.id)
-                        deviceId = choice.id
-                        choosingDevice = false
-                    })
-                }
-            }
-        }
-        if (device != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box {
-                OutlinedButton(onClick = { choosingIcon = true }) {
-                    ComposeIcon(painterResource(icon.drawable), null, Modifier.padding(end = 8.dp))
-                    Text("Icon · ${icon.label}")
-                }
-                DropdownMenu(expanded = choosingIcon, onDismissRequest = { choosingIcon = false }) {
-                    TileIcon.entries.forEach { choice ->
-                        DropdownMenuItem(
-                            text = { Text(choice.label) },
-                            leadingIcon = { ComposeIcon(painterResource(choice.drawable), null) },
-                            onClick = {
-                                store.setTileIcon(slot, choice)
-                                icon = choice
-                                choosingIcon = false
-                            },
-                        )
-                    }
-                }
-            }
-            if (Build.VERSION.SDK_INT >= 33)
-                OutlinedButton(onClick = { addTile(service, device.name, icon.drawable) }) { Text("Add tile") }
-        }
-    }
-
-    private fun addTile(service: Class<out ControlTile>, label: String, icon: Int) {
+    private fun addTile(slot: TileSlot, target: ControlTarget) {
+        val label = target.label
         if (Build.VERSION.SDK_INT < 33) return
         getSystemService(StatusBarManager::class.java).requestAddTileService(
-            ComponentName(this, service), label, Icon.createWithResource(this, icon), mainExecutor,
+            ComponentName(this, slot.service), label, Icon.createWithResource(this, target.icon), mainExecutor,
         ) { result ->
             notice = when (result) {
                 StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "$label added to Quick Settings."
@@ -546,8 +430,4 @@ class MainActivity : ComponentActivity() {
             startForegroundService(Intent(this, StatusService::class.java))
     }
 
-    private fun displayTime(value: String): String = runCatching {
-        OffsetDateTime.parse(value).atZoneSameInstant(java.time.ZoneId.systemDefault())
-            .format(DateTimeFormatter.ofPattern("dd MMM HH:mm:ss z"))
-    }.getOrDefault(value)
 }

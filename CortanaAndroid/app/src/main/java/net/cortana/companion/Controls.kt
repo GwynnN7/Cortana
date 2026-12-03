@@ -12,11 +12,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
-internal data class ControlTarget(val label: String, val deviceId: String?, val icon: Int) {
+internal data class ControlTarget(val label: String, val deviceId: String?, val icon: Int, val automation: Boolean = false) {
     companion object {
         val Lamp = ControlTarget("Lamp", "lamp", R.drawable.ic_control_lamp)
         val Sleep = ControlTarget("Sleep", null, R.drawable.ic_control_sleep)
+        val Automation = ControlTarget("Automation", null, R.drawable.ic_control_bolt, automation = true)
+
+        fun choices(status: CompanionStatus?): List<ControlTarget> = buildList {
+            if (status?.sleepAvailable == true) add(Sleep)
+            if (status?.automationAvailable == true) add(Automation)
+            status?.devices.orEmpty().filter { it.shortcut }.forEach { device ->
+                add(if (device.id == Lamp.deviceId) Lamp.copy(label = device.name)
+                    else ControlTarget(device.name, device.id, R.drawable.ic_control_device))
+            }
+        }
     }
+
+    fun sameAction(other: ControlTarget): Boolean = deviceId == other.deviceId && automation == other.automation
 }
 
 internal enum class TileIcon(val label: String, val drawable: Int) {
@@ -26,6 +38,7 @@ internal enum class TileIcon(val label: String, val drawable: Int) {
     Power("Power", R.drawable.ic_control_power),
     Home("Home", R.drawable.ic_control_room),
     Bolt("Bolt", R.drawable.ic_control_bolt),
+    Moon("Moon", R.drawable.ic_control_sleep),
     Device("Device", R.drawable.ic_control_device);
 
     companion object {
@@ -42,7 +55,12 @@ internal object Controls {
     private val switching = Mutex()
     val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    fun state(current: CompanionStatus, deviceId: String?): Pair<String, Boolean> {
+    fun state(current: CompanionStatus, target: ControlTarget): Pair<String, Boolean> {
+        if (target.automation) {
+            if (!current.automationAvailable) throw KernelFailure("Automation is unavailable")
+            return ControlTarget.Automation.label to current.automationEnabled
+        }
+        val deviceId = target.deviceId
         if (deviceId == null) {
             if (!current.sleepAvailable) throw KernelFailure("Sleep is unavailable")
             return ControlTarget.Sleep.label to current.sleep
@@ -54,14 +72,14 @@ internal object Controls {
     }
 
     /** Read actual state before each write. Rapid overlapping taps are ignored across all surfaces. */
-    suspend fun toggle(context: Context, deviceId: String?): String? {
+    suspend fun toggle(context: Context, target: ControlTarget): String? {
         if (!switching.tryLock()) return null
         try {
             return withContext(Dispatchers.IO) {
                 val pairing = PrivateStore(context).pairing() ?: throw KernelFailure("Pair the companion first")
                 val kernel = Kernel(pairing, commandTimeout = true)
-                val (_, on) = state(kernel.status(), deviceId)
-                kernel.apply(ShortcutAction(deviceId, if (on) DesiredState.Off else DesiredState.On))
+                val (_, on) = state(kernel.status(), target)
+                kernel.apply(ShortcutAction(target.deviceId, if (on) DesiredState.Off else DesiredState.On, target.automation))
             }
         } finally {
             switching.unlock()
@@ -112,7 +130,7 @@ class ControlReceiver : BroadcastReceiver() {
         val token = goAsync()
         CoroutineScope(Dispatchers.Main).launch {
             try {
-                val result = Controls.toggle(context, target.deviceId)
+                val result = Controls.toggle(context, target)
                 if (result != null && action.startsWith("widget:"))
                     Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
             } catch (failure: Exception) {

@@ -9,7 +9,7 @@
 <h1>Hardware</h1>
 <Toast @bind-Message="_message"/>
 
-<TabStrip Tabs="Tabs" Current="@_tab" CurrentChanged="Show">
+<TabStrip Tabs="Tabs" Current="@_tab" CurrentChanged="Show" NavClass="hardware-tabs">
 
 @if (_tab == "sources")
 {
@@ -820,10 +820,7 @@ else
     {
         null => "Multiple sources",
         "" => "Unassigned",
-        SourceIds.Computer => "Computer",
-        SourceIds.Raspberry => "Raspberry Pi",
-        SourceIds.Kernel => "Cortana",
-        _ => Source(id)?.Name ?? id
+        _ => SourceLabels.Name(id, Source(id)?.Name)
     };
 
     private string SourceIcon(string? id) => id switch

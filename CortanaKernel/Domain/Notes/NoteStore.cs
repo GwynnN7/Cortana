@@ -14,7 +14,7 @@ public sealed class NoteStore(INoteRepository repository)
 {
 	private const int Capacity = 500;
 
-	private List<Note> _notes = [.. repository.Load()];
+	private List<Note> _notes = [.. repository.Load().Select(note => note with { Kind = Category(note.Kind) })];
 	private readonly Lock _gate = new();
 
 	public IReadOnlyList<Note> All()
@@ -39,7 +39,7 @@ public sealed class NoteStore(INoteRepository repository)
 			if (_notes.FirstOrDefault(note => !note.Done && string.Equals(note.Text, trimmed, StringComparison.OrdinalIgnoreCase)) is { } existing)
 				return Result.Fail<Note>($"Already written down on {existing.CreatedAt:dd MMM}");
 
-			var note = new Note(Guid.NewGuid().ToString("N")[..8], trimmed, kind, source, DateTimeOffset.Now);
+			var note = new Note(Guid.NewGuid().ToString("N")[..8], trimmed, Category(kind), source, DateTimeOffset.Now);
 			List<Note> next = [.. _notes, note];
 
 			while (next.Count > Capacity)
@@ -89,4 +89,7 @@ public sealed class NoteStore(INoteRepository repository)
 		_notes = next;
 		return true;
 	}
+
+	private static NoteKind Category(NoteKind kind) =>
+		kind is NoteKind.Feature or NoteKind.Cortana ? NoteKind.Cortana : NoteKind.Personal;
 }

@@ -1,7 +1,7 @@
 @inject IJSRuntime Js
 @implements IAsyncDisposable
 
-<div class="subnav">
+<div class="subnav @NavClass">
     @foreach ((string key, string label) in Tabs)
     {
         <button class="subnav-tab @(Current == key ? "subnav-active" : "")" @onclick="() => Go(key)">@label</button>
@@ -19,6 +19,7 @@
     [Parameter, EditorRequired] public string Current { get; set; } = "";
     [Parameter] public EventCallback<string> CurrentChanged { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string? NavClass { get; set; }
 
     private ElementReference _panel;
     private DotNetObjectReference<TabStrip>? _self;

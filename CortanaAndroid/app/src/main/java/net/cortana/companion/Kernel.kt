@@ -28,6 +28,8 @@ internal data class CompanionStatus(
     val activity: String,
     val devices: List<CompanionDevice>,
     val androidAlerts: Boolean,
+    val automationAvailable: Boolean,
+    val automationEnabled: Boolean,
 )
 
 internal data class CompanionDevice(val id: String, val name: String, val state: String, val shortcut: Boolean)
@@ -60,7 +62,7 @@ internal data class NativeChat(val id: String, val turns: List<NativeTurn>) {
         })
     }
 }
-internal data class ChatSummary(val id: String, val title: String)
+internal data class ChatSummary(val id: String, val title: String, val updatedAt: String?)
 
 private fun JSONObject.text(key: String): String? =
     takeUnless { it.isNull(key) }?.optString(key)?.takeIf(String::isNotBlank)
@@ -69,7 +71,7 @@ private fun JSONObject.objects(key: String): List<JSONObject> = getJSONArray(key
     (0 until array.length()).map(array::getJSONObject)
 }
 internal enum class DesiredState { On, Off }
-internal data class ShortcutAction(val deviceId: String?, val desired: DesiredState)
+internal data class ShortcutAction(val deviceId: String?, val desired: DesiredState, val automation: Boolean = false)
 
 internal class Kernel(private val config: Pairing, private val commandTimeout: Boolean = false) {
     fun status(): CompanionStatus {
@@ -101,10 +103,12 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
             activity?.optBoolean("locked") == true -> "Locked"
             else -> activity?.text("category") ?: "Idle"
         }
+        val automation = json.getJSONObject("automation")
+        val automationAvailable = moduleEnabled("automation")
         return CompanionStatus(
             json.getString("timestamp"),
-            json.getJSONObject("automation").getBoolean("sleepMode"),
-            moduleEnabled("automation") && enabled("SleepEnabled", true),
+            automation.getBoolean("sleepMode"),
+            automationAvailable && enabled("SleepEnabled", true),
             desktopOnline,
             activityName,
             (0 until devices.length()).map {
@@ -120,6 +124,8 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
                 )
             },
             enabled("NotifyAndroid") && moduleEnabled("notifications", enabled("NotificationsEnabled", true)),
+            automationAvailable,
+            automation.optBoolean("enabled"),
         )
     }
 
@@ -137,7 +143,7 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
         NativeChat.read(JSONObject(request("notifications/inbox/${id.segment()}/${version.segment()}/chat", "{}")))
 
     fun chats(): List<ChatSummary> = JSONObject(request("ai/conversations")).objects("conversations").map {
-        ChatSummary(it.getString("id"), it.getString("title"))
+        ChatSummary(it.getString("id"), it.getString("title"), it.text("updatedAt"))
     }
 
     fun newChat(): NativeChat = NativeChat.read(JSONObject(request("ai/conversations", "{}")))
@@ -163,9 +169,10 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
     private fun String.segment() = URLEncoder.encode(this, Charsets.UTF_8.name()).replace("+", "%20")
 
     fun apply(action: ShortcutAction): String {
-        val route = if (action.deviceId == null) "automation/sleep" else {
-            val id = URLEncoder.encode(action.deviceId, Charsets.UTF_8.name()).replace("+", "%20")
-            "devices/$id/desired-state"
+        val route = when {
+            action.automation -> "automation"
+            action.deviceId == null -> "automation/sleep"
+            else -> "devices/${action.deviceId.segment()}/desired-state"
         }
         val payload = JSONObject().put("action", action.desired.name).toString()
         return JSONObject(request(route, payload)).getString("message")

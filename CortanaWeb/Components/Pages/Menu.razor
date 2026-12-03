@@ -7,11 +7,11 @@
 <h1>Menu</h1>
 
 <section class="section">
-    <nav class="quick-grid menu-grid" aria-label="More pages">
-        @foreach (var (href, label, icon, _) in NavigationLinks.Pages.Where(link => !link.Primary))
+    <nav class="quick-grid menu-grid" aria-label="Menu pages">
+        @foreach (var (href, label, _, _) in NavigationLinks.Pages.Where(link => !link.Primary))
         {
             <a class="quick" href="@href">
-                <Icon Name="@icon" Size="24"/>
+                <span aria-hidden="true">@MenuIcon(href)</span>
                 @label
             </a>
         }
@@ -23,3 +23,17 @@
         </form>
     }
 </section>
+
+@code {
+    private static string MenuIcon(string href) => href switch
+    {
+        "core" => "🧠",
+        "memory" => "💭",
+        "utility" => "🧰",
+        "notes" => "📝",
+        "hardware" => "🔌",
+        "docs" => "📖",
+        "logs" => "📋",
+        _ => "⚙️"
+    };
+}
