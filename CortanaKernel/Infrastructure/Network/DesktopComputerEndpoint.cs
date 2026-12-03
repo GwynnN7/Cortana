@@ -114,6 +114,9 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 		if (command == ComputerCommand.KeepAwake
 			&& !connection.Capabilities.Contains(nameof(ComputerCommand.KeepAwake), StringComparer.OrdinalIgnoreCase))
 			return Finish(DesktopCommandStatus.Unsupported, "This desktop agent does not advertise Caelestia Keep Awake");
+		if (command == ComputerCommand.ListProcesses
+			&& !connection.Capabilities.Contains(nameof(ComputerCommand.ListProcesses), StringComparer.OrdinalIgnoreCase))
+			return Finish(DesktopCommandStatus.Unsupported, "Update the desktop agent to list processes");
 
 		bool reminder = command == ComputerCommand.Remind;
 		if (reminder && (string.IsNullOrWhiteSpace(argument) || argument.Length > 500))

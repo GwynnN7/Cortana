@@ -7,7 +7,7 @@ namespace CortanaDesktop;
 
 internal static class DesktopTray
 {
-	internal static string PortraitPath => Path.Combine(AppContext.BaseDirectory, "Storage", "cortana.png");
+	internal static string PortraitPath => Path.Combine(AppContext.BaseDirectory, "Storage", "cortana_round.png");
 
 	public static async Task Run(Func<bool> connected)
 	{
@@ -20,7 +20,7 @@ internal static class DesktopTray
 			RedirectStandardOutput = true
 		};
 		start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Storage", "cortana-tray.py"));
-		start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Storage", "cortana_round.png"));
+		start.ArgumentList.Add(PortraitPath);
 
 		try
 		{
@@ -52,15 +52,19 @@ internal static class DesktopTray
 	{
 		while (await output.ReadLineAsync() is { } command)
 		{
-			if (command is not ("lamp" or "sleep")) continue;
+			if (command is not ("lamp" or "sleep" or "shutdown")) continue;
 
 			string? error = null;
 			try
 			{
 				CortanaClient client = CortanaClient.Default.As(CommandSurface.Desktop);
-				Result<string> result = command == "lamp"
-					? await client.SwitchDevice(DeviceIds.Lamp, SwitchAction.Toggle)
-					: await client.SetSleepMode(SwitchAction.Toggle);
+				Result<string> result = command switch
+				{
+					"lamp" => await client.SwitchDevice(DeviceIds.Lamp, SwitchAction.Toggle),
+					"sleep" => await client.Computer(ComputerCommand.Suspend),
+					"shutdown" => await client.Computer(ComputerCommand.Shutdown),
+					_ => throw new InvalidOperationException("Unknown tray command")
+				};
 				if (!result.IsOk) error = result.Error;
 			}
 			catch (Exception ex)

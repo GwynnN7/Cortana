@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.ComponentModel;
 using CortanaLib.Primitives;
 using CortanaLib.Contracts;
 using CortanaLib.Runtime;
@@ -26,8 +28,29 @@ internal static class DesktopOs
 			ComputerCommand.LaunchApplication => await Launch(argument),
 			ComputerCommand.CloseApplication => await Close(argument),
 			ComputerCommand.SetActivityDetail => Activity.SetDetail(argument),
+			ComputerCommand.ListProcesses => ListProcesses(argument),
 			_ => $"Unknown command '{command}'"
 		};
+	}
+
+	private static string ListProcesses(string wanted)
+	{
+		var matches = new List<(int Id, string Name)>();
+		string filter = wanted.Trim();
+		foreach (Process process in Process.GetProcesses())
+		{
+			using (process)
+			try
+			{
+				string name = process.ProcessName;
+				if (name.Contains(filter, StringComparison.OrdinalIgnoreCase)) matches.Add((process.Id, name));
+			}
+			catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
+		}
+
+		return matches.Count == 0 ? "No matching processes" : string.Join('\n',
+			matches.OrderBy(match => match.Name, StringComparer.OrdinalIgnoreCase).ThenBy(match => match.Id)
+				.Take(80).Select(match => $"{match.Id} {match.Name}"));
 	}
 
 	private static Task<string> BootIntoOtherOs() =>

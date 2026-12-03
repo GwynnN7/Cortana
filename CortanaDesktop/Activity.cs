@@ -100,20 +100,12 @@ internal static class Activity
 
 	private const int Unknown = -1;
 
-	private static readonly string[] IdleDaemons = ["hypridle", "swayidle"];
-
 	private static readonly TimeSpan LockPoll = TimeSpan.FromSeconds(10);
-
-	/// How far behind the lock poll has to fall before the only explanation is that the machine slept
-	private static readonly TimeSpan Slept = TimeSpan.FromSeconds(60);
 
 	private static ActivityDetail _detail = ActivityDetail.NowPlaying;
 	private static bool _locked;
-	private static int _idleSeconds;
+	private static int _idleSeconds = Unknown;
 
-	/// Anything hypridle wrote before this belongs to the session that was suspended, not to this one.
-	/// Only the lock loop touches it, and it is the only caller of IdleSeconds, so it needs no gate
-	private static DateTime _idleTrustedFrom = DateTime.MinValue;
 	private static NowPlaying? _playing;
 	private static string? _playerInstance;
 	internal static string? ReportedPlayer { get { lock (Gate) return _playerInstance; } }
@@ -256,21 +248,11 @@ internal static class Activity
 
 	private static async Task LockLoop()
 	{
-		DateTime polled = DateTime.Now;
-
 		while (true)
 		{
 			try
 			{
-				DateTime now = DateTime.Now;
-
-				// This loop cannot fall this far behind while the machine is awake, so it was suspended.
-				// Waking it from somewhere else is not somebody sitting down, and what hypridle last
-				// said described the session that was interrupted
-				if (now - polled > LockPoll + Slept) _idleTrustedFrom = now;
-				polled = now;
-
-				bool locked = ScreenLocked();
+				bool locked = await ScreenLocked();
 				int idle = IdleSeconds();
 
 				bool changed;
@@ -292,69 +274,36 @@ internal static class Activity
 		}
 	}
 
-	/// Zero says somebody is definitely using the machine, a positive number how long they have not
-	/// been, and Unknown that nothing trustworthy has been said. Only hypridle can reach the first of
-	/// those: a marker that is missing, unreadable or older than the last resume is silence, and
-	/// silence is never a person. A fresh boot wipes the runtime directory, so reading the missing
-	/// marker as "not idle" is what put someone at the desk of a machine switched on from away
+	/// Report the most recent explicit idle callback, independent of lock and power settings.
 	private static int IdleSeconds()
 	{
-		if (!IdleDaemons.Any(Running)) return Unknown;
-		if (IdleInhibited()) return Unknown;
+		string directory = Path.Combine(CortanaEnvironment.Read("XDG_RUNTIME_DIR", "/tmp"), "cortana");
+		string input = Path.Combine(directory, "idle-input");
+		string legacy = Path.Combine(directory, "idle");
+		return ReadIdle(File.GetLastWriteTimeUtc(input) >= File.GetLastWriteTimeUtc(legacy) ? input : legacy);
+	}
 
-		string path = Path.Combine(CortanaEnvironment.Read("XDG_RUNTIME_DIR", "/tmp"), "cortana", "idle");
-		if (!File.Exists(path)) return Unknown;
-
+	private static int ReadIdle(string path)
+	{
 		try
 		{
 			DateTime written = File.GetLastWriteTime(path);
-			if (written < _idleTrustedFrom) return Unknown;
-
-			switch (File.ReadAllText(path).Trim())
+			return File.ReadAllText(path).Trim() switch
 			{
-				case "0": return 0;
-				case "1": break;
-				default: return Unknown;
-			}
-
-			var since = (int)(DateTime.Now - written).TotalSeconds;
-			return Math.Max(since, 1);
+				"0" => 0,
+				"1" => Math.Max((int)(DateTime.Now - written).TotalSeconds, 1),
+				_ => Unknown
+			};
 		}
-		catch (IOException)
-		{
-			return Unknown;
-		}
+		catch (IOException) { return Unknown; }
 	}
 
-	private static bool IdleInhibited()
+	private static async Task<bool> ScreenLocked()
 	{
-		string json = Run("busctl", "--json=short call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager ListInhibitors");
-		if (json is not { Length: > 2 }) return false;
-
-		try
-		{
-			using JsonDocument document = JsonDocument.Parse(json);
-			if (!document.RootElement.TryGetProperty("data", out JsonElement data) || data.GetArrayLength() == 0)
-				return false;
-
-			foreach (JsonElement entry in data[0].EnumerateArray())
-			{
-				if (entry.GetArrayLength() < 4) continue;
-
-				string what = entry[0].GetString() ?? "";
-				string mode = entry[3].GetString() ?? "";
-
-				if (mode == "block" && what.Contains("idle", StringComparison.OrdinalIgnoreCase)) return true;
-			}
-		}
-		catch (JsonException) { }
-
-		return false;
+		if (!OperatingSystem.IsLinux()) return false;
+		ProcessOutput result = await Caelestia.Call("lock isLocked", TimeSpan.FromSeconds(2));
+		return result.ExitCode == 0 && result.StandardOutput.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
 	}
-
-	private static bool ScreenLocked() =>
-		Running("qs") && Run("qs", "-c caelestia ipc call lock isLocked")
-			.Equals("true", StringComparison.OrdinalIgnoreCase);
 
 	private static async Task MusicLoop()
 	{

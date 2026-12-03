@@ -162,7 +162,7 @@ internal static class Agent
 		Task<IReadOnlyList<string>> media = MediaControl.Local.Capabilities();
 		Task<bool> reminders = DesktopReminder.Local.Available();
 		Task<bool> keepAwake = KeepAwake.Available();
-		IReadOnlyList<string> capabilities = await media;
+		IReadOnlyList<string> capabilities = [.. await media, nameof(ComputerCommand.ListProcesses)];
 		if (await reminders) capabilities = [.. capabilities, nameof(ComputerCommand.Remind)];
 		if (await keepAwake) capabilities = [.. capabilities, nameof(ComputerCommand.KeepAwake)];
 
@@ -196,11 +196,10 @@ internal static class Agent
 	{
 		Send(JsonSerializer.Serialize(new AgentActivity(Wire.Activity, activity), CortanaEnvironment.WireJson));
 
-		Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, new Dictionary<string, double>
-		{
-			["at_desk"] = activity is { Locked: false, IdleSeconds: 0 } ? 1 : 0,
-			["locked"] = activity.Locked ? 1 : 0
-		}), CortanaEnvironment.WireJson));
+		var readings = new Dictionary<string, double> { ["locked"] = activity.Locked ? 1 : 0 };
+		if (activity.IdleSeconds >= 0)
+			readings["at_desk"] = activity.IdleSeconds == 0 ? 1 : 0;
+		Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, readings), CortanaEnvironment.WireJson));
 	}
 
 	private static async Task KeepAliveLoop()

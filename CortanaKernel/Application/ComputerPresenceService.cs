@@ -23,14 +23,22 @@ public sealed class ComputerPresenceService(
 	NotificationService notifications,
 	IEventBus bus) : IComputerPresence
 {
-	public void Observed(IReadOnlyDictionary<string, double> values) =>
-		sensors.Value.Observe(SourceIds.Computer, values, DateTimeOffset.Now);
+	public void Observed(IReadOnlyDictionary<string, double> values)
+	{
+		// Older agents send 0 for an unknown reading immediately after the activity frame.
+		if (activity.Current is { IdleSeconds: < 0 } && values.ContainsKey("at_desk"))
+			values = values.Where(entry => entry.Key != "at_desk").ToDictionary();
+		if (values.Count > 0) sensors.Value.Observe(SourceIds.Computer, values, DateTimeOffset.Now);
+	}
 
 	public void Described(IReadOnlyDictionary<string, string> facts) => fabric.Describe(SourceIds.Computer, facts);
 
 	public void ActivityChanged(DesktopActivity update)
 	{
-		if (activity.Set(update)) bus.Publish(new DesktopActivityChanged(update, DateTimeOffset.Now));
+		DateTimeOffset now = DateTimeOffset.Now;
+		if (activity.Set(update)) bus.Publish(new DesktopActivityChanged(update, now));
+		if (update.IdleSeconds < 0 && fabric.ClearReading(SourceIds.Computer, "at_desk"))
+			bus.Publish(new SensorReadingReceived(now));
 	}
 
 	public void LinkChanged() => bus.Publish(new DesktopLinkChanged(DateTimeOffset.Now));

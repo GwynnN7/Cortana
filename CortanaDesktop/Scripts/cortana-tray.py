@@ -115,6 +115,7 @@ def create_menu():
         (None, None),
         ("Lamp", lambda: print("lamp", flush=True)),
         ("Sleep", lambda: print("sleep", flush=True)),
+        ("Shutdown", lambda: print("shutdown", flush=True)),
         (None, None),
         ("Restart", lambda: service_action("restart")),
         ("Quit", lambda: service_action("stop")),

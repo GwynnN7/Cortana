@@ -570,6 +570,15 @@ public sealed class Fabric
 		lock (_gate) return _readings.GetValueOrDefault(sensor);
 	}
 
+	internal bool ClearReading(string source, string channel)
+	{
+		lock (_gate)
+		{
+			VirtualSensor? sensor = _sensors.FirstOrDefault(entry => Same(entry.Source, source) && Same(entry.Channel, channel));
+			return sensor is not null && _readings.Remove(sensor.Id);
+		}
+	}
+
 	public IReadOnlyList<string> Observe(string source, IReadOnlyDictionary<string, double> values, DateTimeOffset at)
 	{
 		var moved = new List<string>();

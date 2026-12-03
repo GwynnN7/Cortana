@@ -63,7 +63,8 @@ public enum ComputerCommand
 	PauseMedia,
 	PlayMedia,
 	Remind,
-	KeepAwake
+	KeepAwake,
+	ListProcesses
 }
 
 public enum ServiceId

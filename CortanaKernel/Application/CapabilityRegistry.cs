@@ -262,6 +262,11 @@ public sealed class CapabilityRegistry
 				},
 				new AiToolParameter("action", "On, Off or Toggle", AiParameterType.String, true)),
 
+			Management("ListDesktopProcesses", "List running desktop processes by PID and application name. Use an optional name filter to find a program. This does not change any process.",
+				async (arguments, origin, token) =>
+					(await devices.CommandComputer(ComputerCommand.ListProcesses, arguments.Text("name"), origin, token)).Match(result => result, error => error),
+				new AiToolParameter("name", "Optional substring of the process name", AiParameterType.String, false)),
+
 			Action("CommandComputer",
 				"Do something on the desktop computer: Shutdown, Suspend, Reboot, Notify (argument is the text), BootIntoOtherOperatingSystem (reboot into the other installed OS, for example Windows), RunShellCommand (argument is the command), LaunchApplication (argument is the application name), CloseApplication (argument is the application name), KeepAwake (argument is On or Off, requires Caelestia).",
 				async (arguments, origin, token) =>
@@ -382,7 +387,7 @@ public sealed class CapabilityRegistry
 	internal static string? RequiredModule(string tool) => tool switch
 	{
 		"GetHouseState" or "GetDevices" or "GetSensors" or "GetComputerStatus" or "GetRaspberryStatus"
-			or "SwitchDevice" or "CommandComputer" or "RunShellCommandOnRaspberry" => ModuleIds.Fabric,
+			or "SwitchDevice" or "CommandComputer" or "ListDesktopProcesses" or "RunShellCommandOnRaspberry" => ModuleIds.Fabric,
 		"GetAutomationState" or "ExplainAutomation" or "SetSleepMode" or "SetAutomation" or "ResumeAutomation" => ModuleIds.Automation,
 		"SummariseHistory" or "CompareToUsualDay" or "CorrelateRoomAndDesk" or "CompareDuringActivity"
 			or "ThisSession" or "CompareToUsual" or "AnalyseHistory" => ModuleIds.History,

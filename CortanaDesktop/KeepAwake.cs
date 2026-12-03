@@ -8,9 +8,9 @@ internal static class KeepAwake
 	private static readonly TimeSpan IpcTimeout = TimeSpan.FromSeconds(3);
 	private static readonly SemaphoreSlim Changes = new(1, 1);
 
-	public static async Task<bool> Available() => OperatingSystem.IsLinux()
-		&& await Shell.Capture(Shell.StartInfo("command -v caelestia", redirectStdout: true), IpcTimeout)
-			is { ExitCode: 0, TimedOut: false };
+	public static async Task<bool> Available() => OperatingSystem.IsLinux() && await ReadState() is not null;
+
+	private sealed record Inhibitor(string Mode, bool Legacy);
 
 	public static async Task<AgentReply> Execute(string id, string argument)
 	{
@@ -29,12 +29,18 @@ internal static class KeepAwake
 			return Reply(DesktopCommandStatus.TimedOut, "The previous Keep Awake command is still running");
 		try
 		{
-			ProcessOutput result = await Call($"setMode {mode}");
+			Inhibitor? before = await ReadState();
+			if (before is null) return Reply(DesktopCommandStatus.Unsupported, "Caelestia’s idle controls are unavailable");
+			if (before.Mode == mode)
+				return Reply(DesktopCommandStatus.Completed, mode == "2" ? "Keep Awake is on" : "Keep Awake is off");
+
+			string command = before.Legacy ? (mode == "2" ? "enable" : "disable") : $"setMode {mode}";
+			ProcessOutput result = await Call(command);
 			if (result.TimedOut)
 				return Reply(DesktopCommandStatus.TimedOut, "The Caelestia idle inhibitor did not respond");
 			if (result.ExitCode != 0)
 				return Reply(DesktopCommandStatus.Failed, "Could not reach the Caelestia idle inhibitor");
-			if (await ReadMode() != mode)
+			if ((await ReadState())?.Mode != mode)
 				return Reply(DesktopCommandStatus.Failed, "Could not confirm the requested Caelestia idle mode");
 
 			return Reply(DesktopCommandStatus.Completed, mode == "2" ? "Keep Awake is on" : "Keep Awake is off");
@@ -45,11 +51,17 @@ internal static class KeepAwake
 		}
 	}
 
-	private static async Task<string?> ReadMode()
+	private static async Task<Inhibitor?> ReadState()
 	{
 		ProcessOutput result = await Call("getMode");
 		string mode = result.StandardOutput.Trim();
-		return !result.TimedOut && result.ExitCode == 0 && mode is "0" or "1" or "2" ? mode : null;
+		if (!result.TimedOut && result.ExitCode == 0 && mode is "0" or "1" or "2") return new(mode, false);
+		if (result.TimedOut) return null;
+
+		result = await Call("isEnabled");
+		return !result.TimedOut && result.ExitCode == 0 && bool.TryParse(result.StandardOutput.Trim(), out bool enabled)
+			? new(enabled ? "2" : "0", true)
+			: null;
 	}
 
 	private static Task<ProcessOutput> Call(string command) =>

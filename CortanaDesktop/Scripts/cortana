@@ -159,20 +159,24 @@ handle_notify() {
 	message="${message%"${message##*[![:space:]]}"}"
 	[ -n "$message" ] || die "Nothing was piped in."
 
-	notify-send -i "$BASE_PATH/CortanaLib/Storage/cortana.png" -u low -a cortana "$title" "$message"
+	local icon="$AGENT_DIR/Storage/cortana_round.png"
+	[ -r "$icon" ] || icon="$BASE_PATH/CortanaLib/Storage/cortana_round.png"
+	notify-send -i "$icon" -u low -a cortana "$title" "$message"
 }
 
 handle_idle() {
 	local state="${1:-}"
 	local dir="${XDG_RUNTIME_DIR:-/tmp}/cortana"
+	local marker=idle
+	[ "${2:-}" = "--input" ] && marker=idle-input
 
 	mkdir -p "$dir"
 
 	case "$state" in
-		on|start|1)  printf '1' > "$dir/idle" ;;
-		off|stop|0)  printf '0' > "$dir/idle" ;;
-		"")          cat "$dir/idle" 2>/dev/null || echo 0 ;;
-		*)           die "Usage: cortana idle on|off" ;;
+		on|start|1)  printf '1' > "$dir/$marker" ;;
+		off|stop|0)  printf '0' > "$dir/$marker" ;;
+		"")          cat "$dir/$marker" 2>/dev/null || echo 0 ;;
+		*)           die "Usage: cortana idle on|off [--input]" ;;
 	esac
 }
 
