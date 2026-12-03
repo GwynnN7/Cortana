@@ -24,21 +24,21 @@
 
     <div class="stack">
         <div class="field-row">
-            <input type="text" placeholder="Notification text" @bind="_notification" @bind:event="oninput"
+            <input type="text" placeholder="Message" @bind="_notification" @bind:event="oninput"
                    disabled="@Busy" @onkeydown="@(args => OnEnter(args, Notify))"/>
             <button class="btn" disabled="@(Busy || string.IsNullOrWhiteSpace(_notification))" @onclick="Notify">Notify</button>
             <button class="btn" disabled="@(Busy || string.IsNullOrWhiteSpace(_notification))"
-                    title="Ask for a Done acknowledgment within 25 seconds" @onclick="Remind">Remind</button>
+                    @onclick="Remind">Remind</button>
         </div>
 
         <div class="field-row">
-            <input type="text" placeholder="Application to launch" @bind="_launch" @bind:event="oninput"
+            <input type="text" placeholder="App to open" @bind="_launch" @bind:event="oninput"
                    disabled="@Busy" @onkeydown="@(args => OnEnter(args, Launch))"/>
             <button class="btn" disabled="@(Busy || string.IsNullOrWhiteSpace(_launch))" @onclick="Launch">Launch</button>
         </div>
 
         <div class="field-row">
-            <input type="text" placeholder="Application to close" @bind="_close" @bind:event="oninput"
+            <input type="text" placeholder="App to close" @bind="_close" @bind:event="oninput"
                    disabled="@Busy" @onkeydown="@(args => OnEnter(args, Close))"/>
             <button class="btn" disabled="@(Busy || string.IsNullOrWhiteSpace(_close))" @onclick="Close">Close</button>
         </div>

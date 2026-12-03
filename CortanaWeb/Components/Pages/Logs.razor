@@ -57,7 +57,6 @@
 <section class="section">
     <header class="section-head">
         <h2>Service journal</h2>
-        <p class="section-hint">systemd output from the Pi</p>
     </header>
 
     <div class="field-row">
@@ -98,21 +97,19 @@
 
     <p class="section-hint">
         @(State.Activity is null
-            ? "The desktop agent is not connected"
+            ? "Computer offline"
             : $"Reporting {Describe(Reporting)}")
     </p>
 </section>
-
-<SessionHistory/>
 
 @code {
     private ActivityDetail Reporting => State.Activity?.Detail ?? ActivityDetail.NowPlaying;
 
     private static string Describe(ActivityDetail level) => level switch
     {
-        ActivityDetail.CategoryOnly => "the category only, no window titles or music",
-        ActivityDetail.GameTitles => "the category and game titles, but not music",
-        _ => "the category, game titles and what is playing"
+        ActivityDetail.CategoryOnly => "Activity only",
+        ActivityDetail.GameTitles => "Activity and games",
+        _ => "Activity, games and music"
     };
 
     private async Task SetDetail(ChangeEventArgs args)

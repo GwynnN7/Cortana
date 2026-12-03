@@ -5,14 +5,17 @@
         <h2>@Title</h2>
     </header>
 
-    <div class="field-row">
-        <select @bind="_metric" @bind:after="Reset" disabled="@_loading">
+    <div class="field-row history-controls">
+        <label>Reading
+        <select @bind="_metric" @bind:after="Reset">
             @foreach (string metric in Metrics)
             {
                 <option value="@metric">@Pretty(metric)</option>
             }
         </select>
-        <select @bind="_hours" @bind:after="Reset" disabled="@_loading">
+        </label>
+        <label>Period
+        <select @bind="_hours" @bind:after="Reset">
             <option value="6">6 hours</option>
             <option value="12">12 hours</option>
             <option value="24">24 hours</option>
@@ -20,29 +23,37 @@
             <option value="168">7 days</option>
             <option value="720">30 days</option>
         </select>
+        </label>
+        @if (HasSensorBounds)
+        {
+            <label>Scale
+                <select @bind="_sensorScale">
+                    <option value="false">Fit readings</option>
+                    <option value="true">Sensor range</option>
+                </select>
+            </label>
+        }
     </div>
 
     <div class="chart-window">@Window</div>
 
     <div class="chart-nav">
-        <button class="btn btn-small" disabled="@_loading" @onclick="Earlier">◀</button>
-        <button class="btn btn-small" disabled="@(_loading || _offset == 0)" @onclick="Later">▶</button>
-        <button class="btn btn-ghost btn-small" disabled="@(_loading || _offset == 0)" @onclick="Reset">Now</button>
+        <button class="btn btn-small" disabled="@(_offset >= MaxOffset)" @onclick="Earlier">Earlier</button>
+        <input type="range" min="0" max="@MaxOffset" step="1" value="@(MaxOffset - _offset)"
+               aria-label="Move through history" @onchange="Move"/>
+        <button class="btn btn-small" disabled="@(_offset == 0)" @onclick="Later">Later</button>
+        <button class="btn btn-ghost btn-small" disabled="@(_offset == 0)" @onclick="Reset">Now</button>
     </div>
 
     @if (_loading)
     {
-        <p class="chart-empty" role="status">Reading…</p>
+        <p class="chart-empty" role="status">Loading…</p>
     }
     else if (_error is { } error)
     {
         <p class="chart-empty" role="alert">@error <button class="btn btn-small" @onclick="Load">Retry</button></p>
     }
-    else if (_series is null || _series.Points == 0)
-    {
-        <p class="chart-empty">Nothing recorded for this yet</p>
-    }
-    else
+    else if (_series is not null)
     {
         <HistoryChart Series="_series" Min="Bounds().Low" Max="Bounds().High" Binary="IsBinary"/>
     }
@@ -59,8 +70,12 @@
     private int _loadVersion;
     private bool _loading;
     private int _offset;
+    private int _retentionDays = 180;
+    private bool _sensorScale;
+    private DateTimeOffset _anchor = DateTimeOffset.Now;
 
-    private DateTimeOffset? Until => _offset == 0 ? null : DateTimeOffset.Now.AddHours(-(double)_hours * _offset);
+    private int MaxOffset => Math.Max(1, (_retentionDays * 24 + _hours - 1) / _hours);
+    private DateTimeOffset? Until => _offset == 0 ? null : _anchor.AddHours(-(double)_hours * _offset);
 
     private string Window
     {
@@ -78,11 +93,17 @@
         (State.Snapshot?.Sensors ?? []).FirstOrDefault(view => view.Sensor.Equals(metric, StringComparison.OrdinalIgnoreCase));
 
     private bool IsBinary =>
-        Registered(_metric)?.Kind == ReadingKind.Boolean
+        _metric == "music" || Registered(_metric)?.Kind == ReadingKind.Boolean
         || (State.Snapshot?.Devices ?? []).Any(view => view.Device.Equals(_metric, StringComparison.OrdinalIgnoreCase));
 
-    private (double? Low, double? High) Bounds() =>
-        IsBinary ? (0, 1) : Registered(_metric) is { Min: { } low, Max: { } high } ? (low, high) : (null, null);
+    private bool HasSensorBounds => !IsBinary && Registered(_metric) is { Min: { } low, Max: { } high } && low < high;
+
+    private (double? Low, double? High) Bounds()
+    {
+        if (IsBinary) return (0, 1);
+        SensorView? sensor = Registered(_metric);
+        return _sensorScale && HasSensorBounds ? (sensor?.Min, sensor?.Max) : (null, null);
+    }
 
     /// The series the Kernel records itself, which are not registered sensors and so have no name to
     /// look up. Title-casing the id gave the desktop one "Activity", the same label as a renamed
@@ -109,6 +130,15 @@
         ?? Recorded.GetValueOrDefault(metric)
         ?? char.ToUpper(metric[0]) + metric[1..];
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var result = await State.HistoryInfo();
+        if (!result.IsOk) return;
+        _retentionDays = Math.Clamp(result.Value.RetentionDays, 1, 3650);
+        StateHasChanged();
+    }
+
     protected override async Task OnParametersSetAsync()
     {
         if (Metrics.Contains(_metric)) return;
@@ -118,16 +148,21 @@
         await Load();
     }
 
-    private Task Earlier()
+    private Task Earlier() => Navigate(_offset + 1);
+
+    private Task Move(ChangeEventArgs args) =>
+        int.TryParse(args.Value?.ToString(), out int position) ? Navigate(MaxOffset - position) : Task.CompletedTask;
+
+    private Task Navigate(int offset)
     {
-        _offset++;
+        if (_offset == 0) _anchor = DateTimeOffset.Now;
+        _offset = Math.Clamp(offset, 0, MaxOffset);
         return Load();
     }
 
     private Task Later()
     {
-        _offset = Math.Max(0, _offset - 1);
-        return Load();
+        return Navigate(_offset - 1);
     }
 
     private Task Reset()

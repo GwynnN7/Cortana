@@ -1,3 +1,5 @@
+@inject CortanaState State
+
 @if (Source is { } machine)
 {
     <section class="section @(machine.State == SourceState.Online ? "" : "section-stale")">
@@ -17,10 +19,19 @@
 
         <SensorGrid Sensors="Sensors"/>
 
-        <MachineFooter Activity="Activity"/>
-        @if (machine.Desktop is { } desktop)
+        @if (machine.Desktop is { Connected: true } desktop && Activity?.Playing is { } track)
         {
-            <MediaControls Link="desktop" Playing="Activity?.Playing"/>
+            <div class="media-card">
+                <div class="media-track">
+                    <h3>@(track.Paused ? "Paused" : "Now playing")</h3>
+                    <strong>@(track.Title ?? "Music")</strong>
+                    @if (track.Artist is { Length: > 0 } artist)
+                    {
+                        <span>@artist</span>
+                    }
+                </div>
+                <MediaControls Link="desktop" Playing="track"/>
+            </div>
         }
 
         @if ((machine.Kind == SourceKind.Computer || machine.Id == SourceIds.Raspberry) && SystemFacts(machine) is { Count: > 0 } facts)
@@ -33,7 +44,7 @@
             </dl>
         }
 
-        @if (Activity is not null)
+        @if (ShowActivity && machine.Kind == SourceKind.Computer && State.FeatureOn("history"))
         {
             <ActivityRibbon/>
         }
@@ -44,6 +55,8 @@
     [Parameter] public SourceView? Source { get; set; }
 
     [Parameter] public DesktopActivity? Activity { get; set; }
+
+    [Parameter] public bool ShowActivity { get; set; }
 
     [Parameter] public IReadOnlyList<SensorView> Sensors { get; set; } = [];
 
@@ -63,8 +76,8 @@
     private static string Describe(DesktopActivity activity) => activity switch
     {
         { Locked: true } => "locked",
-        { Category: ActivityCategory.Gaming, Fullscreen: true } => "gaming · do not disturb",
-        { Category: ActivityCategory.Media, Fullscreen: true } => "watching · do not disturb",
+        { Category: ActivityCategory.Gaming, Fullscreen: true } => "Gaming",
+        { Category: ActivityCategory.Media, Fullscreen: true } => "Watching",
         { Subject.Length: > 0 } named => $"{named.Category.ToString().ToLower()} · {named.Subject}",
         _ => activity.Category.ToString().ToLower()
     };

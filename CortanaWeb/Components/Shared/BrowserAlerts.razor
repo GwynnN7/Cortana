@@ -6,7 +6,6 @@
 <section class="section">
     <header class="section-head">
         <h2>This browser</h2>
-        <p class="section-hint">Choose which alerts this browser receives.</p>
     </header>
 
     <div class="toggle-row">
@@ -21,7 +20,7 @@
 
     @if (!DeliveryEnabled)
     {
-        <p class="section-hint">Browser delivery is paused.</p>
+        <p class="section-hint">Browser alerts are off.</p>
     }
 
     @if (_notify)
@@ -59,7 +58,7 @@
     private string? _message;
     private bool _busy;
     private readonly HashSet<NotificationSource> _sources = [.. Enum.GetValues<NotificationSource>()];
-    private bool DeliveryEnabled => State.SettingEnabled(SettingKey.NotificationsEnabled) && State.SettingEnabled(SettingKey.NotifyWeb);
+    private bool DeliveryEnabled => State.ModuleEnabled("notifications", SettingKey.NotificationsEnabled) && State.SettingEnabled(SettingKey.NotifyWeb);
     private bool _notify;
     private bool _alertsOnly = true;
     private bool _vibrate = true;

@@ -2,16 +2,7 @@
 
 @if (Link is { Connected: true } && Supports(Action))
 {
-    @if (Playing is null && Supports(ComputerCommand.PauseMedia))
-    {
-        <button class="btn media-action" disabled="@(!CanSend(ComputerCommand.PauseMedia))"
-                @onclick="() => Run(ComputerCommand.PauseMedia)">Pause</button>
-    }
     <button class="btn media-action" disabled="@(!CanSend(Action))" @onclick="() => Run(Action)">@(Action == ComputerCommand.PauseMedia ? "Pause" : "Play")</button>
-}
-else if (Playing is not null && Link is { Connected: true })
-{
-    <small class="section-hint">Playback control requires an updated desktop agent with playerctl.</small>
 }
 @if (_message is not null)
 {

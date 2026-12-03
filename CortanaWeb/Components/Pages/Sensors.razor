@@ -12,7 +12,10 @@
     <SourceCard Source="State.Source(_tab)" Sensors="Readings"
                 Activity="@(_tab == SourceIds.Computer ? State.Activity : null)"/>
 
-    <HistoryPanel Title="History" Metrics="@Metrics"/>
+    @if (State.FeatureOn("history"))
+    {
+        <HistoryPanel Title="History" Metrics="@Metrics"/>
+    }
 </TabStrip>
 
 @code {
@@ -51,6 +54,6 @@
     private string[] Metrics =>
     [
         .. Readings.Select(view => view.Sensor),
-        .. _tab == SourceIds.Computer ? new[] { "activity", "music" } : []
+        .. _tab == SourceIds.Computer ? new[] { "music" } : []
     ];
 }

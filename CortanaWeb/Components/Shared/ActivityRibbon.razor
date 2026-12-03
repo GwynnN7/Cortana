@@ -1,113 +1,133 @@
 @inject CortanaState State
 @implements IDisposable
 
-<div class="ribbon-block">
+<div class="desktop-activity">
     <header class="ribbon-head">
-        <p class="metric-device">Activity</p>
-        <select @bind="_hours" @bind:after="Load" disabled="@_loading">
+        <h3>Activity</h3>
+        <select aria-label="Activity period" @bind="_hours" @bind:after="Load">
             <option value="6">6 hours</option>
             <option value="12">12 hours</option>
             <option value="24">24 hours</option>
         </select>
     </header>
 
-    @if (_segments.Count == 0)
+    @if (_error is not null)
     {
-        <p class="section-hint">@(_loading ? "Reading the history" : "Nothing recorded in this window yet")</p>
+        <p role="alert">@_error <button class="btn btn-small" @onclick="Load">Retry</button></p>
     }
-    else
+    else if (_loading)
     {
-        <div class="ribbon">
+        <p class="chart-empty" role="status">Loading…</p>
+    }
+    else if (_series is { } history)
+    {
+        <div class="activity-timeline" aria-label="Activity over time">
             @foreach (Segment segment in _segments)
             {
-                <span class="ribbon-part ribbon-@segment.Category.ToString().ToLower()"
-                      style="flex-grow:@segment.Weight.ToString(CultureInfo.InvariantCulture)"
-                      title="@Describe(segment)"></span>
+                <span class="activity-segment ribbon-@segment.Category.ToString().ToLowerInvariant()"
+                      style="@Position(history, segment)" title="@($"{segment.Category} · {segment.From:HH:mm}–{segment.To:HH:mm}")"></span>
+            }
+            @if (_segments.Count == 0)
+            {
+                <span class="chart-empty-label">No activity recorded</span>
             }
         </div>
 
-        <div class="ribbon-legend">
-            @foreach (ActivityCategory category in _segments.Select(segment => segment.Category).Distinct())
-            {
-                <span class="ribbon-key">
-                    <span class="ribbon-dot ribbon-@category.ToString().ToLower()"></span>@category.ToString().ToLower()
-                    <span class="ribbon-share">@Share(category)</span>
-                </span>
-            }
+        <div class="chart-axis">
+            <span>@history.From.ToLocalTime().ToString("HH:mm")</span>
+            <span>@((history.From + (history.To - history.From) / 2).ToLocalTime().ToString("HH:mm"))</span>
+            <span>@history.To.ToLocalTime().ToString("HH:mm")</span>
         </div>
+
+        @if (_segments.Count > 0)
+        {
+            <div class="ribbon-legend">
+                @foreach (ActivityCategory category in _segments.Select(segment => segment.Category).Distinct())
+                {
+                    <span class="ribbon-key"><span class="ribbon-dot ribbon-@category.ToString().ToLowerInvariant()"></span>@category</span>
+                }
+            </div>
+        }
     }
 </div>
 
 @code {
-    private readonly List<Segment> _segments = [];
-    private IDisposable? _subscription;
-    private bool _loading = true;
+    private readonly CancellationTokenSource _lifetime = new();
+    private IReadOnlyList<Segment> _segments = [];
+    private HistorySeries? _series;
+    private string? _error;
+    private bool _loading;
     private int _hours = 12;
-    private double _total;
+    private int _request;
+    private TimeSpan? _gapLimit;
 
-    private sealed record Segment(ActivityCategory Category, DateTimeOffset From, DateTimeOffset To, double Weight);
+    private sealed record Segment(ActivityCategory Category, DateTimeOffset From, DateTimeOffset To);
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => Load(readCadence: true);
+
+    public void Dispose()
     {
-        _subscription = State.Subscribe(() => InvokeAsync(StateHasChanged));
-        await Load();
+        _lifetime.Cancel();
+        _lifetime.Dispose();
     }
 
-    public void Dispose() => _subscription?.Dispose();
+    private Task Load() => Load(readCadence: false);
 
-    private async Task Load()
+    private async Task Load(bool readCadence)
     {
+        int request = ++_request;
+        CancellationToken token = _lifetime.Token;
         _loading = true;
-        _segments.Clear();
-
-        var result = await State.History("activity", _hours);
-        HistorySeries? series = result.IsOk ? result.Value : null;
-        if (series is { Samples.Count: > 1 })
+        _error = null;
+        try
         {
-            List<HistoryPoint> samples = [.. series.Samples];
-            double gap = Gap(samples);
-
-            var runFrom = samples[0].At;
-            var runCategory = (ActivityCategory)(int)samples[0].Value;
-
-            for (var i = 1; i <= samples.Count; i++)
+            Task<Result<HistorySeries>> pending = State.History("activity", _hours, token: token);
+            if (readCadence)
             {
-                bool last = i == samples.Count;
-                var category = last ? runCategory : (ActivityCategory)(int)samples[i].Value;
-                bool broke = !last && (samples[i].At - samples[i - 1].At).TotalSeconds > gap;
-                if (!last && !broke && category == runCategory) continue;
-
-                DateTimeOffset until = broke ? samples[i - 1].At : last ? samples[^1].At : samples[i].At;
-                double seconds = (until - runFrom).TotalSeconds;
-                if (seconds > 0) _segments.Add(new Segment(runCategory, runFrom, until, seconds));
-
-                if (last) break;
-                runCategory = category;
-                runFrom = samples[i].At;
+                var info = await State.HistoryInfo(token);
+                if (info.IsOk && info.Value.SampleMinutes > 0)
+                    _gapLimit = TimeSpan.FromMinutes(Math.Min(65, info.Value.SampleMinutes * 2.5));
             }
-
-            _total = _segments.Sum(segment => segment.Weight);
+            var result = await pending;
+            if (request != _request || token.IsCancellationRequested) return;
+            if (result.IsOk)
+            {
+                _series = result.Value;
+                _segments = Segments(_series.Samples);
+            }
+            else _error = result.Error;
         }
-
-        _loading = false;
-        StateHasChanged();
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            if (request == _request) _loading = false;
+        }
     }
 
-    private string Describe(Segment segment) =>
-        $"{segment.Category.ToString().ToLower()} · {segment.From:HH:mm}–{segment.To:HH:mm} · {Length(segment.Weight)}";
-
-    private string Share(ActivityCategory category)
+    private IReadOnlyList<Segment> Segments(IReadOnlyList<HistoryPoint> samples)
     {
-        double seconds = _segments.Where(segment => segment.Category == category).Sum(segment => segment.Weight);
-        return _total > 0 ? $"{seconds / _total * 100:F0}%" : "";
+        var segments = new List<Segment>();
+        TimeSpan limit = _gapLimit ?? HistoryChart.GapLimit(samples);
+        for (int index = 1; index < samples.Count; index++)
+        {
+            HistoryPoint from = samples[index - 1];
+            HistoryPoint to = samples[index];
+            var category = (ActivityCategory)(int)from.Value;
+            if (to.At <= from.At || to.At - from.At > limit || !Enum.IsDefined(category)) continue;
+
+            if (segments.LastOrDefault() is { } last && last.Category == category && last.To == from.At)
+                segments[^1] = last with { To = to.At };
+            else
+                segments.Add(new Segment(category, from.At, to.At));
+        }
+        return segments;
     }
 
-    private static double Gap(List<HistoryPoint> samples)
+    private static string Position(HistorySeries history, Segment segment)
     {
-        double[] steps = [.. samples.Zip(samples.Skip(1), (a, b) => (b.At - a.At).TotalSeconds).Order()];
-        return steps.Length == 0 ? double.MaxValue : steps[steps.Length / 2] * 3;
+        double seconds = Math.Max(1, (history.To - history.From).TotalSeconds);
+        double start = Math.Clamp((segment.From - history.From).TotalSeconds / seconds, 0, 1);
+        double end = Math.Clamp((segment.To - history.From).TotalSeconds / seconds, 0, 1);
+        return FormattableString.Invariant($"left:{start:P3};width:{(end - start):P3}").Replace(" ", "");
     }
-
-    private static string Length(double seconds) =>
-        seconds >= 3600 ? $"{seconds / 3600:F1}h" : $"{seconds / 60:F0}m";
 }

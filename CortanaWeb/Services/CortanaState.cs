@@ -136,13 +136,15 @@ public sealed class CortanaState : BackgroundService
 
 	public Task<Result<string>> SaveLayout(DashboardLayout layout) => _client.SaveLayout(layout);
 
-	public async Task<IReadOnlyList<PluginView>> Plugins() =>
-		(await _client.Plugins()).Match(list => list.Plugins, _ => []);
-
 	public bool FeatureOn(string plugin) =>
 		(Snapshot?.Plugins ?? []).FirstOrDefault(view => view.Id == plugin)?.Active ?? true;
 
-	public Task<string> SwitchPlugin(string plugin, SwitchAction action) => Act(() => _client.SwitchPlugin(plugin, action));
+	public Task<Result<IReadOnlyList<ModuleStatus>>> Modules() => _client.Modules();
+
+	public Task<string> SwitchModule(string module, SwitchAction action) => Act(() => _client.SwitchModule(module, action));
+
+	public bool ModuleEnabled(string id, SettingKey legacySetting) =>
+		Snapshot?.Plugins.FirstOrDefault(module => module.Id == id)?.Active ?? SettingEnabled(legacySetting);
 
 	public async Task<IReadOnlyList<WarningView>> Warnings() =>
 		(await _client.Warnings()).Match(list => list.Warnings, _ => []);
@@ -187,9 +189,9 @@ public sealed class CortanaState : BackgroundService
 
 	public Task<string> ResetPrompt() => Text(_client.ResetPrompt());
 
-	public async Task<IReadOnlyList<AiSettingView>> AiSettings() => (await _client.AiSettings()).Match(list => list.Settings, _ => []);
+	public async Task<IReadOnlyList<AiSettingView>> AiSettings() => (await _client.Tuning()).Match(list => list.Settings, _ => []);
 
-	public Task<string> SetAiSetting(AiSettingKey setting, double value) => Text(_client.SetAiSetting(setting, value));
+	public Task<string> SetAiSetting(AiSettingKey setting, double value) => Text(_client.SetTuning(setting, value));
 
 	public async Task<IReadOnlyList<ScheduleView>> Schedules() => (await _client.Schedules()).Match(list => list.Schedules, _ => []);
 
@@ -199,10 +201,11 @@ public sealed class CortanaState : BackgroundService
 
 	public Task<string> DeleteSchedule(string id) => Text(_client.DeleteSchedule(id));
 
-	public Task<Result<DesktopSessions>> DesktopSessions(int days, string room) => _client.DesktopSessions(days, room);
 
-	public Task<Result<HistorySeries>> History(string metric, int hours, DateTimeOffset? until = null) =>
-		_client.History(metric, hours, until);
+	public Task<Result<HistorySeries>> History(string metric, int hours, DateTimeOffset? until = null, CancellationToken token = default) =>
+		_client.History(metric, hours, until, token);
+
+	public Task<Result<HistoryInfoResponse>> HistoryInfo(CancellationToken token = default) => _client.HistoryInfo(token);
 
 	public Task<string> PushKey() => Text(_client.PushKey());
 

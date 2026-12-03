@@ -11,7 +11,7 @@
 @if (!State.FeatureOn("memory"))
 {
     <section class="section">
-        <p class="section-hint">Memory is switched off. Turn it back on from <a href="/core">Core</a></p>
+        <p class="section-hint">Memory is off. Open <a href="/core">Core</a></p>
     </section>
 }
 else
@@ -23,11 +23,10 @@ else
         <span class="badge">@_memories.Count</span>
     </header>
 
-    <p class="section-hint">Facts, preferences and events are kept until you delete them. A state is short-term — where you are or what you are doing — and expires on its own.</p>
 
     @if (_memories.Count == 0)
     {
-        <p class="section-hint">@(_loading ? "Reading" : "She has not been told anything yet")</p>
+        <p class="section-hint">@(_loading ? "Reading" : "No memories yet")</p>
     }
     else
     {
@@ -69,7 +68,7 @@ else
                 <option value="@kind">@kind</option>
             }
         </select>
-        <input type="text" placeholder="One sentence worth keeping" @bind="_draft" @bind:event="oninput" disabled="@_busy"/>
+        <input type="text" placeholder="Add a memory" @bind="_draft" @bind:event="oninput" disabled="@_busy"/>
         <button class="btn" disabled="@(_busy || string.IsNullOrWhiteSpace(_draft))" @onclick="Remember">Remember</button>
     </div>
 </section>

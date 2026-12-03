@@ -159,9 +159,11 @@ public sealed class CortanaClient
 
 	// ---------- history ----------
 
-	public Task<Result<HistorySeries>> History(string metric, int hours, DateTimeOffset? until = null) =>
+	public Task<Result<HistorySeries>> History(string metric, int hours, DateTimeOffset? until = null, CancellationToken token = default) =>
 		GetJson<HistorySeries>($"history/{metric}?hours={hours}" +
-			(until is { } moment ? $"&until={Uri.EscapeDataString(moment.ToString("o"))}" : ""));
+			(until is { } moment ? $"&until={Uri.EscapeDataString(moment.ToString("o"))}" : ""), token);
+
+	public Task<Result<HistoryInfoResponse>> HistoryInfo(CancellationToken token = default) => GetJson<HistoryInfoResponse>("history", token);
 
 	public Task<Result<DesktopSessions>> DesktopSessions(int days, string room = "temperature") =>
 		GetJson<DesktopSessions>($"history/sessions?days={days}&room={Uri.EscapeDataString(room)}");

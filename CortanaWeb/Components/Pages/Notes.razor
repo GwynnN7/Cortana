@@ -12,7 +12,7 @@
 @if (!State.FeatureOn("notes"))
 {
     <section class="section">
-        <p class="section-hint">Notes are switched off. Turn them back on from <a href="/core">Core</a></p>
+        <p class="section-hint">Notes are off. Open <a href="/core">Core</a></p>
     </section>
 }
 else
@@ -29,12 +29,11 @@ else
                 <option value="@kind">@kind</option>
             }
         </select>
-        <input class="input" type="text" placeholder="Something to do, add or keep" maxlength="500"
+        <input class="input" type="text" placeholder="New note" maxlength="500"
                @bind="_draft" @bind:event="oninput" @onkeydown="OnKey" disabled="@Busy"/>
         <button class="btn btn-primary" disabled="@(Busy || _draft.Trim().Length == 0)" @onclick="Write">Write</button>
     </div>
 
-    <p class="section-hint">Something to act on. What you are belongs in <a href="/memory">Memory</a></p>
 </section>
 
 @foreach (NoteKind kind in Enum.GetValues<NoteKind>())

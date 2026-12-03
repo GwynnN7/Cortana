@@ -1,11 +1,11 @@
 <div class="field-row">
-    <select @bind="Draft.Sensor" @bind:after="Suggest" disabled="@Busy">
+    <select aria-label="Sensor" @bind="Draft.Sensor" @bind:after="Suggest" disabled="@Busy">
         @foreach (VirtualSensor sensor in Sensors)
         {
             <option value="@sensor.Id">@sensor.Name</option>
         }
     </select>
-    <select @bind="Draft.Kind" disabled="@Busy">
+    <select aria-label="Condition" @bind="Draft.Kind" disabled="@Busy">
         @foreach (TriggerKind kind in Kinds)
         {
             <option value="@kind">@TriggerText.Kind(kind)</option>
@@ -24,12 +24,6 @@
             }
         </div>
     }
-    @if (ShowSustains)
-    {
-        <label class="inline-check" title="Off means it only has to be true once, to switch it on">
-            <input type="checkbox" @bind="Draft.Sustains" disabled="@Busy"/> @SustainLabel
-        </label>
-    }
     <button class="btn" disabled="@(Busy || Draft.Sensor.Length == 0)" @onclick="OnAdd">@Label</button>
 </div>
 
@@ -38,9 +32,7 @@
     [Parameter, EditorRequired] public IReadOnlyList<VirtualSensor> Sensors { get; set; } = [];
     [Parameter] public EventCallback OnAdd { get; set; }
     [Parameter] public bool Busy { get; set; }
-    [Parameter] public string Label { get; set; } = "Add";
-    [Parameter] public string SustainLabel { get; set; } = "Must stay true";
-    [Parameter] public bool ShowSustains { get; set; } = true;
+    [Parameter] public string Label { get; set; } = "Add condition";
 
     protected override void OnParametersSet()
     {

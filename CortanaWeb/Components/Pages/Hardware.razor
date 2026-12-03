@@ -24,7 +24,7 @@
             {
                 <article class="memory">
                     <div class="memory-main">
-                        <span class="memory-text">@source.Id</span>
+                        <span class="memory-text">@SourceName(source.Id)</span>
                         <span class="memory-meta">
                             @source.Kind.ToString().ToLower() · @source.Outputs outputs · @source.Inputs inputs
                             @if (source.LastSeen is { } seen)
@@ -38,29 +38,32 @@
             }
         </div>
 
-        <p class="section-hint">Tags the hardware announces. Register a device or sensor on one to use it</p>
     </section>
 
-    <section class="section">
-        <header class="section-head">
-            <h2>Channels</h2>
-        </header>
-
-        <div class="memory-list">
-            @foreach (ChannelView channel in _channels)
-            {
-                <article class="memory">
-                    <div class="memory-main">
-                        <span class="memory-text">@channel.Source / @channel.Channel</span>
-                        <span class="memory-meta">
-                            <span class="memory-kind @(channel.IsOutput ? "memory-fact" : "memory-preference")">@(channel.IsOutput ? "output" : "input")</span>
-                            @(channel.Registered ? channel.RegisteredAs : "free")
-                        </span>
+    @foreach (var source in _channels.GroupBy(channel => channel.Source).OrderBy(group => group.Key))
+    {
+        <section class="section">
+            <header class="section-head"><h2>@SourceName(source.Key)</h2></header>
+            <div class="channel-groups">
+                @foreach (var direction in source.GroupBy(channel => channel.IsOutput).OrderByDescending(group => group.Key))
+                {
+                    <div class="channel-group">
+                        <h3>@(direction.Key ? "Outputs" : "Inputs")</h3>
+                        @foreach (ChannelView channel in direction.OrderBy(channel => channel.Channel))
+                        {
+                            <div class="channel-row">
+                                <span>@channel.Channel</span>
+                                @if (channel.Registered)
+                                {
+                                    <span class="memory-meta">@channel.RegisteredAs</span>
+                                }
+                            </div>
+                        }
                     </div>
-                </article>
-            }
-        </div>
-    </section>
+                }
+            </div>
+        </section>
+    }
 }
 else if (_tab == "devices")
 {
@@ -155,7 +158,6 @@ else if (_tab == "sensors")
             }
         </div>
 
-        <p class="section-hint">A minimum and a maximum make it a bar, without they make a tile</p>
     </section>
 
     <section class="section">
@@ -199,7 +201,6 @@ else if (_tab == "sensors")
             }
         </div>
 
-        <p class="section-hint">A sensor Cortana works out from other sensors. Presence is one of these: an input that starts it may switch it on, the rest can only keep it on, and the hold is what turns a momentary sensor into something a bind can follow</p>
     </section>
 }
 else if (_tab == "binds")
@@ -244,13 +245,6 @@ else if (_tab == "binds")
             }
         </div>
 
-        <p class="section-hint">
-            A sustaining condition keeps the device on, the rest only switch it on.
-            @if (_adriftBinds.Count > 0)
-            {
-                <text>Reset puts a shipped bind back to its defaults, which is the only way an updated default reaches an install</text>
-            }
-        </p>
     </section>
 }
 else
@@ -297,7 +291,6 @@ else
             }
         </div>
 
-        <p class="section-hint">A sustaining condition gates the warning, the rest raise it. Fires 15% past, clears 10% under</p>
     </section>
 }
 
@@ -315,15 +308,28 @@ else
     </div>
 
     <fieldset class="options" disabled="@_busy">
-        <legend>Output channels</legend>
-        @foreach (ChannelView channel in _channels.Where(view => view.IsOutput))
+        <legend>Outputs</legend>
+        @foreach (ChannelRef output in _picked)
         {
-            var key = new ChannelRef(channel.Source, channel.Channel);
-            <label>
-                <input type="checkbox" checked="@_picked.Contains(key)" @onchange="args => Pick(key, (bool)(args.Value ?? false))"/>
-                @channel.Source/@channel.Channel@(channel.Registered ? $" ({channel.RegisteredAs})" : "")
-            </label>
+            <div class="channel-row">
+                <span>@SourceName(output.Source) · @output.Channel</span>
+                <button class="btn btn-small" type="button" @onclick="() => _picked.Remove(output)">Remove</button>
+            </div>
         }
+        <label>Add output
+            <select value="" @onchange="PickOutput">
+                <option value="">Choose an output</option>
+                @foreach (var source in _channels.Where(channel => channel.IsOutput).GroupBy(channel => channel.Source))
+                {
+                    <optgroup label="@SourceName(source.Key)">
+                        @foreach (ChannelView channel in source.Where(channel => !_picked.Contains(new ChannelRef(channel.Source, channel.Channel))))
+                        {
+                            <option value="@($"{channel.Source}/{channel.Channel}")">@channel.Channel @(channel.Registered ? $"· {channel.RegisteredAs}" : "")</option>
+                        }
+                    </optgroup>
+                }
+            </select>
+        </label>
     </fieldset>
 
     @if (_picked.Any(IsComputerChannel))
@@ -331,7 +337,7 @@ else
         <label>
             Computer supply
             <select @bind="_powerChoice" disabled="@_busy">
-                <option value="">Unresolved · confirm the physical feed</option>
+                <option value="">Choose the power supply</option>
                 <option value="independent">Independently powered</option>
                 @foreach (VirtualDevice supply in _registered.Devices.Where(device => device.Id != _editing
                     && !device.Pulse && !device.Channels.Any(IsComputerChannel)))
@@ -343,7 +349,7 @@ else
     }
 
     <div class="options">
-        <label><input type="checkbox" @bind="_inStatus"/> Show in the status line</label>
+        <label><input type="checkbox" @bind="_inStatus"/> Show in status</label>
     </div>
     </ChildContent>
 
@@ -361,52 +367,52 @@ else
 
 <Modal Open="_form == Form.Sensor" Title="@(_editing is null ? "New sensor" : $"Editing {_name}")" OnClose="Close">
     <ChildContent>
-    <div class="field-row">
-        <input type="text" placeholder="Name" @bind="_name" @bind:event="oninput" disabled="@_busy"/>
-        <div class="icon-pair">
-            <input type="text" placeholder="Icon" @bind="_iconHigh" @bind:event="oninput" disabled="@_busy" class="icon-field"/>
+    <div class="hardware-fields">
+        <label>Name <input type="text" @bind="_name" @bind:event="oninput" disabled="@_busy"/></label>
+        <label>Reading
+            <select @bind="_kind" disabled="@_busy">
+                <option value="@ReadingKind.Boolean">On / Off</option>
+                <option value="@ReadingKind.Number">Number</option>
+            </select>
+        </label>
+        <label>Source
+            <select @bind="_source" @bind:after="ResetPicks" disabled="@_busy">
+                @foreach (string id in SourcesWith(false))
+                {
+                    <option value="@id">@SourceName(id)</option>
+                }
+            </select>
+        </label>
+        <label>Input
+            <select @bind="_channel" disabled="@_busy">
+                @foreach (ChannelView channel in Available(false))
+                {
+                    <option value="@channel.Channel">@channel.Channel@(channel.Registered ? $" ({channel.RegisteredAs})" : "")</option>
+                }
+            </select>
+        </label>
+    </div>
+
+    <details class="hardware-display">
+        <summary>Display</summary>
+        <div class="hardware-fields">
+            <label>@(_kind == ReadingKind.Boolean ? "On icon" : "Icon") <input type="text" @bind="_iconHigh" @bind:event="oninput" disabled="@_busy"/></label>
             @if (_kind == ReadingKind.Boolean)
             {
-                <input type="text" placeholder="Off" @bind="_iconLow" @bind:event="oninput" disabled="@_busy" class="icon-field"/>
+                <label>Off icon <input type="text" @bind="_iconLow" @bind:event="oninput" disabled="@_busy"/></label>
+            }
+            else
+            {
+                <label>Unit <input type="text" @bind="_unit" @bind:event="oninput" disabled="@_busy"/></label>
+                <label>Minimum <input type="text" inputmode="decimal" @bind="_min" @bind:event="oninput" disabled="@_busy"/></label>
+                <label>Maximum <input type="text" inputmode="decimal" @bind="_max" @bind:event="oninput" disabled="@_busy"/></label>
+                <label>Correction <input type="text" inputmode="decimal" @bind="_offset" @bind:event="oninput" disabled="@_busy"/></label>
             }
         </div>
-        <input type="text" placeholder="Unit" @bind="_unit" @bind:event="oninput" disabled="@_busy"/>
-    </div>
-
-    <div class="field-row">
-        <select @bind="_source" @bind:after="ResetPicks" disabled="@_busy">
-            @foreach (string id in SourcesWith(false))
-            {
-                <option value="@id">@id</option>
-            }
-        </select>
-        <select @bind="_channel" disabled="@_busy">
-            @foreach (ChannelView channel in Available(false))
-            {
-                <option value="@channel.Channel">@channel.Channel@(channel.Registered ? $" ({channel.RegisteredAs})" : "")</option>
-            }
-        </select>
-        <select @bind="_kind" disabled="@_busy">
-            @foreach (ReadingKind kind in Enum.GetValues<ReadingKind>())
-            {
-                <option value="@kind">@kind</option>
-            }
-        </select>
-    </div>
-
-    @if (_kind == ReadingKind.Number)
-    {
-        <div class="field-row">
-            <div class="icon-pair">
-                <input type="text" placeholder="Min" @bind="_min" @bind:event="oninput" disabled="@_busy" class="icon-field"/>
-                <input type="text" placeholder="Max" @bind="_max" @bind:event="oninput" disabled="@_busy" class="icon-field"/>
-                <input type="text" placeholder="Offset" @bind="_offset" @bind:event="oninput" disabled="@_busy" class="icon-field"/>
-            </div>
-        </div>
-    }
+    </details>
 
     <div class="options">
-        <label><input type="checkbox" @bind="_inStatus"/> Show in the status line</label>
+        <label><input type="checkbox" @bind="_inStatus"/> Show in status</label>
     </div>
     </ChildContent>
 
@@ -442,7 +448,7 @@ else
         <label><input type="checkbox" @bind="_holds"/> Pause after a manual switch</label>
     </div>
 
-    <p class="section-hint">Conditions</p>
+    <h3>Conditions</h3>
 
     <div class="memory-list">
         @foreach (Trigger trigger in _triggers)
@@ -450,18 +456,16 @@ else
             <article class="memory">
                 <div class="memory-main">
                     <span class="memory-text">@Describe(trigger)</span>
-                    <span class="memory-meta">@(trigger.Sustains ? "has to stay true" : "only switches it on")</span>
                 </div>
                 <div class="btn-row">
-                    <button class="btn btn-small" disabled="@_busy" @onclick="() => Flip(trigger)">Flip</button>
+                    <button class="btn btn-small" disabled="@_busy" @onclick="() => Flip(trigger)">@(trigger.Sustains ? "Required" : "Trigger")</button>
                     <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Drop(trigger)">Remove</button>
                 </div>
             </article>
         }
     </div>
 
-    <TriggerEditor Draft="_trigger" Sensors="Readable" Busy="_busy" OnAdd="Collect"
-                   SustainLabel="Has to stay true"/>
+    <TriggerEditor Draft="_trigger" Sensors="Readable" Busy="_busy" OnAdd="Collect"/>
     </ChildContent>
 
     <Footer>
@@ -498,10 +502,10 @@ else
     </div>
 
     <div class="options">
-        <label><input type="checkbox" @bind="_inStatus"/> Show in the status line</label>
+        <label><input type="checkbox" @bind="_inStatus"/> Show in status</label>
     </div>
 
-    <p class="section-hint">Inputs</p>
+    <h3>Inputs</h3>
 
     <div class="memory-list">
         @foreach (CompositeInput input in _inputs)
@@ -521,13 +525,7 @@ else
         }
     </div>
 
-    <div class="options">
-        <label><input type="checkbox" @bind="_startsPresence"/> The next input may start it</label>
-    </div>
-
-    <TriggerEditor Draft="_trigger" Sensors="Feeders" Busy="_busy" OnAdd="CollectInput" ShowSustains="false"/>
-
-    <p class="section-hint">An input that may start it switches the composite on. One that holds only keeps it on once something else has, which is how a desk keeps presence alive without a machine woken from away ever announcing anybody</p>
+    <TriggerEditor Draft="_trigger" Sensors="Feeders" Busy="_busy" OnAdd="CollectInput"/>
     </ChildContent>
 
     <Footer>
@@ -544,30 +542,26 @@ else
 
 <Modal Open="_form == Form.Warning" Title="@(_editing is null ? "New warning" : $"Editing {_name}")" OnClose="Close">
     <ChildContent>
-    <div class="field-row">
-        <input type="text" placeholder="Name" @bind="_name" @bind:event="oninput" disabled="@_busy"/>
-        <input type="text" placeholder="Icon" @bind="_iconHigh" @bind:event="oninput" disabled="@_busy" class="icon-field"/>
-    </div>
-
-    <div class="field-row">
-        <input type="text" placeholder="What she says" @bind="_warnMessage" @bind:event="oninput" disabled="@_busy"/>
-    </div>
-
-    <div class="field-row">
-        <select @bind="_level" disabled="@_busy">
-            @foreach (NotificationLevel level in Enum.GetValues<NotificationLevel>())
-            {
-                <option value="@level">@level.ToString().ToLower()</option>
-            }
-        </select>
-        <input type="text" placeholder="Cooldown min" @bind="_cooldown" @bind:event="oninput" disabled="@_busy" class="icon-field"/>
+    <div class="hardware-fields">
+        <label>Name <input type="text" @bind="_name" @bind:event="oninput" disabled="@_busy"/></label>
+        <label>Alert message <input type="text" @bind="_warnMessage" @bind:event="oninput" disabled="@_busy"/></label>
+        <label>Level
+            <select @bind="_level" disabled="@_busy">
+                @foreach (NotificationLevel level in Enum.GetValues<NotificationLevel>())
+                {
+                    <option value="@level">@level</option>
+                }
+            </select>
+        </label>
+        <label>Icon <input type="text" @bind="_iconHigh" @bind:event="oninput" disabled="@_busy"/></label>
+        <label>Cooldown (min) <input type="text" inputmode="numeric" @bind="_cooldown" @bind:event="oninput" disabled="@_busy"/></label>
     </div>
 
     <div class="options">
-        <label><input type="checkbox" @bind="_inStatus"/> Show in the status line</label>
+        <label><input type="checkbox" @bind="_inStatus"/> Show in status</label>
     </div>
 
-    <p class="section-hint">Conditions</p>
+    <h3>Conditions</h3>
 
     <div class="memory-list">
         @foreach (Trigger trigger in _triggers)
@@ -575,18 +569,16 @@ else
             <article class="memory">
                 <div class="memory-main">
                     <span class="memory-text">@Describe(trigger)</span>
-                    <span class="memory-meta">@(trigger.Sustains ? "has to stay true" : "raises it")</span>
                 </div>
                 <div class="btn-row">
-                    <button class="btn btn-small" disabled="@_busy" @onclick="() => Flip(trigger)">Flip</button>
+                    <button class="btn btn-small" disabled="@_busy" @onclick="() => Flip(trigger)">@(trigger.Sustains ? "Required" : "Trigger")</button>
                     <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Drop(trigger)">Remove</button>
                 </div>
             </article>
         }
     </div>
 
-    <TriggerEditor Draft="_trigger" Sensors="Readable" Busy="_busy" OnAdd="Collect"
-                   SustainLabel="Has to stay true"/>
+    <TriggerEditor Draft="_trigger" Sensors="Readable" Busy="_busy" OnAdd="Collect"/>
     </ChildContent>
 
     <Footer>
@@ -641,7 +633,6 @@ else
     private string _warnMessage = "";
     private string _bindDevice = "";
     private readonly List<CompositeInput> _inputs = [];
-    private bool _startsPresence = true;
     private BindMode _compositeMode = BindMode.Any;
     private string _hold = "";
     private bool _inStatus;
@@ -684,7 +675,6 @@ else
         _warnMessage = "";
         _inStatus = false;
         _inputs.Clear();
-        _startsPresence = true;
         _compositeMode = BindMode.Any;
         _hold = "";
         _holds = true;
@@ -756,11 +746,18 @@ else
         channel.Source.Equals(SourceIds.Computer, StringComparison.OrdinalIgnoreCase)
         || _sources.Any(source => source.Id.Equals(channel.Source, StringComparison.OrdinalIgnoreCase) && source.Kind == SourceKind.Computer);
 
-    private void Pick(ChannelRef channel, bool wanted)
+    private void PickOutput(ChangeEventArgs args)
     {
-        if (wanted && !_picked.Contains(channel)) _picked.Add(channel);
-        else if (!wanted) _picked.Remove(channel);
+        if (_channels.FirstOrDefault(channel => channel.IsOutput && $"{channel.Source}/{channel.Channel}" == args.Value?.ToString()) is not { } output)
+            return;
+
+        var channel = new ChannelRef(output.Source, output.Channel);
+        if (!_picked.Contains(channel)) _picked.Add(channel);
     }
+
+    private string SourceName(string id) =>
+        id == SourceIds.Computer ? "Computer" : id == SourceIds.Raspberry ? "Raspberry Pi"
+            : _sources.FirstOrDefault(source => source.Id == id)?.Name ?? id;
 
     // ---------- names ----------
 
@@ -890,7 +887,7 @@ else
         if (read.Sensor.Length == 0) return;
 
         _inputs.RemoveAll(input => input.Sensor.Equals(read.Sensor, StringComparison.OrdinalIgnoreCase));
-        _inputs.Add(new CompositeInput(read.Sensor, read.Kind, read.Low, read.High, _startsPresence));
+        _inputs.Add(new CompositeInput(read.Sensor, read.Kind, read.Low, read.High, Starts: true));
 
         _trigger.Clear();
     }

@@ -11,7 +11,58 @@
 
 <section class="section">
     <header class="section-head">
-        <h2>Raspberry</h2>
+        <h2>Modules</h2>
+        <button class="btn btn-small" disabled="@_loadingModules" @onclick="ReadModules">Refresh</button>
+    </header>
+
+    @if (_moduleError is not null)
+    {
+        <p role="alert">@_moduleError</p>
+    }
+    else if (_modules.Count == 0)
+    {
+        <p role="status">@(_loadingModules ? "Loading…" : "No modules")</p>
+    }
+
+    @foreach (var group in ModuleGroups)
+    {
+        var entries = _modules.Where(module => group.Ids.Contains(module.Id)).ToArray();
+        @if (entries.Length > 0)
+        {
+            <h3 class="module-group">@group.Label</h3>
+            <div class="module-list">
+                @foreach (ModuleStatus module in entries)
+                {
+                    bool moving = module.State is ModuleState.Starting or ModuleState.Stopping;
+                    <article class="feature module-row" @key="module.Id">
+                        <span class="feature-name">@module.Name</span>
+                        <span class="module-state" role="status">
+                            @ModuleLabel(module.State)
+                            @if (module.State == ModuleState.Enabled && module.UnavailableDependencies is { Count: > 0 } missing)
+                            {
+                                <span> · @string.Join(", ", missing.Select(ModuleName)) off</span>
+                            }
+                        </span>
+                        <button class="switch @(module.ConfiguredEnabled ? "switch-on" : "")" role="switch"
+                                aria-checked="@(module.ConfiguredEnabled ? "true" : "false")" aria-label="@module.Name"
+                                disabled="@(_busy || moving)"
+                                @onclick="() => SwitchModule(module, module.ConfiguredEnabled ? SwitchAction.Off : SwitchAction.On)">
+                            <span class="knob"></span>
+                        </button>
+                        @if (module.State == ModuleState.Failed)
+                        {
+                            <button class="btn btn-small module-retry" disabled="@_busy" @onclick="() => SwitchModule(module, SwitchAction.On)">Retry</button>
+                        }
+                    </article>
+                }
+            </div>
+        }
+    }
+</section>
+
+<section class="section">
+    <header class="section-head">
+        <h2>Raspberry Pi</h2>
     </header>
 
     <div class="tiles">
@@ -22,34 +73,7 @@
 
 <section class="section">
     <header class="section-head">
-        <h2>Features</h2>
-        <span class="badge">@_plugins.Count(plugin => plugin.Active) of @_plugins.Count</span>
-    </header>
-
-    <div class="memory-list">
-        @foreach (PluginView plugin in _plugins)
-        {
-            <article class="feature @(plugin.Active ? "" : "is-disabled")">
-                <span class="feature-name">@plugin.Name</span>
-                <button class="switch @(plugin.Active ? "switch-on" : "")" role="switch"
-                        aria-checked="@(plugin.Active ? "true" : "false")" aria-label="@plugin.Name"
-                        title="@(plugin.CanDisable ? plugin.Name : "Always on")"
-                        disabled="@(_busy || !plugin.CanDisable)" @onclick="() => SwitchPlugin(plugin)"><span class="knob"></span></button>
-                <span class="feature-note">
-                    @plugin.Purpose
-                    @if (plugin.Detail.Length > 0)
-                    {
-                        <text> · @plugin.Detail</text>
-                    }
-                </span>
-            </article>
-        }
-    </div>
-</section>
-
-<section class="section">
-    <header class="section-head">
-        <h2>Units</h2>
+        <h2>Services</h2>
     </header>
 
     <div class="card-grid">
@@ -71,10 +95,6 @@
                     <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Control(service, ServiceAction.Stop)">Stop</button>
                 </div>
 
-                @if (service == ServiceId.Kernel)
-                {
-                    <p class="note">Stopping the Kernel stops every other service</p>
-                }
             </article>
         }
     </div>
@@ -83,12 +103,12 @@
 @if (State.Snapshot?.Integrations is { } integrations)
 {
     <section class="section">
-        <header class="section-head"><h2>Integration health</h2></header>
+        <header class="section-head"><h2>Connections</h2></header>
         <ul class="log-list">
             @foreach (BotHealth bot in integrations.Bots)
             {
                 <li>@bot.Bot · @(bot.ProcessRunning ? "Running" : "Stopped") ·
-                    @(bot.Connected == true ? "Connected" : bot.Connected == false ? "Disconnected" : "No recent heartbeat")
+                    @(bot.Connected == true ? "Connected" : bot.Connected == false ? "Disconnected" : "Waiting")
                     @if (bot.LastSuccess is { } last)
                     {
                         <text> · last success @last.ToString("dd MMM HH:mm:ss zzz")</text>
@@ -100,7 +120,7 @@
                 </li>
             }
         </ul>
-        <h3>API commands since Kernel start</h3>
+        <h3>Requests</h3>
         <ul class="log-list">
             @foreach (CommandUsage usage in integrations.Commands)
             {
@@ -112,8 +132,7 @@
 
 <section class="section">
     <header class="section-head">
-        <h2>Broadcast</h2>
-        <p class="section-hint">Send a message through one channel</p>
+        <h2>Send a message</h2>
     </header>
 
     <div class="field-row">
@@ -131,7 +150,6 @@
 <section class="section">
     <header class="section-head">
         <h2>Shell</h2>
-        <p class="section-hint">Execute a command on the Raspberry Pi</p>
     </header>
 
     <div class="field-row">
@@ -186,25 +204,69 @@
     private string _command = "";
     private string? _output;
     private bool _busy;
-    private IReadOnlyList<PluginView> _plugins => State.Snapshot?.Plugins ?? [];
+    private IReadOnlyList<ModuleStatus> _modules = [];
+    private bool _loadingModules;
+    private string? _moduleError;
+    private string? _moduleStamp;
     private RaspberryCommand? _confirming;
 
-    protected override void OnInitialized()
+    private static readonly (string Label, string[] Ids)[] ModuleGroups =
+    [
+        ("Home", ["fabric", "automation", "warnings", "history", "schedules"]),
+        ("Assistant", ["ai", "memory", "notes", "volition"]),
+        ("Alerts", ["notifications"])
+    ];
+
+    private static string ModuleLabel(ModuleState state) => state switch
     {
-        _subscription = State.Subscribe(() => InvokeAsync(StateHasChanged));
+        ModuleState.Enabled => "On",
+        ModuleState.Disabled => "Off",
+        _ => state.ToString()
+    };
+
+    private string ModuleName(string id) => _modules.FirstOrDefault(module => module.Id == id)?.Name ?? id;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _subscription = State.Subscribe(() => InvokeAsync(async () =>
+        {
+            string stamp = string.Join('|', (State.Snapshot?.Plugins ?? []).Select(module => $"{module.Id}:{module.Active}:{module.Detail}"));
+            if (stamp != _moduleStamp)
+            {
+                _moduleStamp = stamp;
+                if (!_busy) await ReadModules();
+            }
+            StateHasChanged();
+        }));
+        await ReadModules();
     }
 
-    private async Task SwitchPlugin(PluginView plugin)
+    private async Task ReadModules()
+    {
+        if (_loadingModules) return;
+        _loadingModules = true;
+        try
+        {
+            var result = await State.Modules();
+            if (result.IsOk)
+            {
+                _modules = result.Value;
+                _moduleError = null;
+            }
+            else _moduleError = result.Error;
+        }
+        finally { _loadingModules = false; }
+    }
+
+    private async Task SwitchModule(ModuleStatus module, SwitchAction action)
     {
         _busy = true;
         try
         {
-            _message = await State.SwitchPlugin(plugin.Id, SwitchAction.Toggle);
+            _message = await State.SwitchModule(module.Id, action);
+            await ReadModules();
         }
-        finally
-        {
-            _busy = false;
-        }
+        finally { _busy = false; }
     }
 
     public void Dispose() => _subscription?.Dispose();

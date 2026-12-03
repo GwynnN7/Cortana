@@ -31,7 +31,7 @@
                 }
                 <button class="switch @SwitchClass"
                         role="switch" aria-checked="@(State.Automation.Enabled ? "true" : "false")" aria-label="Automation"
-                        disabled="@Busy" @onclick="ToggleAutomation">
+                        disabled="@(Busy || !State.FeatureOn("automation"))" @onclick="ToggleAutomation">
                     <span class="knob"></span>
                 </button>
             </div>
@@ -53,13 +53,14 @@
             <NumberSetting Setting="SettingKey.MotionTimeoutSeconds" Label="Presence Lingers" Hint="seconds it stays true after the last sensor goes quiet" Icon="⏳" Max="3600" Min="1" OnResult="Report"/>
         </div>
 
-        <p class="section-hint">Which sensors count is set on <a href="/hardware">Hardware</a></p>
     </section>
 
     <section class="section">
         <header class="section-head">
             <h2>Sleep and overrides</h2>
         </header>
+
+        @Flag(SettingKey.SleepEnabled, "Sleep mode")
 
         <div class="settings-grid">
             <NumberSetting Setting="SettingKey.ManualOverrideMinutes" Label="Manual Override" Hint="minutes the day hold pauses automation" Icon="✋" Min="1" Max="720" OnResult="Report"/>
@@ -85,12 +86,12 @@ else if (_tab == "ai")
 
     <section class="section">
         <header class="section-head">
-            <h2>Wrap-up</h2>
+            <h2>Volition</h2>
         </header>
 
-        <AiNumberSetting Setting="AiSettingKey.WrapupHour" Label="Written at (h)" Min="0" Max="23" Step="1" OnResult="Report"/>
-        <AiNumberSetting Setting="AiSettingKey.WrapupChance" Label="Chance she says it" Min="0" Max="1" Step="0.05" OnResult="Report"/>
-        <p class="section-hint">Volition and morning greetings are switched on Core. Daily summaries are kept in History</p>
+        @Flag(SettingKey.MorningGreetingEnabled, "Morning greeting")
+        @Flag(SettingKey.WrapupEnabled, "Announce daily summary")
+        <AiNumberSetting Setting="AiSettingKey.WrapupChance" Label="Announcement chance" Min="0" Max="1" Step="0.05" OnResult="Report"/>
     </section>
 }
 else if (_tab == "history")
@@ -100,7 +101,9 @@ else if (_tab == "history")
             <h2>History</h2>
         </header>
 
-        <AiNumberSetting Setting="AiSettingKey.HistorySampleMinutes" Label="Sample every (min)" Min="1" Max="60" Step="1" OnResult="Report"/>
+        @Flag(SettingKey.HistoryEnabled, "Record readings")
+        <AiNumberSetting Setting="AiSettingKey.WrapupHour" Label="Daily summary hour" Min="0" Max="23" Step="1" OnResult="Report"/>
+        <AiNumberSetting Setting="AiSettingKey.HistorySampleMinutes" Label="Record every (min)" Min="1" Max="60" Step="1" OnResult="Report"/>
         <AiNumberSetting Setting="AiSettingKey.HistoryRetentionDays" Label="Keep for (days)" Min="1" Max="3650" Step="1" OnResult="Report"/>
     </section>
 }
@@ -111,12 +114,11 @@ else if (_tab == "notifications")
             <h2>Where to send notifications</h2>
         </header>
 
-        @foreach ((SettingKey setting, string title, string hint) in Destinations)
+        @foreach ((SettingKey setting, string title) in Destinations)
         {
             <div class="toggle-row">
                 <div>
                     <strong>@title</strong>
-                    <small>@hint</small>
                 </div>
                 <button class="switch @(State.SettingEnabled(setting) ? "switch-on" : "")" role="switch"
                         aria-checked="@Aria(setting)" aria-label="@title"
@@ -148,12 +150,12 @@ else if (_tab == "notifications")
     private static readonly (string Key, string Label)[] Tabs =
         [("automation", "Automation"), ("ai", "AI"), ("history", "History"), ("notifications", "Notifications")];
 
-    private static readonly (SettingKey Setting, string Title, string Hint)[] Destinations =
+    private static readonly (SettingKey Setting, string Title)[] Destinations =
     [
-        (SettingKey.NotifyWeb, "Browser notifications", "Occasional alerts in subscribed browsers"),
-        (SettingKey.NotifyAndroid, "Android alerts", "Live status and alerts from the paired companion"),
-        (SettingKey.NotifyTelegram, "Telegram", "The log topic in the home group"),
-        (SettingKey.NotifyDiscord, "Discord", "The log channel")
+        (SettingKey.NotifyWeb, "Browser notifications"),
+        (SettingKey.NotifyAndroid, "Android alerts"),
+        (SettingKey.NotifyTelegram, "Telegram"),
+        (SettingKey.NotifyDiscord, "Discord")
     ];
 
     private string SwitchClass => State.Automation.Status switch
@@ -165,11 +167,11 @@ else if (_tab == "notifications")
 
     private string AutomationHint => State.Automation switch
     {
-        { Status: AutomationStatus.Off } => "Manual control only",
+        { Status: AutomationStatus.Off } => State.FeatureOn("automation") ? "Paused" : "Module off",
         { Status: AutomationStatus.Holding, HoldingUntil: { } until } => $"Holding until {until:HH:mm}",
-        { Status: AutomationStatus.Idle } => "Nothing is bound yet",
+        { Status: AutomationStatus.Idle } => "No rules enabled",
         { SleepMode: true } => "Sleep rules are active",
-        _ => "Binds are deciding"
+        _ => "On"
     };
 
     private string _tab = "automation";
@@ -180,6 +182,14 @@ else if (_tab == "notifications")
     public void Dispose() => _subscription?.Dispose();
 
     private void Report(string result) => Message = result;
+
+    private RenderFragment Flag(SettingKey setting, string label) =>
+        @<div class="toggle-row">
+            <strong>@label</strong>
+            <button type="button" class="switch @(State.SettingEnabled(setting) ? "switch-on" : "")"
+                    role="switch" aria-checked="@Aria(setting)" aria-label="@label" disabled="@Busy"
+                    @onclick="() => Toggle(setting)"><span class="knob"></span></button>
+        </div>;
 
     private string Aria(SettingKey setting) => State.SettingEnabled(setting) ? "true" : "false";
 

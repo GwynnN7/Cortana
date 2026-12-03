@@ -24,14 +24,14 @@
 
     @if (Machine)
     {
-        <SourceCard Source="State.Source(_tab)" Sensors="@(State.Snapshot?.Sensors.Where(sensor => sensor.Source == _tab).ToArray() ?? [])" Activity="State.Activity"/>
+        <SourceCard Source="State.Source(_tab)" Sensors="@(State.Snapshot?.Sensors.Where(sensor => sensor.Source == _tab).ToArray() ?? [])" Activity="State.Activity" ShowActivity="true"/>
         <ComputerPanel/>
     }
 </TabStrip>
 
 @code {
     private IDisposable? _subscription;
-    private string _tab = SourceIds.Raspberry;
+    private string _tab = SourceIds.Computer;
     private string? _message;
 
     protected override void OnInitialized()
@@ -58,9 +58,9 @@
     private IEnumerable<string> Sources =>
         (State.Snapshot?.Devices ?? []).Select(view => view.Source)
             .Concat((State.Snapshot?.Sources ?? []).Where(source => source.Kind == SourceKind.Computer).Select(source => source.Id))
-            .Distinct().Order();
+            .Distinct().OrderBy(source => source != SourceIds.Computer).ThenBy(source => source);
 
-    private IReadOnlyList<(string Key, string Label)> Tabs => [.. Sources.Select(source => (source, source))];
+    private IReadOnlyList<(string Key, string Label)> Tabs => [.. Sources.Select(source => (source, source == SourceIds.Computer ? "Computer" : source))];
 
     private IReadOnlyList<DeviceView> Shown =>
         [.. (State.Snapshot?.Devices ?? []).Where(view => _tab.Length == 0 || view.Source == _tab)];
