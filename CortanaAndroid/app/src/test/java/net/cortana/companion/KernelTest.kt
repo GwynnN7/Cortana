@@ -59,6 +59,20 @@ class KernelTest {
     }
 
     @Test
+    fun chargerSharesAllTileDevicesAndUsesTheirStableIds() = withKernel { kernel, requests ->
+        val status = kernel.status()
+        val devices = ControlTarget.deviceChoices(status)
+        assertEquals(ControlTarget.choices(status).filter { it.deviceId != null }, devices)
+        assertEquals(listOf("lamp", "computer", "power", "room"), devices.map { it.deviceId })
+        val device = devices.single { it.label == "Room" }
+        assertEquals("Updated", kernel.apply(ShortcutAction(device.deviceId, DesiredState.Off)))
+        assertEquals(
+            listOf("GET /api/snapshot", "POST /api/devices/room/desired-state Off"),
+            requests.toList(),
+        )
+    }
+
+    @Test
     fun staleRegistrationIsReportedAndTheCommandIsNotReplayed() = withKernel { kernel, requests ->
         val failure = assertThrows(KernelFailure::class.java) {
             kernel.apply(ShortcutAction("deleted", DesiredState.On))
@@ -165,12 +179,16 @@ class KernelTest {
                          "sources":[{"kind":"Computer","state":"Online"}],"automation":{"enabled":true,"sleepMode":false},
                          "plugins":$modules,"settings":[{"setting":"NotifyAndroid","value":"On"},{"setting":"NotificationsEnabled","value":"On"}],
                          "devices":[{"device":"lamp","name":"Reading lamp","state":"Off","shortcutEligible":true},
-                                    {"device":"computer","name":"Computer","state":"On","shortcutEligible":true}]}
+                                    {"device":"computer","name":"Computer","state":"On","shortcutEligible":true},
+                                    {"device":"power","name":"Power","state":"On","shortcutEligible":true},
+                                    {"device":"room","name":"Room","state":"On","shortcutEligible":true},
+                                    {"device":"pulse","name":"Pulse","state":"Off","shortcutEligible":false}]}
                     """.trimIndent())
                     "/api/notifications/status" -> exchange.reply(
                         200, """{"enabled":true,"statusLine":"Home · 💡 · 💠 21°C","timestamp":"2026-12-02T18:00:00+01:00"}""",
                     )
-                    "/api/devices/lamp/desired-state", "/api/devices/computer/desired-state", "/api/automation/sleep", "/api/automation" ->
+                    "/api/devices/lamp/desired-state", "/api/devices/computer/desired-state",
+                    "/api/devices/room/desired-state", "/api/automation/sleep", "/api/automation" ->
                         exchange.reply(200, """{"message":"Updated"}""")
                     "/api/notifications/inbox" -> exchange.reply(200, """
                         {"entries":[

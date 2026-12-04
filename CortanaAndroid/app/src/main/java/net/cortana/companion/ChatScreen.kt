@@ -36,7 +36,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun ChatScreen(model: ChatModel) {
+internal fun ChatScreen(model: ChatModel, inboxLevel: InboxLevel?, selectInboxLevel: (InboxLevel) -> Unit) {
     val chat = model.current
     model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     BackHandler(enabled = chat != null && !model.working) { model.closeChat() }
@@ -73,13 +73,12 @@ internal fun ChatScreen(model: ChatModel) {
         return
     }
 
-    Inbox(model)
+    Inbox(model, inboxLevel, selectInboxLevel)
     ChatHistory(model)
 }
 
 @Composable
-private fun Inbox(model: ChatModel) {
-    var selected by rememberSaveable { mutableStateOf<InboxLevel?>(null) }
+private fun Inbox(model: ChatModel, selected: InboxLevel?, select: (InboxLevel) -> Unit) {
     val groups = model.inbox.groupBy { it.priority }
     val active = selected ?: InboxLevel.entries.firstOrNull { !groups[it].isNullOrEmpty() } ?: InboxLevel.Alert
 
@@ -91,7 +90,7 @@ private fun Inbox(model: ChatModel) {
                 val count = groups[level]?.size ?: 0
                 Tab(
                     selected = active == level,
-                    onClick = { selected = level },
+                    onClick = { select(level) },
                     text = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(level.label, maxLines = 1)

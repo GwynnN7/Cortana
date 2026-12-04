@@ -74,8 +74,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val model by viewModels<CompanionModel>()
     private val chatModel by viewModels<ChatModel>()
-    private var requestedChat by mutableStateOf(false)
-    private var requestedNotice by mutableStateOf<Pair<String, String>?>(null)
+    private var inboxIntent by mutableStateOf<Intent?>(null)
     private val notices by lazy { getSystemService(NotificationManager::class.java) }
     private var notice by mutableStateOf<String?>(null)
     private val store by lazy { PrivateStore(this) }
@@ -96,22 +95,23 @@ class MainActivity : ComponentActivity() {
         val darkSystemBar = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = darkSystemBar, navigationBarStyle = darkSystemBar)
         if (handleShortcut(intent, savedInstanceState == null)) return
-        if (savedInstanceState == null) handleChatIntent(intent)
+        if (savedInstanceState == null) handleInboxIntent(intent)
         dashboardOverride = store.dashboard()
         setContent { CompanionTheme { Screen() } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!handleShortcut(intent, true)) handleChatIntent(intent)
+        if (!handleShortcut(intent, true)) handleInboxIntent(intent)
     }
 
-    private fun handleChatIntent(intent: Intent) {
-        if (intent.action != StatusService.OPEN_CHAT) return
-        requestedChat = true
-        val id = intent.getStringExtra(StatusService.EXTRA_ID)
-        val version = intent.getStringExtra(StatusService.EXTRA_VERSION)
-        requestedNotice = if (id?.length == 32 && version?.length == 32) id to version else null
+    override fun onResume() {
+        super.onResume()
+        if (model.pairing != null && store.phoneCharger().active) PhoneChargerService.sync(this, enabled = true)
+    }
+
+    private fun handleInboxIntent(intent: Intent) {
+        if (intent.action == StatusService.OPEN_INBOX) inboxIntent = intent
     }
 
     private fun handleShortcut(intent: Intent, dispatch: Boolean): Boolean {
@@ -148,13 +148,17 @@ class MainActivity : ComponentActivity() {
         }
 
         var section by rememberSaveable { mutableStateOf(Section.Home) }
-        LaunchedEffect(pairing, requestedChat, requestedNotice, chatModel.working) {
+        var inboxLevel by rememberSaveable { mutableStateOf<InboxLevel?>(null) }
+        val homeScroll = rememberScrollState()
+        LaunchedEffect(pairing, inboxIntent) {
             chatModel.connect(pairing)
-            if (pairing != null && requestedChat && !chatModel.working) {
+            val request = inboxIntent
+            if (pairing != null && request != null) {
                 section = Section.Home
-                requestedNotice?.let { (id, version) -> chatModel.openNotice(id, version) }
-                requestedNotice = null
-                requestedChat = false
+                inboxLevel = request.getStringExtra(StatusService.EXTRA_LEVEL)?.let(InboxLevel::read)
+                chatModel.showInbox()
+                homeScroll.scrollTo(0)
+                inboxIntent = null
             }
         }
         LaunchedEffect(pairing, section) {
@@ -204,7 +208,6 @@ class MainActivity : ComponentActivity() {
                 }
             },
         ) { padding ->
-            val homeScroll = rememberScrollState()
             val chatScroll = rememberScrollState()
             val settingsScroll = rememberScrollState()
             LaunchedEffect(section, chatModel.current?.id, chatModel.current?.turns?.size) {
@@ -232,7 +235,7 @@ class MainActivity : ComponentActivity() {
                     model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (pairing == null) Setup()
                     else if (section == Section.Settings) Settings(pairing, onForget = { section = Section.Home })
-                    else ChatScreen(chatModel)
+                    else ChatScreen(chatModel, inboxLevel) { inboxLevel = it }
                 }
             }
         }
@@ -285,6 +288,10 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Settings(pairing: Pairing, onForget: () -> Unit) {
         TileSettings(store, model.status, ::addTile)
+        PhoneChargerSection(store, model.status) { settings ->
+            store.setPhoneCharger(settings)
+            PhoneChargerService.sync(this, settings.active)
+        }
         NotificationRouting(chatModel, model::refresh)
         var editLink by rememberSaveable { mutableStateOf(false) }
         var confirmForget by rememberSaveable { mutableStateOf(false) }
@@ -329,11 +336,12 @@ class MainActivity : ComponentActivity() {
         if (confirmForget) AlertDialog(
             onDismissRequest = { confirmForget = false },
             title = { Text("Forget this connection?") },
-            text = { Text("Pair again to use notifications, tiles, and widgets.") },
+            text = { Text("Pair again to use notifications, tiles, widgets, and phone charger automation.") },
             confirmButton = {
                 TextButton(onClick = {
                     model.forget()
                     if (model.pairing == null) {
+                        PhoneChargerService.sync(this, enabled = false)
                         dashboardOverride = null
                         notices.cancelAll()
                         onForget()

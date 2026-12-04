@@ -5,8 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.graphics.drawable.Icon
 import android.os.IBinder
 import androidx.compose.ui.graphics.toArgb
@@ -231,7 +231,7 @@ class StatusService : Service() {
             .setContentTitle(title)
             .setContentText(alert.message)
             .setStyle(Notification.BigTextStyle().bigText(alert.message))
-            .setContentIntent(open(alert, chat = true))
+            .setContentIntent(openInbox(this, alert.priority))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setTimeoutAfter(promotedTimeout(alert))
@@ -244,25 +244,13 @@ class StatusService : Service() {
 
     private fun publish() = manager.notify(ID, notification())
 
-    private fun open(alert: Alert? = null, chat: Boolean = false): PendingIntent {
-        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        if (chat) intent.action = OPEN_CHAT
-        if (alert?.id != null && alert.version != null) {
-            intent.data = Uri.parse("cortana-inbox://open/${alert.id}/${alert.version}")
-            intent.putExtra(EXTRA_ID, alert.id)
-            intent.putExtra(EXTRA_VERSION, alert.version)
-        }
-        return PendingIntent.getActivity(this, if (chat) 1 else 0, intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    }
-
     private fun notification(): Notification {
         val text = store.alertPlacement().notificationText(line, quiet?.message)
         val builder = Notification.Builder(this, "status")
             .setContentText(text.body)
             .setSmallIcon(R.drawable.ic_cortana)
             .setColor(CompanionPalette.Accent.toArgb())
-            .setContentIntent(open(quiet, chat = quiet != null))
+            .setContentIntent(openInbox(this, quiet?.priority))
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
@@ -286,9 +274,17 @@ class StatusService : Service() {
     internal companion object {
         private const val ID = 1
         const val ALERT_ID = 2
-        const val OPEN_CHAT = "net.cortana.companion.OPEN_CHAT"
-        const val EXTRA_ID = "inbox-id"
+        // Retain the action value so notifications posted before the upgrade also open the inbox.
+        const val OPEN_INBOX = "net.cortana.companion.OPEN_CHAT"
+        const val EXTRA_LEVEL = "inbox-level"
         const val EXTRA_VERSION = "inbox-version"
+
+        fun openInbox(context: Context, level: InboxLevel? = null): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .setAction(OPEN_INBOX).putExtra(EXTRA_LEVEL, level?.name)
+            return PendingIntent.getActivity(context, level?.let { it.ordinal + 2 } ?: 0, intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
 
         fun cancelVersion(manager: NotificationManager, id: String, version: String) {
             if (manager.activeNotifications.any {

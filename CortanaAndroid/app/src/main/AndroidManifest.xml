@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW"/>
@@ -26,6 +27,10 @@
         <service android:name=".StatusService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-enabled ongoing home status notification and alerts over a private Kernel connection"/>
+        </service>
+        <service android:name=".PhoneChargerService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled battery monitoring to turn a configured phone charger on and off at battery thresholds"/>
         </service>
         <service android:name=".SleepTile" android:label="Sleep" android:icon="@drawable/ic_control_sleep"
             android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
@@ -58,6 +63,12 @@
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
         </service>
         <receiver android:name=".ControlReceiver" android:exported="false"/>
+        <receiver android:name=".PhoneChargerRestartReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <receiver android:name=".ControlWidget" android:label="Cortana toggle" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/control_widget"/>

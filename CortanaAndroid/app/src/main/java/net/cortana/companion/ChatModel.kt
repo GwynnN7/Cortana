@@ -31,6 +31,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private var pairing: Pairing? = null
     private var refreshing = false
     private var generation = 0
+    private var navigation = 0
 
     fun connect(config: Pairing?) {
         if (pairing == config) return
@@ -74,14 +75,18 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun openNotice(id: String, version: String) {
         if (pairing == null || working) return
+        val page = navigation
         openingNotice = true
         runCommand({ it.openNotice(id, version) }) { chat ->
             removeNotice(id, version)
-            current = chat
+            if (page == navigation) current = chat
         }
     }
 
-    fun openChat(id: String) = runCommand({ it.chat(id) }) { current = it }
+    fun openChat(id: String) {
+        val page = navigation
+        runCommand({ it.chat(id) }) { if (page == navigation) current = it }
+    }
 
     fun newChat() {
         if (pairing == null || working) return
@@ -96,7 +101,13 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun closeChat() {
         if (working) return
+        showInbox()
+    }
+
+    fun showInbox() {
+        navigation++
         current = null
+        openingNotice = false
         error = null
         refresh()
     }
@@ -106,8 +117,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val userText = text.trim()
         if (userText.isEmpty()) return
         runCommand({ it.send(chat.id, userText) }) { reply ->
-            current = chat.copy(turns = chat.turns + listOf(NativeTurn(true, userText, false), NativeTurn(false, reply, false)))
-            sent()
+            if (current?.id == chat.id) {
+                current = chat.copy(turns = chat.turns + listOf(NativeTurn(true, userText, false), NativeTurn(false, reply, false)))
+                sent()
+            }
         }
     }
 

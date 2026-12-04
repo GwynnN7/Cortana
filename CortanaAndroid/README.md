@@ -4,9 +4,9 @@ Pair once with the private Kernel API URL and the owner API key. **Home** shows 
 
 ### Notifications and chat
 
-Enable **Notifications** in Kernel Core, turn on **Android** in companion Settings, and grant notification permission. The ongoing status shows desktop activity or **Home**, then separate groups for devices, sensors, warnings, and temperature. Under **Settings → Android status**, choose **Title** or **Body** for quiet updates. Quiet updates and separate alerts from warning rules appear for 10 seconds, and their messages stay in the Chat inbox. For a vibrating warning, use **Alert** level and enable vibration for Cortana's **Important alerts** channel in Android settings.
+Enable **Notifications** in Kernel Core, turn on **Android** in companion Settings, and grant notification permission. The ongoing status shows desktop activity or **Home**, then separate groups for devices, sensors, warnings, and temperature. **Warning** and **Info** are both quiet updates. They appear in the ongoing status notification for 10 seconds and follow the same **Title** or **Body** setting under **Settings → Android status**. **Alert** posts a separate notification through the **Important alerts** channel. Enable vibration in that Android channel for a vibrating alert. Alerts from warning rules also disappear from the shade after 10 seconds.
 
-The inbox keeps the latest update for each type and groups updates under **Alerts**, **Warnings**, and **Info**. Tap an item for Cortana to explain it in a new chat, or dismiss the item directly. A blank chat enters history after its first successful exchange. Delete saved chats from **Chat history**. Notification destinations and source filters are in Settings.
+The inbox keeps the latest update for each type and groups updates under **Alerts**, **Warnings**, and **Info**. Tapping the Android notification opens the inbox. Tap an inbox item for Cortana to explain it in a new chat, or dismiss the item directly. A blank chat enters history after its first successful exchange. Delete saved chats from **Chat history**. Notification destinations and source filters are in Settings.
 
 ### Send a job update
 
@@ -28,6 +28,12 @@ Add **Cortana toggle** from the launcher’s widget picker to use the same contr
 Taps read the current state and request the opposite state. Only eligible, non-pulsed devices with confirmed state can be switched. Device IDs survive renames. The app keeps the URL and credential encrypted with Android Keystore.
 
 The **Computer** tile requests Wake-on-LAN or an OS shutdown through the Kernel’s computer control.
+
+### Phone charger
+
+Under **Settings → Phone charger**, choose the Cortana device powering your charger. Enable **Turn on below**, **Turn off at or above**, or both and set their battery percentages. Save, then switch on **Phone charger**. The app checks the current battery level when monitoring starts, applies each action once per visit to its range, and retries failed requests while the battery stays there.
+
+The phone stores the device selection and monitors its own battery in the background. The charger picker uses the same device choices and switch commands as Quick Settings.
 
 ## Build
 

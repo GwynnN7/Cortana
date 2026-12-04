@@ -74,6 +74,24 @@ internal class PrivateStore(context: Context) {
         preferences.edit().putString("tile-target:${slot.key}", target?.let(::writeTarget).orEmpty()).apply()
     }
 
+    fun phoneCharger(): PhoneChargerSettings {
+        val encoded = preferences.getString("phone-charger", null) ?: return PhoneChargerSettings()
+        val saved = JSONObject(encoded)
+        return PhoneChargerSettings(
+            enabled = saved.optBoolean("enabled"),
+            deviceId = saved.optString("device").ifBlank { null },
+            deviceName = saved.optString("name"),
+            onBelow = saved.optInt("onBelow", -1).takeIf { it in 1..100 },
+            offAt = saved.optInt("offAt", saved.optInt("offAbove", -1)).takeIf { it in 0..100 },
+        )
+    }
+
+    fun setPhoneCharger(settings: PhoneChargerSettings) {
+        val saved = JSONObject().put("enabled", settings.enabled).put("device", settings.deviceId)
+            .put("name", settings.deviceName).put("onBelow", settings.onBelow).put("offAt", settings.offAt)
+        preferences.edit().putString("phone-charger", saved.toString()).apply()
+    }
+
     fun widget(id: Int): ControlTarget? = preferences.getString("widget:$id", null)?.let(::readTarget)
 
     fun setWidget(id: Int, target: ControlTarget) {

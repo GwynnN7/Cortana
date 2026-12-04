@@ -21,11 +21,14 @@ internal data class ControlTarget(val label: String, val deviceId: String?, val 
         fun choices(status: CompanionStatus?): List<ControlTarget> = buildList {
             if (status?.sleepAvailable == true) add(Sleep)
             if (status?.automationAvailable == true) add(Automation)
-            status?.devices.orEmpty().filter { it.shortcut }.forEach { device ->
-                add(if (device.id == Lamp.deviceId) Lamp.copy(label = device.name)
-                    else ControlTarget(device.name, device.id, R.drawable.ic_control_device))
-            }
+            addAll(deviceChoices(status))
         }
+
+        fun deviceChoices(status: CompanionStatus?): List<ControlTarget> =
+            status?.devices.orEmpty().filter { it.shortcut }.map { device ->
+                if (device.id == Lamp.deviceId) Lamp.copy(label = device.name)
+                else ControlTarget(device.name, device.id, R.drawable.ic_control_device)
+            }
     }
 
     fun sameAction(other: ControlTarget): Boolean = deviceId == other.deviceId && automation == other.automation
