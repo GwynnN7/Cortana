@@ -118,7 +118,7 @@ class ControlReceiver : BroadcastReceiver() {
                         InboxUpdates.changed.tryEmit(Unit)
                     }
                 } catch (_: Exception) {
-                    withContext(Dispatchers.Main) { Toast.makeText(context, "Could not dismiss alert", Toast.LENGTH_SHORT).show() }
+                    withContext(Dispatchers.Main) { Toast.makeText(context, "Could not dismiss message", Toast.LENGTH_SHORT).show() }
                 } finally { pending.finish() }
             }
             return

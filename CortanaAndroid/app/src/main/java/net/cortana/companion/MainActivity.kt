@@ -299,7 +299,7 @@ class MainActivity : ComponentActivity() {
         CompanionCard {
             Text("Android status", style = MaterialTheme.typography.titleLarge)
             when (model.status?.androidAlerts) {
-                true -> if (canNotify()) Text("Live status and alerts are enabled.", color = CompanionPalette.Muted)
+                true -> if (canNotify()) Text("Live status and messages are enabled.", color = CompanionPalette.Muted)
                     else OutlinedButton(onClick = ::requestStatus) { Text("Allow notifications") }
                 false -> Text("Android delivery is off. Enable Android here and Notifications in Core.", color = CompanionPalette.Muted)
                 null -> Text("Waiting for Kernel status…", color = CompanionPalette.Muted)

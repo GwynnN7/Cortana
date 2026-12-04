@@ -166,6 +166,10 @@
     </header>
 
     <div class="quick-grid" role="radiogroup" aria-label="Send to">
+        <button type="button" class="quick @(_channel is null ? "quick-active" : "")" role="radio"
+                aria-checked="@(_channel is null ? "true" : "false")" disabled="@_busy" @onclick="() => _channel = null">
+            <span class="quick-emoji" aria-hidden="true">📣</span> All enabled
+        </button>
         @foreach (NotificationChannel channel in Enum.GetValues<NotificationChannel>())
         {
             <button type="button" class="quick @(channel == _channel ? "quick-active" : "")" role="radio"
@@ -176,11 +180,11 @@
     </div>
 
     <div class="composer">
-        <textarea rows="3" placeholder="Write a message to @_channel" maxlength="@MessageLimit" aria-label="Message"
+        <textarea rows="3" placeholder="@(_channel is null ? "Write a message to enabled channels" : $"Write a message to {_channel}")" maxlength="@MessageLimit" aria-label="Message"
                   @bind="_broadcast" @bind:event="oninput" disabled="@_busy"></textarea>
         <div class="btn-row composer-actions">
             <button class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_broadcast))" @onclick="SendBroadcast">
-                Send to @_channel
+                @(_channel is null ? "Send" : $"Send to {_channel}")
             </button>
         </div>
     </div>
@@ -208,7 +212,7 @@
     private IDisposable? _subscription;
     private string? _message;
     private string _broadcast = "";
-    private NotificationChannel _channel = NotificationChannel.Telegram;
+    private NotificationChannel? _channel;
     private bool _busy;
     private IReadOnlyList<ModuleStatus> _modules = [];
     private bool _loadingModules;

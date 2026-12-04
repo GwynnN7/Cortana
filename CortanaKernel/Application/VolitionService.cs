@@ -109,8 +109,7 @@ public sealed class VolitionService(
 
 		if (!store.Update(state => state with { LastSpokeAt = DateTimeOffset.Now })) return;
 
-		await ai.Value.Append(Conversations.Web, greeting, token);
-		notifications.Raise(NotificationSource.Cortana, greeting, reason: "the first morning greeting of the day", type: "morning-greeting");
+		notifications.Raise(NotificationSource.Cortana, greeting, NotificationLevel.Messages, reason: "the first morning greeting of the day", type: "morning-greeting");
 	}
 
 	/// Optionally announce the day from the recorded history.
@@ -141,8 +140,7 @@ public sealed class VolitionService(
 
 			if (!store.Update(state => state with { LastSpokeAt = now })) return;
 
-			await ai.Value.Append(Conversations.Web, summary, operation.Token);
-			notifications.Raise(NotificationSource.Cortana, summary, reason: "the daily wrap-up", type: "daily-wrap-up");
+			notifications.Raise(NotificationSource.Cortana, summary, NotificationLevel.Messages, reason: "the daily wrap-up", type: "daily-wrap-up");
 		}
 		catch (OperationCanceledException) when (lease.Token.IsCancellationRequested && !token.IsCancellationRequested) { }
 	}

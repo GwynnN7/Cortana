@@ -206,7 +206,7 @@ public sealed class ScheduleService(
 
 			case ScheduleActionType.SendNotification:
 				NotificationChannel? channel = Enum.TryParse(action.Target, true, out NotificationChannel parsed) ? parsed : null;
-				return notifications.Send(new NotifyRequest(action.Value, NotificationSource.Schedule, NotificationLevel.Info, channel, schedule.Id));
+				return notifications.Send(new NotifyRequest(action.Value, NotificationSource.Schedule, NotificationLevel.Messages, channel, schedule.Id));
 
 			case ScheduleActionType.ControlService:
 				return await services.Control(Enum.Parse<ServiceId>(action.Target, true), Enum.Parse<ServiceAction>(action.Value, true), token);

@@ -87,8 +87,8 @@ public sealed class CortanaState : BackgroundService
 
 	public Task<string> Journal(ServiceId service, int lines) => Text(_client.Journal(service, lines));
 
-	public Task<string> Notify(NotificationChannel channel, string message) =>
-		Text(_client.Notify(new NotifyRequest(message, NotificationSource.Kernel, NotificationLevel.Info, channel)));
+	public Task<string> Notify(NotificationChannel? channel, string message) =>
+		Text(_client.Notify(new NotifyRequest(message, NotificationSource.Kernel, NotificationLevel.Messages, channel)));
 
 	public async Task<IReadOnlyList<NotificationEntry>> Notifications(int limit = 200) =>
 		(await _client.Notifications(limit)).Match(list => list.Entries, _ => []);

@@ -306,7 +306,7 @@ private fun InputStream.readSseLine(): String? {
         val next = read()
         if (next < 0) return null
         if (next == '\n'.code) return bytes.toString(Charsets.UTF_8.name()).trimEnd('\r')
-        if (bytes.size() >= 65536) throw KernelFailure("The alert is too large.")
+        if (bytes.size() >= 65536) throw KernelFailure("The message is too large.")
         bytes.write(next)
     }
 }

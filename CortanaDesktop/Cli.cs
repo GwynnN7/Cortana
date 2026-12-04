@@ -63,7 +63,7 @@ internal static class Cli
 
 		(string type, string levelName, string message) = args switch
 		{
-			[var kind, var text] when text != "--level" => (kind, "info", text),
+			[var kind, var text] when text != "--level" => (kind, "messages", text),
 			[var kind, "--level", var level, var text] => (kind, level, text),
 			_ => ("", "", "")
 		};

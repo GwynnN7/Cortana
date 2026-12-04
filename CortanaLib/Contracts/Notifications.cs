@@ -19,4 +19,4 @@ public sealed record NotificationListResponse(IReadOnlyList<NotificationEntry> E
 
 public sealed record AndroidStatus(bool Enabled, string StatusLine, DateTimeOffset Timestamp, string? InboxVersion = null);
 
-public sealed record IncomingNotification(string Type, string Message, NotificationLevel Level = NotificationLevel.Info);
+public sealed record IncomingNotification(string Type, string Message, NotificationLevel Level = NotificationLevel.Messages);

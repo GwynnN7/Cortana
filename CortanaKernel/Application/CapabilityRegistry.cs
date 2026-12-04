@@ -304,7 +304,7 @@ public sealed class CapabilityRegistry
 				(arguments, _, _) =>
 				{
 					NotificationChannel? channel = arguments.TryEnum("channel", out NotificationChannel parsed) ? parsed : null;
-					NotificationLevel level = arguments.TryEnum("level", out NotificationLevel importance) ? importance : NotificationLevel.Info;
+					NotificationLevel level = arguments.TryEnum("level", out NotificationLevel importance) ? importance : NotificationLevel.Messages;
 					return Task.FromResult(notifications
 						.Send(new NotifyRequest(arguments.Text("message"), NotificationSource.Ai, level, channel, arguments.Text("type")))
 						.Match(result => result, error => error));
@@ -312,7 +312,7 @@ public sealed class CapabilityRegistry
 				new AiToolParameter("message", "What to say", AiParameterType.String, true),
 				new AiToolParameter("channel", "Web, Android, Telegram or Discord. Leave empty to use the configured channels", AiParameterType.String, false),
 				new AiToolParameter("type", "Stable label for one topic. Reuse it to replace a prior update about that topic", AiParameterType.String, false),
-				new AiToolParameter("level", "Info by default, Warning for a quiet warning, Alert when immediate attention is needed", AiParameterType.String, false)),
+				new AiToolParameter("level", "Messages by default, Warning for a quiet warning, Info for a quiet update", AiParameterType.String, false)),
 
 			// ---------- management ----------
 			Management("ChangeSetting", "Change one automation setting. On/Off settings accept On, Off or Toggle; the others take a number.",

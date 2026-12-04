@@ -29,7 +29,7 @@ class StatusService : Service() {
     override fun onCreate() {
         super.onCreate()
         manager.createNotificationChannel(NotificationChannel("status", "Status", NotificationManager.IMPORTANCE_LOW))
-        manager.createNotificationChannel(NotificationChannel("alerts", "Important alerts", NotificationManager.IMPORTANCE_HIGH))
+        manager.createNotificationChannel(NotificationChannel("alerts", "Messages", NotificationManager.IMPORTANCE_HIGH))
         placementObserver = store.observeAlertPlacement {
             if (worker?.isActive == true && quiet != null) publish()
         }

@@ -4,9 +4,9 @@ Pair once with the private Kernel API URL and the owner API key. **Home** shows 
 
 ### Notifications and chat
 
-Enable **Notifications** in Kernel Core, turn on **Android** in companion Settings, and grant notification permission. The ongoing status shows desktop activity or **Home**, then separate groups for devices, sensors, warnings, and temperature. **Warning** and **Info** are both quiet updates. They appear in the ongoing status notification for 10 seconds and follow the same **Title** or **Body** setting under **Settings → Android status**. **Messages** posts a separate notification through the **Important alerts** channel. Enable vibration in that Android channel for a vibrating alert. Alerts from warning rules also disappear from the shade after 10 seconds.
+Enable **Notifications** in Kernel Core, turn on **Android** in companion Settings, and grant notification permission. The ongoing status shows desktop activity or **Home**, then separate groups for devices, sensors, warnings, and temperature. **Warning** and **Info** are both quiet updates. They appear in the ongoing status notification for 10 seconds and follow the same **Title** or **Body** setting under **Settings → Android status**. **Messages** posts a separate notification through the **Messages** channel. Enable vibration in that Android channel for a vibrating notification. Messages from warning rules also disappear from the shade after 10 seconds.
 
-The inbox keeps the latest update for each type and groups updates under **Alerts**, **Warnings**, and **Info**. Tapping the Android notification opens the inbox. Tap an inbox item for Cortana to explain it in a new chat, or dismiss the item directly. A blank chat enters history after its first successful exchange. Delete saved chats from **Chat history**. Notification destinations and source filters are in Settings.
+The inbox keeps the latest update for each type and groups updates under **Messages**, **Warnings**, and **Info**. Tapping the Android notification opens the inbox. Tap an inbox item for Cortana to explain it in a new chat, or dismiss the item directly. A blank chat enters history after its first successful exchange. Delete saved chats from **Chat history**. Notification destinations and source filters are in Settings.
 
 ### Send a job update
 
@@ -17,7 +17,7 @@ cortana publish training:my-run "Fold 2 finished"
 cortana publish agent-input:my-run --level messages "The tests need your input"
 ```
 
-Reuse the same type to replace the previous update for a job. Use a separate type with `--level messages` for requests that need attention. The default level is `info`, and `-` reads the message from standard input. The command exits with an error on rejected requests. Delivery follows the Kernel's destination and **Job updates** source settings.
+Reuse the same type to replace the previous update for a job. Use a separate type with `--level messages` for requests that need attention. The default level is `messages`, and `-` reads the message from standard input. The command exits with an error on rejected requests. Delivery follows the Kernel's destination and **Job updates** source settings.
 
 ### Shortcuts
 
