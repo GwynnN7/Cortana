@@ -316,10 +316,16 @@ public sealed class JsonWarningRepository : IWarningRepository
 public sealed class JsonLayoutRepository
 {
 	private readonly string _path;
+	private readonly string _pcCommandsPath;
+	private readonly Lock _pcCommandsGate = new();
 
 	public JsonLayoutRepository() : this(KernelFiles.Path("Layout.json")) { }
 
-	internal JsonLayoutRepository(string path) => _path = path;
+	internal JsonLayoutRepository(string path)
+	{
+		_path = path;
+		_pcCommandsPath = Path.ChangeExtension(path, ".pc-commands.json");
+	}
 
 	public Result<DashboardLayout?> Load()
 	{
@@ -330,4 +336,20 @@ public sealed class JsonLayoutRepository
 	}
 
 	public bool Save(DashboardLayout layout) => Load().IsOk && JsonStore.Write(_path, layout);
+
+	public Result<PcCommandLayout?> LoadPcCommands() => JsonStore.ReadResult<PcCommandLayout>(_pcCommandsPath);
+
+	public bool SavePcCommands(PcCommandLayout changes)
+	{
+		lock (_pcCommandsGate)
+		{
+			Result<PcCommandLayout?> stored = LoadPcCommands();
+			if (!stored.IsOk) return false;
+
+			var layout = new PcCommandLayout(
+				changes.Dashboard ?? stored.Value?.Dashboard,
+				changes.Hidden ?? stored.Value?.Hidden);
+			return JsonStore.Write(_pcCommandsPath, layout);
+		}
+	}
 }

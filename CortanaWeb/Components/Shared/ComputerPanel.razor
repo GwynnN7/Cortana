@@ -1,118 +1,218 @@
 @inject CortanaState State
+@implements IDisposable
 
-@* Power, applications and a shell on the desktop. This was on the old Devices page and was dropped
-   in the web restructure, which left the API able to do all of it and nothing able to ask *@
-
-<section class="section">
+<section class="section" aria-label="@(Dashboard ? "PC Commands" : "Command controls")">
     <header class="section-head">
-        <h2>Computer controls</h2>
+        @if (Dashboard)
+        {
+            <h2><a class="section-link" href="/pc-commands">PC Commands</a></h2>
+        }
         <span class="badge @(Connected ? "badge-ok" : "badge-bad")">@(Connected ? "Connected" : "Not connected")</span>
+        <button type="button" class="btn btn-ghost btn-small" aria-expanded="@_editing"
+                aria-label="@(_editing ? "Done choosing PC commands" : "Choose PC commands")"
+                disabled="@(_layout is null || _saving)" @onclick="() => _editing = !_editing">@(_editing ? "Done" : "Choose")</button>
     </header>
 
-    <div class="btn-row wrap">
-        <button class="btn btn-off" disabled="@Busy" @onclick="() => Run(ComputerCommand.Shutdown)">Shutdown</button>
-        <button class="btn" disabled="@Busy" @onclick="() => Run(ComputerCommand.Reboot)">Reboot</button>
-        <button class="btn" disabled="@Busy" @onclick="() => Run(ComputerCommand.Suspend)">Suspend</button>
-        <button class="btn" disabled="@Busy" @onclick="() => Run(ComputerCommand.BootIntoOtherOperatingSystem)">Other OS</button>
-        @if (Link?.Capabilities.Contains(nameof(ComputerCommand.KeepAwake), StringComparer.OrdinalIgnoreCase) == true)
+    @if (_layoutError is { } error)
+    {
+        <p role="alert">@error <button type="button" class="btn btn-small" disabled="@_saving" @onclick="LoadLayout">Retry</button></p>
+    }
+
+    <div class="quick-grid">
+        @foreach (CommandTile tile in Tiles.Where(IsSelected))
         {
-            <button class="btn" disabled="@Busy" @onclick='() => Run(ComputerCommand.KeepAwake, "On")'>Keep awake</button>
-            <button class="btn" disabled="@Busy" @onclick='() => Run(ComputerCommand.KeepAwake, "Off")'>Allow idle</button>
+            <button type="button" class="quick pc-command" disabled="@(!CanRun(tile))" @onclick="() => Select(tile)">
+                <Icon Name="@tile.Icon" Size="24"/>
+                @tile.Label
+                @if (Connected && !Supports(tile))
+                {
+                    <small>Unsupported</small>
+                }
+            </button>
         }
     </div>
 
-
-    <div class="stack">
-        <div class="field-row">
-            <input type="text" placeholder="Message" @bind="_notification" @bind:event="oninput"
-                   disabled="@Busy" @onkeydown="@(args => OnEnter(args, Notify))"/>
-            <button class="btn" disabled="@(Busy || string.IsNullOrWhiteSpace(_notification))" @onclick="Notify">Notify</button>
-            <button class="btn" disabled="@(Busy || string.IsNullOrWhiteSpace(_notification))"
-                    @onclick="Remind">Remind</button>
+    @if (_editing)
+    {
+        <div class="options">
+            @foreach (CommandTile tile in Tiles)
+            {
+                <label @key="tile.Id">
+                    <input type="checkbox" disabled="@_saving" checked="@IsSelected(tile)"
+                           @onchange="args => Toggle(tile, args.Value is true)"/>
+                    <Icon Name="@tile.Icon" Size="16"/> @tile.Label
+                </label>
+            }
         </div>
-
-        <div class="field-row">
-            <input type="text" placeholder="App to open" @bind="_launch" @bind:event="oninput"
-                   disabled="@Busy" @onkeydown="@(args => OnEnter(args, Launch))"/>
-            <button class="btn" disabled="@(Busy || string.IsNullOrWhiteSpace(_launch))" @onclick="Launch">Launch</button>
-        </div>
-
-        <div class="field-row">
-            <input type="text" placeholder="App to close" @bind="_close" @bind:event="oninput"
-                   disabled="@Busy" @onkeydown="@(args => OnEnter(args, Close))"/>
-            <button class="btn" disabled="@(Busy || string.IsNullOrWhiteSpace(_close))" @onclick="Close">Close</button>
-        </div>
-
-        <div class="field-row">
-            <input type="text" placeholder="Shell command" @bind="_command" @bind:event="oninput"
-                   disabled="@Busy" @onkeydown="@(args => OnEnter(args, Shell))"/>
-            <button class="btn" disabled="@(Busy || string.IsNullOrWhiteSpace(_command))" @onclick="Shell">Run</button>
-        </div>
-    </div>
+    }
+    else if (!Tiles.Any(IsSelected))
+    {
+        <p class="section-hint">No PC commands selected.</p>
+    }
 
     @if (!string.IsNullOrEmpty(_output))
     {
-        <pre class="console">@_output</pre>
+        <pre class="console" role="status">@_output</pre>
     }
 </section>
 
-@code {
-    private string _notification = "";
-    private string _launch = "";
-    private string _close = "";
-    private string _command = "";
-    private string? _output;
-    private bool _busy;
+<Modal Open="@(_pending is not null)" Title="@(_pending?.Label ?? "")" OnClose="CloseDialog">
+    <ChildContent>
+        @if (_pending is { } tile)
+        {
+            <form class="stack" @onsubmit="Submit" @onsubmit:preventDefault>
+                @if (tile.ArgumentLabel is { } label)
+                {
+                    <label class="stack">
+                        @label
+                        <input type="text" @bind="_argument" @bind:event="oninput" maxlength="@tile.MaxLength"/>
+                    </label>
+                }
+                else
+                {
+                    <p>@tile.Confirmation</p>
+                }
+                <div class="btn-row">
+                    <button type="submit" class="btn @(tile.Confirmation is null ? "" : "btn-off")"
+                            disabled="@(!CanRun(tile) || (tile.ArgumentRequired && string.IsNullOrWhiteSpace(_argument)))">
+                        @(tile.Confirmation is null ? "Run" : "Confirm")
+                    </button>
+                </div>
+            </form>
+        }
+    </ChildContent>
+</Modal>
 
-    private SourceView? Source => State.Source(SourceIds.Computer);
-    private DesktopLinkView? Link => Source?.Desktop;
+@code {
+    [Parameter] public bool Dashboard { get; set; }
+
+    private sealed record CommandTile(string Id, string Label, string Icon, ComputerCommand Command,
+        string Argument = "", string? ArgumentLabel = null, bool ArgumentRequired = true, int? MaxLength = null,
+        string? Confirmation = null, bool RequiresCapability = false);
+
+    private static readonly CommandTile[] Tiles =
+    [
+        new("shutdown", "Shutdown", "power", ComputerCommand.Shutdown, Confirmation: "Shut down the PC?"),
+        new("reboot", "Reboot", "reboot", ComputerCommand.Reboot, Confirmation: "Restart the PC?"),
+        new("suspend", "Suspend", "moon", ComputerCommand.Suspend, Confirmation: "Suspend the PC?"),
+        new("other-os", "Boot into other OS", "computer", ComputerCommand.BootIntoOtherOperatingSystem,
+            Confirmation: "Restart the PC into the other operating system?"),
+        new("keep-awake", "Keep awake", "sun", ComputerCommand.KeepAwake, Argument: "On", RequiresCapability: true),
+        new("allow-idle", "Allow idle", "bed", ComputerCommand.KeepAwake, Argument: "Off", RequiresCapability: true),
+        new("notify", "Notify", "bell", ComputerCommand.Notify, ArgumentLabel: "Message"),
+        new("remind", "Remind", "schedules", ComputerCommand.Remind, ArgumentLabel: "Reminder", MaxLength: 500),
+        new("launch", "Launch application", "launch", ComputerCommand.LaunchApplication, ArgumentLabel: "App to open"),
+        new("close", "Close application", "close", ComputerCommand.CloseApplication, ArgumentLabel: "App to close"),
+        new("shell", "Run shell command", "terminal", ComputerCommand.RunShellCommand, ArgumentLabel: "Shell command"),
+        new("list-processes", "List processes", "logs", ComputerCommand.ListProcesses,
+            ArgumentLabel: "Filter (optional)", ArgumentRequired: false, RequiresCapability: true),
+        new("play", "Play media", "play", ComputerCommand.PlayMedia, RequiresCapability: true),
+        new("pause", "Pause media", "pause", ComputerCommand.PauseMedia, RequiresCapability: true)
+    ];
+
+    private static readonly string[] DashboardDefaults = ["suspend", "keep-awake", "allow-idle"];
+
+    private IDisposable? _subscription;
+    private PcCommandLayout? _layout;
+    private bool _editing;
+    private bool _saving;
+    private string? _layoutError;
+    private CommandTile? _pending;
+    private string _argument = "";
+    private string? _output;
+    private bool _running;
+
+    private DesktopLinkView? Link => State.Source(SourceIds.Computer)?.Desktop;
     private bool Connected => State.Online && (Link?.Connected ?? State.IsDeviceOn(DeviceIds.Computer));
 
-    /// Nothing here reaches a desktop that is not listening, so the whole panel goes quiet with it
-    private bool Busy => _busy || !Connected;
-
-    private static Task OnEnter(KeyboardEventArgs args, Func<Task> action) => args.Key == "Enter" ? action() : Task.CompletedTask;
-
-    private async Task Run(ComputerCommand command, string argument = "")
+    protected override async Task OnInitializedAsync()
     {
-        _busy = true;
+        _subscription = State.Subscribe(() => InvokeAsync(StateHasChanged));
+        await LoadLayout();
+    }
 
+    public void Dispose() => _subscription?.Dispose();
+
+    private bool IsSelected(CommandTile tile) => Dashboard
+        ? (_layout?.Dashboard ?? DashboardDefaults).Contains(tile.Id)
+        : _layout?.Hidden?.Contains(tile.Id) != true;
+
+    private bool Supports(CommandTile tile) => !tile.RequiresCapability ||
+        Link?.Capabilities.Contains(tile.Command.ToString(), StringComparer.OrdinalIgnoreCase) == true;
+
+    private bool CanRun(CommandTile tile) => Connected && !_running && Supports(tile);
+
+    private async Task LoadLayout()
+    {
+        if (_saving) return;
+        _saving = true;
         try
         {
-            _output = await State.ComputerCommand(command, argument);
+            Result<PcCommandLayout> result = await State.PcCommandsLayout();
+            _layoutError = result.IsOk ? null : result.Error;
+            if (result.IsOk) _layout = result.Value;
         }
         finally
         {
-            _busy = false;
+            _saving = false;
         }
     }
 
-    private async Task Notify()
+    private async Task Toggle(CommandTile tile, bool visible)
     {
-        await Run(ComputerCommand.Notify, _notification);
-        _notification = "";
+        if (_layout is not { } previous || _saving) return;
+        string[] selection = [.. Tiles
+            .Where(item => (item == tile ? visible : IsSelected(item)) == Dashboard)
+            .Select(item => item.Id)];
+
+        PcCommandLayout changes = Dashboard ? new(Dashboard: selection) : new(Hidden: selection);
+        _layout = Dashboard ? previous with { Dashboard = selection } : previous with { Hidden = selection };
+        _saving = true;
+        try
+        {
+            Result<string> result = await State.SavePcCommandsLayout(changes);
+            _layoutError = result.IsOk ? null : result.Error;
+            if (!result.IsOk) _layout = previous;
+        }
+        finally
+        {
+            _saving = false;
+        }
     }
 
-    private async Task Remind()
+    private Task Select(CommandTile tile)
     {
-        await Run(ComputerCommand.Remind, _notification);
+        if (!CanRun(tile)) return Task.CompletedTask;
+        if (tile.ArgumentLabel is null && tile.Confirmation is null) return Run(tile, tile.Argument);
+
+        _argument = "";
+        _pending = tile;
+        return Task.CompletedTask;
     }
 
-    private async Task Launch()
+    private void CloseDialog() => _pending = null;
+
+    private async Task Submit()
     {
-        await Run(ComputerCommand.LaunchApplication, _launch);
-        _launch = "";
+        if (_pending is not { } tile || !CanRun(tile)) return;
+        string argument = _argument.Trim();
+        if (tile.ArgumentLabel is not null && tile.ArgumentRequired && argument.Length == 0) return;
+
+        CloseDialog();
+        await Run(tile, argument);
     }
 
-    private async Task Close()
+    private async Task Run(CommandTile tile, string argument)
     {
-        await Run(ComputerCommand.CloseApplication, _close);
-        _close = "";
-    }
-
-    private async Task Shell()
-    {
-        await Run(ComputerCommand.RunShellCommand, _command);
-        _command = "";
+        _running = true;
+        _output = null;
+        try
+        {
+            _output = await State.ComputerCommand(tile.Command, argument);
+        }
+        finally
+        {
+            _running = false;
+        }
     }
 }

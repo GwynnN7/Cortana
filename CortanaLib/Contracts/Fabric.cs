@@ -173,6 +173,10 @@ public sealed record DashboardLayout(
 	IReadOnlyList<string> Sensors,
 	IReadOnlyList<string> Devices);
 
+public sealed record PcCommandLayout(
+	IReadOnlyList<string>? Dashboard = null,
+	IReadOnlyList<string>? Hidden = null);
+
 public sealed record BindStatusView(string Bind, bool Suspended, string Outcome, string Reason);
 
 public sealed record BindListResponse(IReadOnlyList<Bind> Binds, IReadOnlyList<BindStatusView> Status, IReadOnlyList<string> Adrift);

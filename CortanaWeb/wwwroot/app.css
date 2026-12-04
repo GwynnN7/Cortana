@@ -321,6 +321,7 @@ a:hover:not(.pill-link) { color: var(--accent-strong); }
 }
 
 .quick span { font-size: 1.5rem; }
+.pc-command > .icon { color: var(--accent-strong); }
 /* Hover must not outrank the active state, or a button keeps the hover colour after a click and
    contradicts the device it represents until the pointer moves away. */
 .quick:hover:not(:disabled):not(.quick-active) { border-color: var(--accent); background: var(--accent-dim); }

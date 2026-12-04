@@ -207,6 +207,10 @@ public sealed class CortanaClient
 
 	public Task<Result<string>> SaveLayout(DashboardLayout layout) => PostText("layout", layout);
 
+	public Task<Result<PcCommandLayout>> PcCommandsLayout() => GetJson<PcCommandLayout>("layout/pc-commands");
+
+	public Task<Result<string>> SavePcCommandsLayout(PcCommandLayout layout) => PostText("layout/pc-commands", layout);
+
 	public Task<Result<IReadOnlyList<ModuleStatus>>> Modules() => GetJson<IReadOnlyList<ModuleStatus>>("modules");
 
 	public Task<Result<AiSettingListResponse>> Tuning() => GetJson<AiSettingListResponse>("settings/tuning");

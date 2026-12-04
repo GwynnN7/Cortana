@@ -25,7 +25,7 @@
     @if (Machine)
     {
         <SourceCard Source="State.Source(_tab)" Sensors="@(State.Snapshot?.Sensors.Where(sensor => sensor.Source == _tab).ToArray() ?? [])" Activity="State.Activity" ShowActivity="true"/>
-        <ComputerPanel/>
+        <p><a class="btn" href="/pc-commands"><Icon Name="computer" Size="16"/> PC Commands</a></p>
     }
 </TabStrip>
 
@@ -66,8 +66,6 @@
     private IReadOnlyList<DeviceView> Shown =>
         [.. (State.Snapshot?.Devices ?? []).Where(view => _tab.Length == 0 || view.Source == _tab)];
 
-    /// A computer source is the one that can be told to do things as well as switched, so the tab
-    /// showing it gets the panel the web restructure dropped
     private bool Machine => (State.Snapshot?.Sources ?? [])
         .Any(source => source.Id == _tab && source.Kind == SourceKind.Computer);
 

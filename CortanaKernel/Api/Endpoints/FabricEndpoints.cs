@@ -111,6 +111,23 @@ public static class FabricEndpoints
 						: ApiResults.Unavailable(request, "Could not save the dashboard layout"))
 			.Access(ApiAccess.Sensitive).WithTags("Fabric").WithSummary("Choose what the dashboard shows");
 
+		app.MapGet("/layout/pc-commands", (JsonLayoutRepository layout, HttpRequest request) =>
+			{
+				Result<PcCommandLayout?> stored = layout.LoadPcCommands();
+				return stored.IsOk
+					? ApiResults.Ok(request, "PC command layout", stored.Value ?? new PcCommandLayout())
+					: ApiResults.Unavailable(request, "Could not read the PC command layout");
+			})
+			.Access(ApiAccess.ReadOnly).WithTags("Fabric").WithSummary("What PC commands the web app shows").Produces<PcCommandLayout>();
+
+		app.MapPost("/layout/pc-commands", (PcCommandLayout body, JsonLayoutRepository layout, HttpRequest request) =>
+				body is { Dashboard: null, Hidden: null }
+					? ApiResults.BadRequest(request, "Provide a dashboard or page selection")
+					: layout.SavePcCommands(body)
+						? ApiResults.Message(request, "PC command layout updated")
+						: ApiResults.Unavailable(request, "Could not save the PC command layout"))
+			.Access(ApiAccess.Sensitive).WithTags("Fabric").WithSummary("Choose which PC commands the web app shows");
+
 		RouteGroupBuilder warnings = app.MapGroup("/warnings").WithMetadata(new ModuleAccess(ModuleIds.Warnings)).WithTags("Fabric");
 
 		warnings.MapGet("", (WarningStore store, WarningState state, HttpRequest request) =>
