@@ -6,33 +6,44 @@ using CortanaLib.Runtime;
 
 namespace CortanaKernel.Infrastructure.Ai;
 
-public sealed class GeminiProvider(ModelCatalogue catalogue, AiSettingsStore settings) : IAiProvider
+public sealed class GeminiProvider : IAiProvider
 {
 	private const int MaxToolRounds = 6;
-
-	/// How long we will stand in a queue on a good model before spending a weaker model's day instead.
-	/// A per-minute limit clears in seconds; a request handed down the chain is gone until tomorrow
-	private static readonly TimeSpan Patience = TimeSpan.FromSeconds(25);
+	private static readonly LlmFamily[] ChatFamilies = [LlmFamily.Hydrogen, LlmFamily.Flash, LlmFamily.FlashLite, LlmFamily.Gemma];
 
 	private static readonly IReadOnlyDictionary<LlmFamily, string> DisplayNames = new Dictionary<LlmFamily, string>
 	{
+		[LlmFamily.Hydrogen] = "Hydrogen",
 		[LlmFamily.Flash] = "Flash",
 		[LlmFamily.FlashLite] = "Flash Lite",
 		[LlmFamily.Gemma] = "Gemma"
 	};
 
-	private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(90) };
+	private readonly ModelCatalogue _catalogue;
+	private readonly AiSettingsStore _settings;
+	private readonly HttpClient _http;
+
+	public GeminiProvider(ModelCatalogue catalogue, AiSettingsStore settings)
+		: this(catalogue, settings, new HttpClient { Timeout = TimeSpan.FromSeconds(90) }) { }
+
+	internal GeminiProvider(ModelCatalogue catalogue, AiSettingsStore settings, HttpClient http)
+	{
+		_catalogue = catalogue;
+		_settings = settings;
+		_http = http;
+	}
 
 	public bool IsConfigured => !string.IsNullOrWhiteSpace(CortanaEnvironment.Read("CORTANA_GEMINI_KEY"));
 
-	private LlmFamily Family => Enum.TryParse(settings.Model, true, out LlmFamily family) ? family : LlmFamily.FlashLite;
+	private LlmFamily Family => Enum.TryParse(_settings.Model, true, out LlmFamily family) && DisplayNames.ContainsKey(family)
+		? family : LlmFamily.Hydrogen;
 
 	public string ModelName => DisplayNames[Family];
 
 	public IReadOnlyList<ModelView> Models() =>
 	[
 		.. DisplayNames.Select(entry => new ModelView(
-			entry.Key, entry.Value, catalogue.Current(entry.Key), entry.Key == Family, catalogue.FamilyAvailable(entry.Key)))
+			entry.Key, entry.Value, _catalogue.Current(entry.Key), entry.Key == Family, _catalogue.FamilyAvailable(entry.Key)))
 	];
 
 	public Result<string> SelectModel(string model)
@@ -44,8 +55,8 @@ public sealed class GeminiProvider(ModelCatalogue catalogue, AiSettingsStore set
 			if (!name.Replace(" ", "").Equals(cleaned, StringComparison.OrdinalIgnoreCase) &&
 				!family.ToString().Equals(cleaned, StringComparison.OrdinalIgnoreCase)) continue;
 
-			if (!settings.SetModel(family.ToString())) return Result.Fail<string>("Could not save the selected model");
-			return Result.Ok($"Model set to {name} ({catalogue.Current(family)})");
+			if (!_settings.SetModel(family.ToString())) return Result.Fail<string>("Could not save the selected model");
+			return Result.Ok($"Model set to {name} ({_catalogue.Current(family)})");
 		}
 
 		return Result.Fail<string>($"Unknown model '{model}'. Valid models: {string.Join(", ", DisplayNames.Values)}");
@@ -56,7 +67,10 @@ public sealed class GeminiProvider(ModelCatalogue catalogue, AiSettingsStore set
 		string? key = CortanaEnvironment.Read("CORTANA_GEMINI_KEY");
 		if (string.IsNullOrWhiteSpace(key)) return Result.Fail<string>("CORTANA_GEMINI_KEY is not configured");
 
-		LlmFamily family = request.Model ?? Family;
+		LlmFamily preferred = request.Model ?? Family;
+		string[] models = _catalogue.Candidates(request.Model.HasValue ? [preferred] : ChatFamilies.SkipWhile(option => option != preferred));
+		var modelIndex = 0;
+		var toolTurns = new List<(int ContentIndex, int ModelIndex)>();
 
 		JsonArray declarations = Declarations(request.Tools);
 		var contents = new JsonArray();
@@ -78,13 +92,13 @@ public sealed class GeminiProvider(ModelCatalogue catalogue, AiSettingsStore set
 			if (declarations.Count > 0)
 				body["tools"] = new JsonArray { new JsonObject { ["functionDeclarations"] = declarations.DeepClone() } };
 
-			(bool ok, string payload, int status) = await Send(body, key, family, token);
-			if (!ok)
+			(string payload, int status, int index) = await Send(body, key, models, modelIndex, toolTurns, token);
+			modelIndex = index;
+			if (status != 200)
 			{
+				if (modelIndex == models.Length) return Result.Fail<string>("All eligible models are temporarily unavailable, try again later");
 				Log.Error("Ai", $"{status} {Detail(payload)}");
-				return status is 429 or 503
-					? Result.Fail<string>("Every model in this family is busy or rate limited, try again later or switch family")
-					: Result.Fail<string>($"The language model returned {status}");
+				return Result.Fail<string>($"The language model returned {status}");
 			}
 
 			JsonNode root = JsonNode.Parse(payload) ?? new JsonObject();
@@ -101,6 +115,7 @@ public sealed class GeminiProvider(ModelCatalogue catalogue, AiSettingsStore set
 			JsonArray results = await RunTools(parts, invokeTool);
 			if (results.Count > 0)
 			{
+				toolTurns.Add((contents.Count - 1, modelIndex));
 				contents.Add(new JsonObject { ["role"] = "user", ["parts"] = results });
 				continue;
 			}
@@ -108,7 +123,8 @@ public sealed class GeminiProvider(ModelCatalogue catalogue, AiSettingsStore set
 			if (candidate?["finishReason"]?.GetValue<string>() is { } finish and ("SAFETY" or "RECITATION" or "PROHIBITED_CONTENT"))
 				return Result.Fail<string>($"The language model stopped early ({finish})");
 
-			string reply = string.Concat(parts.Select(part => part?["text"]?.GetValue<string>()).Where(text => !string.IsNullOrEmpty(text)));
+			string reply = string.Concat(parts.Where(part => part?["thought"]?.GetValue<bool>() != true)
+				.Select(part => part?["text"]?.GetValue<string>()));
 			return string.IsNullOrWhiteSpace(reply)
 				? Result.Fail<string>("The language model returned an empty answer")
 				: Result.Ok(reply.Trim());
@@ -117,41 +133,55 @@ public sealed class GeminiProvider(ModelCatalogue catalogue, AiSettingsStore set
 		return Result.Fail<string>("I got stuck checking the house, try asking again");
 	}
 
-	private async Task<(bool Ok, string Payload, int Status)> Send(JsonObject body, string key, LlmFamily family, CancellationToken token)
+	private async Task<(string Payload, int Status, int Index)> Send(
+		JsonObject body, string key, string[] models, int start, List<(int ContentIndex, int ModelIndex)> toolTurns, CancellationToken token)
 	{
-		string model = catalogue.Current(family);
-		var stepped = 0;
-		TimeSpan waited = TimeSpan.Zero;
-
-		while (true)
+		for (int index = start; index < models.Length; index++)
 		{
-			using HttpResponseMessage response = await _http.PostAsJsonAsync(
-				$"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}", body, token);
+			token.ThrowIfCancellationRequested();
+			string model = models[index];
+			if (!_catalogue.Available(model)) continue;
 
-			string payload = await response.Content.ReadAsStringAsync(token);
-			if (response.IsSuccessStatusCode) return (true, payload, 200);
-
-			var status = (int)response.StatusCode;
-			if (status is not (429 or 503)) return (false, payload, status);
-
-			ModelCatalogue.Limit limit = catalogue.Penalise(model, payload);
-
-			// A per-minute limit is a queue this model is standing in, not a model that is spent. Waiting
-			// it out costs seconds; stepping down instead spends a whole day's allowance of a weaker one,
-			// which is how the older models ran dry while the good one still had requests left
-			if (!limit.Daily && waited + limit.Wait <= Patience)
+			JsonNode modelBody = body;
+			if (toolTurns.Any(turn => turn.ModelIndex != index))
 			{
-				waited += limit.Wait;
-				await Task.Delay(limit.Wait, token);
-				continue;
+				modelBody = body.DeepClone();
+				bool gemini = model.StartsWith("gemini-", StringComparison.Ordinal);
+				foreach ((int contentIndex, int modelIndex) in toolTurns)
+				{
+					if (modelIndex == index) continue;
+					var parts = modelBody["contents"]![contentIndex]!["parts"]!.AsArray();
+					for (int partIndex = parts.Count - 1; partIndex >= 0; partIndex--)
+					{
+						if (parts[partIndex] is not JsonObject part) continue;
+						if (part["thought"]?.GetValue<bool>() == true)
+						{
+							parts.RemoveAt(partIndex);
+							continue;
+						}
+
+						// Carry the completed tool call across models without forwarding opaque thought state.
+						part.Remove("thoughtSignature");
+						if (gemini && part["functionCall"] is not null)
+							part["thoughtSignature"] = "skip_thought_signature_validator";
+					}
+				}
 			}
 
-			if (++stepped > catalogue.Chain(family).Length || catalogue.Next(family, model) is not { } fallback)
-				return (false, payload, status);
+			using HttpResponseMessage response = await _http.PostAsJsonAsync(
+				$"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}", modelBody, token);
 
-			Log.Write("Ai", $"Falling back to {fallback}");
-			model = fallback;
+			string payload = await response.Content.ReadAsStringAsync(token);
+			if (response.IsSuccessStatusCode) return (payload, 200, index);
+
+			var status = (int)response.StatusCode;
+			if (status is not (404 or 408 or 429 or 500 or 502 or 503 or 504)) return (payload, status, index);
+
+			var retry = response.Headers.RetryAfter;
+			_catalogue.Penalise(model, payload, retry?.Delta ?? retry?.Date - DateTimeOffset.UtcNow);
 		}
+
+		return ("", 429, models.Length);
 	}
 
 	private static async Task<JsonArray> RunTools(JsonArray parts, Func<AiToolCall, Task<string>> invokeTool)
@@ -173,14 +203,13 @@ public sealed class GeminiProvider(ModelCatalogue catalogue, AiSettingsStore set
 
 			string outcome = await invokeTool(new AiToolCall(name, arguments));
 
-			results.Add(new JsonObject
+			var response = new JsonObject
 			{
-				["functionResponse"] = new JsonObject
-				{
-					["name"] = name,
-					["response"] = new JsonObject { ["result"] = outcome }
-				}
-			});
+				["name"] = name,
+				["response"] = new JsonObject { ["result"] = outcome }
+			};
+			if (call["id"] is { } id) response["id"] = id.DeepClone();
+			results.Add(new JsonObject { ["functionResponse"] = response });
 		}
 
 		return results;

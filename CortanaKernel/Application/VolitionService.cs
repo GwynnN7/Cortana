@@ -133,13 +133,8 @@ public sealed class VolitionService(
 			historyAccess.Dispose();
 			if (digest.Count == 0) return;
 
-			string summary = await ai.Value.Compose(
-				"This is what the house and the computer recorded today:\n" + string.Join("\n", digest) +
-				Lately(now.Date, 10) +
-				"\nWrite one or two short sentences about how the day went, in your own voice, addressing gwynn7 directly. " +
-				"Pick what is actually worth remarking on and leave the rest out, and weigh what he said over what the " +
-				"sensors counted. Do not list numbers he can read himself.",
-				"", token: operation.Token);
+			string summary = await ai.Value.Compose(AiPromptKey.DailyWrapUp, string.Join("\n", digest),
+				Lately(now.Date, 10), "", operation.Token);
 
 			operation.Token.ThrowIfCancellationRequested();
 			if (summary.Length == 0 || !CanSpeak(DateTimeOffset.Now) || !settings.Flag(SettingKey.WrapupEnabled)) return;
@@ -152,14 +147,9 @@ public sealed class VolitionService(
 		catch (OperationCanceledException) when (lease.Token.IsCancellationRequested && !token.IsCancellationRequested) { }
 	}
 
-	private Task<string> Compose(DateTimeOffset now, CancellationToken token) => ai.Value.Compose(
-		"It is the configured morning greeting window; this does not establish whether gwynn7 woke up or is home. This is what the house recorded overnight:\n" +
-		string.Join("\n", HistoryDigest(now.AddHours(-8), now)) +
-		Lately(now.AddDays(-1), 8) +
-		"\nGreet him in one or two short sentences, in your own voice. Remark on the night only if something " +
-		"about it is worth saying, and say nothing about the tools themselves. If the last thing he said means " +
-		"he is not at home, greet somebody who is away rather than somebody who just got up. ",
-		Greeting(now), token: token);
+	private Task<string> Compose(DateTimeOffset now, CancellationToken token) =>
+		ai.Value.Compose(AiPromptKey.MorningGreeting, string.Join("\n", HistoryDigest(now.AddHours(-8), now)),
+			Lately(now.AddDays(-1), 8), Greeting(now), token);
 
 	private IReadOnlyList<string> HistoryDigest(DateTimeOffset from, DateTimeOffset to)
 	{

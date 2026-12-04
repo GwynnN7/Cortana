@@ -133,7 +133,7 @@ internal static class Cli
 			  {Accent}monitor{Reset} [--watch] this machine's performance and temperatures
 			  {Accent}pc{Reset}                what the Kernel last heard from this machine
 			  {Accent}pc{Reset} pause|play     pause or resume the desktop media player
-			  {Accent}pc{Reset} keep-awake [on|off]  control the local Caelestia idle inhibitor
+			  {Accent}pc{Reset} keep-awake [on|off]  control the local idle inhibitor
 			  {Accent}status{Reset}            house, sensors, services and this computer
 			  {Accent}modules{Reset}           Kernel module status
 			  {Accent}publish{Reset} <type> [--level info|warning|alert] <message|->  send a Kernel notification

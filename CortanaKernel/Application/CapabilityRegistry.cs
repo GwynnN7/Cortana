@@ -268,7 +268,7 @@ public sealed class CapabilityRegistry
 				new AiToolParameter("name", "Optional substring of the process name", AiParameterType.String, false)),
 
 			Action("CommandComputer",
-				"Do something on the desktop computer: Shutdown, Suspend, Reboot, Notify (argument is the text), BootIntoOtherOperatingSystem (reboot into the other installed OS, for example Windows), RunShellCommand (argument is the command), LaunchApplication (argument is the application name), CloseApplication (argument is the application name), KeepAwake (argument is On or Off, requires Caelestia).",
+				"Do something on the desktop computer: Shutdown, Suspend, Reboot, Notify (argument is the text), BootIntoOtherOperatingSystem (reboot into the other installed OS, for example Windows), RunShellCommand (argument is the command), LaunchApplication (argument is the application name), CloseApplication (argument is the application name), KeepAwake (argument is On or Off, uses Caelestia or systemd on Linux).",
 				async (arguments, origin, token) =>
 				{
 					if (!arguments.TryEnum("command", out ComputerCommand command))

@@ -8,7 +8,8 @@ internal static class KeepAwake
 	private static readonly TimeSpan IpcTimeout = TimeSpan.FromSeconds(3);
 	private static readonly SemaphoreSlim Changes = new(1, 1);
 
-	public static async Task<bool> Available() => OperatingSystem.IsLinux() && await ReadState() is not null;
+	public static async Task<bool> Available() =>
+		OperatingSystem.IsLinux() && (await SystemdIdleInhibitor.Available() || await ReadState() is not null);
 
 	private sealed record Inhibitor(string Mode, bool Legacy);
 
@@ -23,14 +24,47 @@ internal static class KeepAwake
 		};
 		if (mode is null) return Reply(DesktopCommandStatus.Failed, "Use On or Off for Keep Awake");
 		if (!OperatingSystem.IsLinux())
-			return Reply(DesktopCommandStatus.Unsupported, "Keep Awake requires the Caelestia shell on Linux");
+			return Reply(DesktopCommandStatus.Unsupported, "Keep Awake requires Linux");
 
 		if (!await Changes.WaitAsync(IpcTimeout + IpcTimeout))
 			return Reply(DesktopCommandStatus.TimedOut, "The previous Keep Awake command is still running");
 		try
 		{
-			Inhibitor? before = await ReadState();
-			if (before is null) return Reply(DesktopCommandStatus.Unsupported, "Caelestia’s idle controls are unavailable");
+			bool enable = mode == "2";
+			Task<Inhibitor?> caelestia = ReadState();
+			ProcessOutput unit = await SystemdIdleInhibitor.Find(activeOnly: enable);
+			bool found = SystemdIdleInhibitor.Found(unit);
+			Inhibitor? before = await caelestia;
+
+			if (enable && found)
+				return Reply(DesktopCommandStatus.Completed, "Keep Awake is on via systemd");
+
+			if (!enable && unit.TimedOut)
+				return Reply(DesktopCommandStatus.TimedOut, "Could not check the systemd idle inhibitor in time");
+
+			if (!enable && found)
+			{
+				ProcessOutput stopped = await SystemdIdleInhibitor.Stop();
+				if (stopped.TimedOut)
+					return Reply(DesktopCommandStatus.TimedOut, "The systemd idle inhibitor did not stop in time");
+				if (stopped.ExitCode != 0)
+					return Reply(DesktopCommandStatus.Failed, "Could not stop the systemd idle inhibitor");
+			}
+
+			if (before is null)
+			{
+				if (!found && !await SystemdIdleInhibitor.Available())
+					return Reply(DesktopCommandStatus.Unsupported, "Caelestia and systemd idle controls are unavailable");
+				if (!enable) return Reply(DesktopCommandStatus.Completed, "Keep Awake is off");
+
+				ProcessOutput started = await SystemdIdleInhibitor.Start();
+				if (started.TimedOut)
+					return Reply(DesktopCommandStatus.TimedOut, "The systemd idle inhibitor did not start in time");
+				if (started.ExitCode != 0 && !SystemdIdleInhibitor.Found(await SystemdIdleInhibitor.Find(activeOnly: true)))
+					return Reply(DesktopCommandStatus.Failed, "Could not start the systemd idle inhibitor");
+				return Reply(DesktopCommandStatus.Completed, "Keep Awake is on via systemd");
+			}
+
 			if (before.Mode == mode)
 				return Reply(DesktopCommandStatus.Completed, mode == "2" ? "Keep Awake is on" : "Keep Awake is off");
 

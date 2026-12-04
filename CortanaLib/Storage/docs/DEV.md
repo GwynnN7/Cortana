@@ -60,7 +60,9 @@ listener {
 
 Restart Hypridle after editing the listener so the running daemon reads the change. For the systemd user unit, run `systemctl --user restart hypridle.service`.
 
-Desk Activity follows the most recent `cortana idle` callback. Idle off gives **On** and idle on gives **Off**. Keep Awake changes Caelestia’s idle mode through Quickshell IPC. The input-only listener keeps callbacks running independently of that mode.
+Desk Activity follows the most recent `cortana idle` callback. Idle off gives **On** and idle on gives **Off**. Keep Awake changes Caelestia’s idle mode through Quickshell IPC. The input-only listener keeps callbacks running independently of that mode. With Caelestia unavailable, Keep Awake starts the transient user unit `cortana-keep-awake.service` to hold a logind `idle:sleep` inhibitor. Inspect the lock with `systemd-inhibit --list` and release it with `cortana pc keep-awake off`.
+
+The fallback requires a running systemd user manager and permission to acquire a sleep inhibitor without an authentication prompt. On a headless boot with no login session, check the host's logind and polkit configuration if the unit fails. The unit's errors are available in `journalctl --user -u cortana-keep-awake.service`.
 
 `cortana idle` writes `$XDG_RUNTIME_DIR/cortana/idle`. The agent can still read the old marker until the next callback so an upgrade preserves the current reading.
 

@@ -10,19 +10,17 @@ namespace CortanaKernel.Infrastructure.Ai;
 /// Provider-specific model ids, ranked per family, refreshed daily and removed when rate limited
 public sealed partial class ModelCatalogue
 {
-	/// What a limit turned out to be. Daily means the model is spent; anything else is a queue it is
-	/// standing in, and it will take requests again in seconds
-	public sealed record Limit(TimeSpan Wait, bool Daily, string Reason);
+	private sealed record Limit(TimeSpan Wait, string Reason);
 
-	/// A per-minute limit clears inside a minute, and Google usually says exactly when. Parking for
-	/// longer than it lasts is what handed a whole day of the weaker models away one burst at a time
 	private static readonly TimeSpan BriefCooldown = TimeSpan.FromSeconds(10);
 	private static readonly TimeSpan RefreshTimeout = TimeSpan.FromSeconds(20);
+	private static readonly TimeZoneInfo Pacific = TimeZoneInfo.FindSystemTimeZoneById("America/Los_Angeles");
 	private static readonly string[] Excluded = ["tts", "image", "embedding", "omni", "vision", "live", "native-audio", "latest"];
 
 	private static readonly IReadOnlyDictionary<LlmFamily, string[]> Fallback = new Dictionary<LlmFamily, string[]>
 	{
-		[LlmFamily.Flash] = ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3-flash-preview"],
+		[LlmFamily.Hydrogen] = ["gemini-4-hydrogen"],
+		[LlmFamily.Flash] = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3-flash-preview"],
 		[LlmFamily.FlashLite] = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"],
 		[LlmFamily.Gemma] = ["gemma-4-31b-it", "gemma-4-26b-a4b-it"]
 	};
@@ -34,7 +32,7 @@ public sealed partial class ModelCatalogue
 	[GeneratedRegex(@"(\d+(?:\.\d+)?)")] private static partial Regex Version { get; }
 	[GeneratedRegex(@"(\d+)b")] private static partial Regex Size { get; }
 
-	public string[] Chain(LlmFamily family)
+	private string[] Chain(LlmFamily family)
 	{
 		lock (_gate) return _chains.TryGetValue(family, out string[]? chain) && chain.Length > 0 ? chain : Fallback[family];
 	}
@@ -45,24 +43,19 @@ public sealed partial class ModelCatalogue
 		return chain.FirstOrDefault(Available) ?? chain.MinBy(model => _cooldowns.GetValueOrDefault(model, DateTime.MinValue)) ?? chain[0];
 	}
 
-	public bool Available(string model) => !_cooldowns.TryGetValue(model, out DateTime until) || until <= DateTime.Now;
+	public bool Available(string model) => !_cooldowns.TryGetValue(model, out DateTime until) || until <= DateTime.UtcNow;
 
 	public bool FamilyAvailable(LlmFamily family) => Chain(family).Any(Available);
 
-	public string? Next(LlmFamily family, string exhausted)
-	{
-		string[] chain = Chain(family);
-		int index = Array.IndexOf(chain, exhausted);
-		return index < 0 ? chain.FirstOrDefault(Available) : chain.Skip(index + 1).FirstOrDefault(Available);
-	}
+	public string[] Candidates(IEnumerable<LlmFamily> families) => [.. families.SelectMany(Chain)];
 
-	public Limit Penalise(string model, string payload)
+	public void Penalise(string model, string payload, TimeSpan? retryAfter = null)
 	{
 		Limit limit = ReadLimit(payload);
-		_cooldowns[model] = DateTime.Now + limit.Wait;
-
-		Log.Write("Ai", $"{model} hit a {limit.Reason} limit, parked for {Describe(limit.Wait)}");
-		return limit;
+		TimeSpan wait = retryAfter > limit.Wait ? retryAfter.Value : limit.Wait;
+		DateTime until = DateTime.UtcNow + wait;
+		_cooldowns.AddOrUpdate(model, until, (_, previous) => previous > until ? previous : until);
+		Log.Write("Ai", $"{model} temporarily unavailable ({limit.Reason}), parked for {Describe(wait)}");
 	}
 
 	internal async Task RunAsync(CancellationToken stoppingToken)
@@ -108,6 +101,8 @@ public sealed partial class ModelCatalogue
 
 			var rebuilt = new Dictionary<LlmFamily, string[]>
 			{
+				[LlmFamily.Hydrogen] = Order(usable.Where(name => name.StartsWith("gemini-", StringComparison.Ordinal)
+					&& name.Contains("-hydrogen", StringComparison.Ordinal)), bySize: false),
 				[LlmFamily.Gemma] = Order(usable.Where(name => name.StartsWith("gemma", StringComparison.Ordinal)), bySize: true),
 				[LlmFamily.FlashLite] = Order(usable.Where(name => name.Contains("flash-lite", StringComparison.Ordinal)), bySize: false),
 				[LlmFamily.Flash] = Order(usable.Where(name =>
@@ -118,7 +113,6 @@ public sealed partial class ModelCatalogue
 				foreach ((LlmFamily family, string[] chain) in rebuilt)
 					if (chain.Length > 0) _chains[family] = chain;
 
-			_cooldowns.Clear();
 			Log.Write("Ai", $"Model table refreshed: {string.Join(" | ", rebuilt.Select(entry => $"{entry.Key} {entry.Value.FirstOrDefault()}"))}");
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -145,6 +139,13 @@ public sealed partial class ModelCatalogue
 	private static string Describe(TimeSpan span) => span < TimeSpan.FromMinutes(2) ? $"{span.TotalSeconds:F0}s" : $"{span.TotalHours:F1}h";
 
 	private static TimeSpan UntilTomorrow() => DateTime.Today.AddDays(1).AddMinutes(1) - DateTime.Now;
+
+	private static TimeSpan UntilQuotaReset()
+	{
+		DateTime now = DateTime.UtcNow;
+		DateTime pacificMidnight = TimeZoneInfo.ConvertTimeFromUtc(now, Pacific).Date.AddDays(1);
+		return TimeZoneInfo.ConvertTimeToUtc(pacificMidnight, Pacific) - now;
+	}
 
 	/// Google says which quota was hit and how long to wait, and the difference matters: a day is the
 	/// model spent, a minute is the model busy. The quota id is kept for the log, because a 429 nobody
@@ -179,15 +180,15 @@ public sealed partial class ModelCatalogue
 						retry = TimeSpan.FromSeconds(seconds + 2);
 				}
 
-				if (perDay) return new Limit(UntilTomorrow(), true, quota.Length > 0 ? $"daily/{quota}" : "daily");
-				if (retry is { } value) return new Limit(value, false, quota.Length > 0 ? quota : "rate");
-				if (quota.Length > 0) return new Limit(BriefCooldown, false, quota);
+				if (perDay) return new Limit(UntilQuotaReset(), quota.Length > 0 ? $"daily/{quota}" : "daily");
+				if (retry is { } value) return new Limit(value, quota.Length > 0 ? quota : "rate");
+				if (quota.Length > 0) return new Limit(BriefCooldown, quota);
 			}
 		}
 		catch (Exception) { }
 
 		return payload.Contains("PerDay", StringComparison.OrdinalIgnoreCase)
-			? new Limit(UntilTomorrow(), true, "daily")
-			: new Limit(BriefCooldown, false, "unnamed");
+			? new Limit(UntilQuotaReset(), "daily")
+			: new Limit(BriefCooldown, "unnamed");
 	}
 }

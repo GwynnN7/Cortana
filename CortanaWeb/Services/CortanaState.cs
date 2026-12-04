@@ -185,11 +185,11 @@ public sealed class CortanaState : BackgroundService
 
 	public Task<string> SetModel(string model) => Text(_client.SetModel(model));
 
-	public Task<string> Prompt() => Text(_client.Prompt());
+	public Task<Result<AiPromptListResponse>> Prompts() => _client.Prompts();
 
-	public Task<string> SetPrompt(string prompt) => Text(_client.SetPrompt(prompt));
+	public Task<Result<AiPromptView>> SetPrompt(AiPromptKey key, string prompt) => _client.SetPrompt(key, prompt);
 
-	public Task<string> ResetPrompt() => Text(_client.ResetPrompt());
+	public Task<Result<AiPromptView>> ResetPrompt(AiPromptKey key) => _client.ResetPrompt(key);
 
 	public async Task<IReadOnlyList<AiSettingView>> AiSettings() => (await _client.Tuning()).Match(list => list.Settings, _ => []);
 

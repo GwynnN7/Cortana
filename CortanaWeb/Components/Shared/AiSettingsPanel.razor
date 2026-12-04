@@ -1,4 +1,5 @@
 @inject CortanaState State
+@using CortanaLib.Primitives
 
 <section class="section">
     <header class="section-head">
@@ -38,16 +39,43 @@
 
 <section class="section">
     <header class="section-head">
-        <h2>System prompt</h2>
+        <h2>Prompts</h2>
     </header>
 
     <div class="brain">
-        <textarea id="prompt" class="brain-prompt" rows="14" disabled="@_saving" @bind="_prompt"></textarea>
+        @if (_prompts.FirstOrDefault(prompt => prompt.Key == _promptKey) is { } selected)
+        {
+            <label class="brain-label" for="prompt-kind">Prompt</label>
+            <select id="prompt-kind" disabled="@_saving" @bind="_promptKey">
+                @foreach (AiPromptView prompt in _prompts)
+                {
+                    <option value="@prompt.Key">@prompt.Label</option>
+                }
+            </select>
 
-        <div class="brain-actions">
-            <button class="btn btn-primary" disabled="@_saving" @onclick="SavePrompt">Save prompt</button>
-            <button class="btn btn-ghost" disabled="@_saving" @onclick="ResetPrompt">Restore default</button>
-        </div>
+            <textarea @key="selected.Key" id="prompt" class="brain-prompt" aria-label="@selected.Label"
+                      rows="@(selected.Key == AiPromptKey.System ? 14 : 8)" disabled="@_saving"
+                      @bind="_drafts[selected.Key]" @bind:event="oninput"></textarea>
+
+            @if (selected.Placeholders.Count > 0)
+            {
+                <small class="note">
+                    @foreach (string placeholder in selected.Placeholders)
+                    {
+                        <span><code>@placeholder</code> @PlaceholderLabel(placeholder). </span>
+                    }
+                </small>
+            }
+
+            <div class="brain-actions">
+                <button class="btn btn-primary" disabled="@_saving" @onclick="() => SavePrompt(selected.Key)">Save prompt</button>
+                <button class="btn btn-ghost" disabled="@_saving" @onclick="() => ResetPrompt(selected.Key)">Restore default</button>
+            </div>
+        }
+        else if (_promptError is { } error)
+        {
+            <small class="note" role="status">@error</small>
+        }
     </div>
 </section>
 
@@ -56,7 +84,10 @@
 
     private IReadOnlyList<ModelView> _models = [];
     private IReadOnlyList<AiSettingView> _settings = [];
-    private string _prompt = "";
+    private IReadOnlyList<AiPromptView> _prompts = [];
+    private readonly Dictionary<AiPromptKey, string> _drafts = [];
+    private AiPromptKey _promptKey = AiPromptKey.System;
+    private string? _promptError;
     private bool _saving;
 
     protected override Task OnInitializedAsync() => Load();
@@ -64,7 +95,13 @@
     private async Task Load()
     {
         _models = await State.Models();
-        _prompt = await State.Prompt();
+        Result<AiPromptListResponse> prompts = await State.Prompts();
+        if (prompts.IsOk)
+        {
+            _prompts = prompts.Value.Prompts;
+            foreach (AiPromptView prompt in _prompts) _drafts[prompt.Key] = prompt.Text;
+        }
+        else _promptError = prompts.Error;
         _settings = await State.AiSettings();
     }
 
@@ -96,13 +133,25 @@
         });
     }
 
-    private Task SavePrompt() => Saving(async () => await OnResult.InvokeAsync(await State.SetPrompt(_prompt)));
-
-    private Task ResetPrompt() => Saving(async () =>
+    private static string PlaceholderLabel(string placeholder) => placeholder switch
     {
-        await OnResult.InvokeAsync(await State.ResetPrompt());
-        _prompt = await State.Prompt();
-    });
+        "{history}" => "inserts recorded activity",
+        "{conversation}" => "inserts recent chat",
+        "{author}" => "inserts the guest’s name",
+        _ => ""
+    };
+
+    private Task SavePrompt(AiPromptKey key) => Saving(async () =>
+        await ApplyPrompt(await State.SetPrompt(key, _drafts[key]), "Prompt saved"));
+
+    private Task ResetPrompt(AiPromptKey key) => Saving(async () =>
+        await ApplyPrompt(await State.ResetPrompt(key), "Default prompt restored"));
+
+    private async Task ApplyPrompt(Result<AiPromptView> result, string success)
+    {
+        if (result.IsOk) _drafts[result.Value.Key] = result.Value.Text;
+        await OnResult.InvokeAsync(result.IsOk ? success : result.Error);
+    }
 
     private async Task Saving(Func<Task> action)
     {

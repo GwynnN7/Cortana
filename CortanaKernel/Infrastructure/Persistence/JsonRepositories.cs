@@ -62,7 +62,7 @@ public sealed class JsonAiSettingsRepository : IAiSettingsRepository
 
 	private sealed record Stored(Dictionary<string, double> Values, string Model)
 	{
-		public Stored() : this([], nameof(LlmFamily.FlashLite)) { }
+		public Stored() : this([], nameof(LlmFamily.Hydrogen)) { }
 	}
 
 	/// Keys are read one by one: a setting that no longer exists is skipped, never taking the file with it

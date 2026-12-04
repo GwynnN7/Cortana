@@ -24,8 +24,7 @@ public interface IConversationRepository
 }
 
 /// What the AI domain hands to a provider
-/// Model is the family this one request wants, overriding the configured one. An unprompted line is
-/// not worth a request from a family with five a day, and it is nobody's turn to wait on it
+/// Model restricts generation to one family. Chat uses the configured family and its fallback chain.
 public sealed record AiRequest(
 	string SystemPrompt,
 	IReadOnlyList<ChatMessage> History,

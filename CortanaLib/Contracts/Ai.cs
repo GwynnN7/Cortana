@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace CortanaLib.Contracts;
 
 /// A persistent conversation turn. `Ask` uses the same pipeline with Remember = false
@@ -29,16 +32,50 @@ public enum LlmFamily
 {
 	Flash,
 	FlashLite,
-	Gemma
+	Gemma,
+	Hydrogen
 }
 
-public sealed record ModelView(LlmFamily Family, string Name, string ModelId, bool Current, bool Available);
+public sealed record ModelView(
+	[property: JsonConverter(typeof(ModelFamilyJsonConverter))] LlmFamily Family,
+	string Name, string ModelId, bool Current, bool Available);
+
+internal sealed class ModelFamilyJsonConverter : JsonConverter<LlmFamily>
+{
+	private static readonly JsonConverter<LlmFamily> Names = (JsonConverter<LlmFamily>)
+		new JsonStringEnumConverter<LlmFamily>().CreateConverter(typeof(LlmFamily), JsonSerializerOptions.Default);
+
+	public override LlmFamily Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+		Names.Read(ref reader, typeToConvert, options);
+
+	public override void Write(Utf8JsonWriter writer, LlmFamily value, JsonSerializerOptions options)
+	{
+		// Deployed clients accept new numeric enum values while names must be recognized.
+		if (value == LlmFamily.Hydrogen) writer.WriteNumberValue((int)value);
+		else Names.Write(writer, value, options);
+	}
+}
 
 public sealed record ModelListResponse(IReadOnlyList<ModelView> Models, string Current);
 
 public sealed record ModelRequest(string Model);
 
 public sealed record PromptRequest(string Prompt);
+
+public enum AiPromptKey
+{
+	System,
+	NotificationOpening,
+	MorningGreeting,
+	DailyWrapUp,
+	OwnerChat,
+	GuestChat,
+	GuestTools
+}
+
+public sealed record AiPromptView(AiPromptKey Key, string Label, string Text, IReadOnlyList<string> Placeholders);
+
+public sealed record AiPromptListResponse(IReadOnlyList<AiPromptView> Prompts);
 
 public enum AiSettingKey
 {

@@ -150,6 +150,14 @@ public sealed class CortanaClient
 
 	public Task<Result<string>> ResetPrompt() => DeleteText("ai/prompt");
 
+	public Task<Result<AiPromptListResponse>> Prompts() => GetJson<AiPromptListResponse>("ai/settings/prompts");
+
+	public Task<Result<AiPromptView>> SetPrompt(AiPromptKey key, string prompt) =>
+		PostJson<AiPromptView>($"ai/settings/prompts/{key}", new PromptRequest(prompt));
+
+	public Task<Result<AiPromptView>> ResetPrompt(AiPromptKey key) =>
+		SendJson<AiPromptView>(HttpMethod.Delete, $"ai/settings/prompts/{key}", null, default);
+
 	public Task<Result<AiSettingListResponse>> AiSettings() => GetJson<AiSettingListResponse>("ai/settings");
 
 	public Task<Result<string>> AiSetting(AiSettingKey setting) => GetText($"ai/settings/{setting}");

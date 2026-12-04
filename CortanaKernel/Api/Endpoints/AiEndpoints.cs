@@ -43,7 +43,7 @@ public static class AiEndpoints
 				ApiResults.From(request, await ai.Forget(conversation, token)))
 			.Access(ApiAccess.Sensitive).WithSummary("Forgets one conversation");
 
-		group.MapGet("/prompt", (AiService ai, HttpRequest request) => ApiResults.Message(request, ai.SystemPrompt))
+		group.MapGet("/prompt", (AiPromptStore prompts, HttpRequest request) => ApiResults.Message(request, prompts.ReadText(AiPromptKey.System)))
 			.Access(ApiAccess.ReadOnly).WithSummary("The system prompt currently in use");
 
 		RouteGroupBuilder memory = app.MapGroup("/ai/memory").WithTags("Memory").WithMetadata(new ModuleAccess(ModuleIds.Memory));
@@ -79,11 +79,28 @@ public static class AiEndpoints
 				ApiResults.From(request, volition.Speak()))
 			.Access(ApiAccess.Sensitive).WithSummary("End a temporary quiet period including an indefinite pause");
 
-		group.MapPost("/prompt", (PromptRequest body, AiService ai, HttpRequest request) => ApiResults.From(request, ai.SetPrompt(body.Prompt)))
+		group.MapPost("/prompt", (PromptRequest body, AiPromptStore prompts, HttpRequest request) =>
+				ApiResults.From(request, prompts.Write(AiPromptKey.System, body.Prompt).Map(_ => "Prompt saved")))
 			.Access(ApiAccess.Sensitive).WithSummary("Replaces the system prompt");
 
-		group.MapDelete("/prompt", (AiService ai, HttpRequest request) => ApiResults.From(request, ai.ResetPrompt()))
+		group.MapDelete("/prompt", (AiPromptStore prompts, HttpRequest request) =>
+				ApiResults.From(request, prompts.Reset(AiPromptKey.System).Map(_ => "Prompt restored to the one that ships with Cortana")))
 			.Access(ApiAccess.Sensitive).WithSummary("Restores the system prompt that ships with Cortana");
+
+		group.MapGet("/settings/prompts", (AiPromptStore prompts) => ApiResults.Json(new AiPromptListResponse(prompts.All())))
+			.Access(ApiAccess.ReadOnly).WithSummary("Lists the current system and task prompts").Produces<AiPromptListResponse>();
+
+		group.MapPost("/settings/prompts/{key}", (string key, PromptRequest body, AiPromptStore prompts, HttpRequest request) =>
+				ApiResults.TryParse(key, out AiPromptKey parsed)
+					? ApiResults.From(request, prompts.Write(parsed, body.Prompt), _ => "Prompt saved")
+					: ApiResults.Unknown<AiPromptKey>(request, "Prompt", key))
+			.Access(ApiAccess.Sensitive).WithSummary("Saves one prompt").Produces<AiPromptView>();
+
+		group.MapDelete("/settings/prompts/{key}", (string key, AiPromptStore prompts, HttpRequest request) =>
+				ApiResults.TryParse(key, out AiPromptKey parsed)
+					? ApiResults.From(request, prompts.Reset(parsed), _ => "Default prompt restored")
+					: ApiResults.Unknown<AiPromptKey>(request, "Prompt", key))
+			.Access(ApiAccess.Sensitive).WithSummary("Restores the default for one prompt").Produces<AiPromptView>();
 
 		group.MapGet("/models", (AiService ai, HttpRequest request) =>
 			{

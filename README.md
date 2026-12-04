@@ -37,4 +37,4 @@ Under the same config directory, `CortanaKernel/Network.json` holds profiles wit
 
 Push your changes, then run `cortana update` in a shell on the Pi. The Pi pulls the tracked branch and restarts its Cortana services. Use `cortana service restart` for the local desktop agent. [First rollout checklist](CortanaLib/Storage/docs/DEV.md#first-rollout-checklist) · [License](LICENSE)
 
-On a desktop running Caelestia, `cortana pc keep-awake on` prevents automatic display sleep, suspend, and lock. Use `cortana pc keep-awake off` to restore normal idle behavior. The same controls are available on the dashboard when the desktop advertises support.
+`cortana pc keep-awake on` uses Caelestia to prevent automatic display sleep, suspend, and lock. When Caelestia is unavailable, the systemd user service holds an idle and sleep inhibitor until you turn it off or the user service manager stops. Use `cortana pc keep-awake off` to release Keep Awake. The same controls are available on the dashboard when the desktop advertises support.
