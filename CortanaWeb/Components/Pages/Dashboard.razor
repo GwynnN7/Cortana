@@ -45,12 +45,12 @@
 <section class="section">
     <header class="section-head">
         <h2><a class="section-link" href="/sensors">Sensors</a></h2>
-        <button class="btn btn-ghost btn-small" disabled="@(!_layoutReady || _layoutBusy)" @onclick="() => _editing = !_editing">@(_editing ? "Done" : "Choose")</button>
+        <button class="btn btn-ghost btn-small" disabled="@(!_layoutReady || _layoutBusy)" @onclick="() => _editingSensors = !_editingSensors">@(_editingSensors ? "Done" : "Choose")</button>
     </header>
 
     <SensorGrid Sensors="ChosenSensors"/>
 
-    @if (_editing)
+    @if (_editingSensors)
     {
         <div class="options">
             @foreach (SensorView view in State.Snapshot?.Sensors ?? [])
@@ -68,7 +68,7 @@
 <section class="section">
     <header class="section-head">
         <h2><a class="section-link" href="/devices">Quick Devices</a></h2>
-        <button class="btn btn-ghost btn-small" disabled="@(!_layoutReady || _layoutBusy)" @onclick="() => _editing = !_editing">@(_editing ? "Done" : "Choose")</button>
+        <button class="btn btn-ghost btn-small" disabled="@(!_layoutReady || _layoutBusy)" @onclick="() => _editingDevices = !_editingDevices">@(_editingDevices ? "Done" : "Choose")</button>
     </header>
 
     <div class="quick-grid">
@@ -82,7 +82,7 @@
         }
     </div>
 
-    @if (_editing)
+    @if (_editingDevices)
     {
         <div class="options">
             @foreach (DeviceView device in State.Snapshot?.Devices ?? [])
@@ -130,7 +130,8 @@
 
 @code {
     private DashboardLayout _layout = new([], []);
-    private bool _editing;
+    private bool _editingSensors;
+    private bool _editingDevices;
     private bool _layoutReady;
     private bool _layoutBusy;
     private string? _layoutError;

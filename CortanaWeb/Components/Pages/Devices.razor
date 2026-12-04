@@ -25,7 +25,10 @@
     @if (Machine)
     {
         <SourceCard Source="State.Source(_tab)" Sensors="@(State.Snapshot?.Sensors.Where(sensor => sensor.Source == _tab).ToArray() ?? [])" Activity="State.Activity" ShowActivity="true"/>
-        <p><a class="btn" href="/pc-commands"><Icon Name="computer" Size="16"/> PC Commands</a></p>
+        @if (_tab == SourceIds.Computer)
+        {
+            <ComputerPanel/>
+        }
     }
 </TabStrip>
 

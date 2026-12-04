@@ -1,13 +1,20 @@
 @inject CortanaState State
 @implements IDisposable
 
+@if (!Dashboard || Connected)
+{
 <section class="section" aria-label="@(Dashboard ? "PC Commands" : "Command controls")">
     <header class="section-head">
-        @if (Dashboard)
-        {
-            <h2><a class="section-link" href="/pc-commands">PC Commands</a></h2>
-        }
-        <span class="badge @(Connected ? "badge-ok" : "badge-bad")">@(Connected ? "Connected" : "Not connected")</span>
+        <h2>
+            @if (Dashboard)
+            {
+                <a class="section-link" href="/devices">PC Commands</a>
+            }
+            else
+            {
+                @("PC Commands")
+            }
+        </h2>
         <button type="button" class="btn btn-ghost btn-small" aria-expanded="@_editing"
                 aria-label="@(_editing ? "Done choosing PC commands" : "Choose PC commands")"
                 disabled="@(_layout is null || _saving)" @onclick="() => _editing = !_editing">@(_editing ? "Done" : "Choose")</button>
@@ -21,8 +28,8 @@
     <div class="quick-grid">
         @foreach (CommandTile tile in Tiles.Where(IsSelected))
         {
-            <button type="button" class="quick pc-command" disabled="@(!CanRun(tile))" @onclick="() => Select(tile)">
-                <Icon Name="@tile.Icon" Size="24"/>
+            <button type="button" class="quick" disabled="@(!CanRun(tile))" @onclick="() => Select(tile)">
+                <span class="quick-emoji" aria-hidden="true">@tile.Icon</span>
                 @tile.Label
                 @if (Connected && !Supports(tile))
                 {
@@ -40,7 +47,7 @@
                 <label @key="tile.Id">
                     <input type="checkbox" disabled="@_saving" checked="@IsSelected(tile)"
                            @onchange="args => Toggle(tile, args.Value is true)"/>
-                    <Icon Name="@tile.Icon" Size="16"/> @tile.Label
+                    @tile.Icon @tile.Label
                 </label>
             }
         </div>
@@ -50,11 +57,12 @@
         <p class="section-hint">No PC commands selected.</p>
     }
 
-    @if (!string.IsNullOrEmpty(_output))
+    @if (!string.IsNullOrEmpty(_output) && _outputShown)
     {
         <pre class="console" role="status">@_output</pre>
     }
 </section>
+}
 
 <Modal Open="@(_pending is not null)" Title="@(_pending?.Label ?? "")" OnClose="CloseDialog">
     <ChildContent>
@@ -92,22 +100,22 @@
 
     private static readonly CommandTile[] Tiles =
     [
-        new("shutdown", "Shutdown", "power", ComputerCommand.Shutdown, Confirmation: "Shut down the PC?"),
-        new("reboot", "Reboot", "reboot", ComputerCommand.Reboot, Confirmation: "Restart the PC?"),
-        new("suspend", "Suspend", "moon", ComputerCommand.Suspend, Confirmation: "Suspend the PC?"),
-        new("other-os", "Boot into other OS", "computer", ComputerCommand.BootIntoOtherOperatingSystem,
+        new("shutdown", "Shutdown", "🛑", ComputerCommand.Shutdown, Confirmation: "Shut down the PC?"),
+        new("reboot", "Reboot", "🔄", ComputerCommand.Reboot, Confirmation: "Restart the PC?"),
+        new("suspend", "Suspend", "🌙", ComputerCommand.Suspend, Confirmation: "Suspend the PC?"),
+        new("other-os", "Boot into other OS", "💻", ComputerCommand.BootIntoOtherOperatingSystem,
             Confirmation: "Restart the PC into the other operating system?"),
-        new("keep-awake", "Keep awake", "sun", ComputerCommand.KeepAwake, Argument: "On", RequiresCapability: true),
-        new("allow-idle", "Allow idle", "bed", ComputerCommand.KeepAwake, Argument: "Off", RequiresCapability: true),
-        new("notify", "Notify", "bell", ComputerCommand.Notify, ArgumentLabel: "Message"),
-        new("remind", "Remind", "schedules", ComputerCommand.Remind, ArgumentLabel: "Reminder", MaxLength: 500),
-        new("launch", "Launch application", "launch", ComputerCommand.LaunchApplication, ArgumentLabel: "App to open"),
-        new("close", "Close application", "close", ComputerCommand.CloseApplication, ArgumentLabel: "App to close"),
-        new("shell", "Run shell command", "terminal", ComputerCommand.RunShellCommand, ArgumentLabel: "Shell command"),
-        new("list-processes", "List processes", "logs", ComputerCommand.ListProcesses,
+        new("keep-awake", "Keep awake", "☀️", ComputerCommand.KeepAwake, Argument: "On", RequiresCapability: true),
+        new("allow-idle", "Allow idle", "🛌", ComputerCommand.KeepAwake, Argument: "Off", RequiresCapability: true),
+        new("notify", "Notify", "🔔", ComputerCommand.Notify, ArgumentLabel: "Message"),
+        new("remind", "Remind", "⏰", ComputerCommand.Remind, ArgumentLabel: "Reminder", MaxLength: 500),
+        new("launch", "Launch application", "🚀", ComputerCommand.LaunchApplication, ArgumentLabel: "App to open"),
+        new("close", "Close application", "❌", ComputerCommand.CloseApplication, ArgumentLabel: "App to close"),
+        new("shell", "Run shell command", "⌨️", ComputerCommand.RunShellCommand, ArgumentLabel: "Shell command"),
+        new("list-processes", "List processes", "📋", ComputerCommand.ListProcesses,
             ArgumentLabel: "Filter (optional)", ArgumentRequired: false, RequiresCapability: true),
-        new("play", "Play media", "play", ComputerCommand.PlayMedia, RequiresCapability: true),
-        new("pause", "Pause media", "pause", ComputerCommand.PauseMedia, RequiresCapability: true)
+        new("play", "Play media", "▶️", ComputerCommand.PlayMedia, RequiresCapability: true),
+        new("pause", "Pause media", "⏸️", ComputerCommand.PauseMedia, RequiresCapability: true)
     ];
 
     private static readonly string[] DashboardDefaults = ["suspend", "keep-awake", "allow-idle"];
@@ -120,6 +128,7 @@
     private CommandTile? _pending;
     private string _argument = "";
     private string? _output;
+    private bool _outputShown;
     private bool _running;
 
     private DesktopLinkView? Link => State.Source(SourceIds.Computer)?.Desktop;
@@ -206,6 +215,7 @@
     {
         _running = true;
         _output = null;
+        _outputShown = tile.Command is not (ComputerCommand.PlayMedia or ComputerCommand.PauseMedia);
         try
         {
             _output = await State.ComputerCommand(tile.Command, argument);

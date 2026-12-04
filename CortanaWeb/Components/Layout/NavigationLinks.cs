@@ -7,7 +7,6 @@ internal static class NavigationLinks
 		("", "Dashboard", "dashboard", true),
 		("devices", "Devices", "devices", true),
 		("sensors", "Sensors", "sensors", true),
-		("pc-commands", "PC Commands", "computer", true),
 		("core", "Core", "raspberry", false),
 		("memory", "Memory", "memory", false),
 		("utility", "Utility", "utility", false),
