@@ -37,7 +37,7 @@ ${STRONG}cortana${RESET} ${MUTED}- desktop agent and client${RESET}
   ${ACCENT}service${RESET} [start|stop|restart|build]    the resident agent
   ${ACCENT}git${RESET} status                            show the local checkout status
   ${ACCENT}api${RESET} [route] [-act|-cmd|-val|-msg|-txt|-kind X]  talk to the API directly
-  ${ACCENT}publish${RESET} <type> [--level info|warning|alert] <message|->  send a Kernel notification
+  ${ACCENT}publish${RESET} <type> [--level Info|Warning|Messages] <message|->  send a Kernel notification
   ${ACCENT}notify${RESET} [-t Title]                     send piped input as a desktop notification
   ${ACCENT}idle${RESET} on|off                           report desk idle state, for hypridle to call
 

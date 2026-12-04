@@ -21,7 +21,7 @@ internal static class Cli
 	private const string Hot = "\e[38;2;255;122;107m";          // .metric-temp      #ff7a6b
 	private const string Bad = "\e[38;2;255;107;107m";          // --bad             #ff6b6b
 
-	private const string PublishUsage = "Usage: cortana publish <type> [--level info|warning|messages] <message|->";
+	private const string PublishUsage = "Usage: cortana publish <type> [--level Info|Warning|Messages] <message|->";
 
 	private static CortanaClient Client => CortanaClient.Default.As(CommandSurface.Desktop);
 
@@ -56,7 +56,7 @@ internal static class Cli
 		if (args is ["--help" or "-h"])
 		{
 			Console.WriteLine(PublishUsage);
-			Console.WriteLine("The default level is info. Use - to read the message from stdin.");
+			Console.WriteLine("The default level is Messages. Use - to read the message from stdin.");
 			Console.WriteLine("Set CORTANA_API and CORTANA_API_KEY to connect.");
 			return 0;
 		}
@@ -65,6 +65,7 @@ internal static class Cli
 		{
 			[var kind, var text] when text != "--level" => (kind, "messages", text),
 			[var kind, "--level", var level, var text] => (kind, level, text),
+			[var kind, var text, "--level", var level] => (kind, level, text),
 			_ => ("", "", "")
 		};
 		if (string.IsNullOrWhiteSpace(type)) return PublishError(PublishUsage);
@@ -73,10 +74,10 @@ internal static class Cli
 		{
 			"info" => NotificationLevel.Info,
 			"warning" => NotificationLevel.Warning,
-			"messages" or "alert" => NotificationLevel.Messages,
+			"messages" or "message" or "alert" => NotificationLevel.Messages,
 			_ => null
 		};
-		if (importance is null) return PublishError("Use info, warning, or messages for --level.");
+		if (importance is null) return PublishError("Use Info, Warning, or Messages for --level.");
 
 		if (message == "-") message = await Console.In.ReadToEndAsync();
 		if (string.IsNullOrWhiteSpace(message)) return PublishError("Enter a notification message.");
@@ -136,7 +137,7 @@ internal static class Cli
 			  {Accent}pc{Reset} keep-awake [on|off]  control the local idle inhibitor
 			  {Accent}status{Reset}            house, sensors, services and this computer
 			  {Accent}modules{Reset}           Kernel module status
-			  {Accent}publish{Reset} <type> [--level info|warning|alert] <message|->  send a Kernel notification
+			  {Accent}publish{Reset} <type> [--level Info|Warning|Messages] <message|->  send a Kernel notification
 
 			Run with no arguments to start the resident agent.
 			{Dim}service, git, api, deploy, notify and flash are handled by the shell wrapper.{Reset}

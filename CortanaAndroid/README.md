@@ -14,10 +14,10 @@ Provide training jobs and test agents with `CORTANA_API_KEY`, the shared Kernel 
 
 ```bash
 cortana publish training:my-run "Fold 2 finished"
-cortana publish agent-input:my-run --level messages "The tests need your input"
+cortana publish agent-input:my-run --level Messages "The tests need your input"
 ```
 
-Reuse the same type to replace the previous update for a job. Use a separate type with `--level messages` for requests that need attention. The default level is `messages`, and `-` reads the message from standard input. The command exits with an error on rejected requests. Delivery follows the Kernel's destination and **Job updates** source settings.
+Reuse the same type to replace the previous update for a job. Use a separate type with `--level Messages` for requests that need attention. The default level is `Messages`, and `-` reads the message from standard input. The command exits with an error on rejected requests. Delivery follows the Kernel's destination and **Job updates** source settings.
 
 ### Shortcuts
 

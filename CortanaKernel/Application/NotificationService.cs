@@ -37,7 +37,8 @@ public sealed class NotificationService(
 
 	private Result<string> Publish(NotificationEntry pending)
 	{
-		Result<NotificationEntry> saved = log.Add(pending);
+		NotificationEntry normalized = pending with { Message = Capitalize(pending.Message) };
+		Result<NotificationEntry> saved = log.Add(normalized);
 		if (!saved.IsOk) return Result.Fail<string>(saved.Error);
 		NotificationEntry entry = saved.Value;
 		bus.Publish(new NotificationRaised(entry, entry.Timestamp));
@@ -48,6 +49,16 @@ public sealed class NotificationService(
 		foreach (INotificationSink sink in targets) _ = Deliver(sink, entry);
 
 		return Result.Ok("Sent");
+	}
+
+	private static string Capitalize(string message)
+	{
+		string trimmed = message.Trim();
+		if (trimmed.Length == 0 || !char.IsLower(trimmed[0])) return trimmed;
+		if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+			|| trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+			return trimmed;
+		return char.ToUpperInvariant(trimmed[0]) + trimmed[1..];
 	}
 
 	public IReadOnlyList<NotificationEntry> Recent(int limit, NotificationChannel? channel = null) => channel is { } destination
