@@ -33,31 +33,25 @@ else
                @bind="_draft" @bind:event="oninput" @onkeydown="OnKey" disabled="@Busy"/>
         <button class="btn btn-primary" disabled="@(Busy || _draft.Trim().Length == 0)" @onclick="Write">Save</button>
     </div>
-
-    @if (_notes.Any(note => note.Done))
-    {
-        <button class="btn btn-ghost btn-small" disabled="@Busy" @onclick="Clear">Clear all completed notes</button>
-    }
 </section>
 
 @foreach (NoteKind kind in Categories)
 {
-    List<Note> open = [.. _notes.Where(note => note.Kind == kind && !note.Done)];
-    List<Note> finished = [.. _notes.Where(note => note.Kind == kind && note.Done)];
+    List<Note> shown = [.. _notes.Where(note => note.Kind == kind)];
     <section class="section">
         <header class="section-head">
             <h2>@kind</h2>
-            <span class="badge">@open.Count</span>
+            <span class="badge">@shown.Count</span>
         </header>
 
-        @if (open.Count == 0)
+        @if (shown.Count == 0)
         {
-            <p class="section-hint">@(_loading ? "Reading" : "Nothing open")</p>
+            <p class="section-hint">@(_loading ? "Reading" : "No notes")</p>
         }
         else
         {
             <div class="memory-list">
-                @foreach (Note note in open)
+                @foreach (Note note in shown)
                 {
                     <article class="memory">
                         <div class="memory-main">
@@ -71,33 +65,11 @@ else
                             </span>
                         </div>
                         <div class="btn-row">
-                            <button class="btn btn-small" disabled="@Busy" @onclick="() => Settle(note, true)">Done</button>
                             <button class="btn btn-off btn-small" disabled="@Busy" @onclick="() => Drop(note)">Delete</button>
                         </div>
                     </article>
                 }
             </div>
-        }
-        @if (finished.Count > 0)
-        {
-            <details>
-                <summary>Completed (@finished.Count)</summary>
-                <div class="memory-list">
-                    @foreach (Note note in finished)
-                    {
-                        <article class="memory is-disabled">
-                            <div class="memory-main">
-                                <span class="memory-text">@note.Text</span>
-                                <span class="memory-meta">@note.DoneAt?.ToString("dd MMM HH:mm")</span>
-                            </div>
-                            <div class="btn-row">
-                                <button class="btn btn-small" disabled="@Busy" @onclick="() => Settle(note, false)">Reopen</button>
-                                <button class="btn btn-off btn-small" disabled="@Busy" @onclick="() => Drop(note)">Delete</button>
-                            </div>
-                        </article>
-                    }
-                </div>
-            </details>
         }
     </section>
 }
@@ -134,10 +106,6 @@ else
         _draft = "";
     }
 
-    private Task Settle(Note note, bool done) => Run(() => State.SettleNote(note.Id, done));
-
     private Task Drop(Note note) => Run(() => State.DropNote(note.Id));
-
-    private Task Clear() => Run(State.ClearNotes);
 
 }

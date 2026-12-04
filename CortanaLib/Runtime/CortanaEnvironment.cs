@@ -36,7 +36,7 @@ public static class CortanaEnvironment
 			WriteIndented = true,
 			PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
 			PropertyNameCaseInsensitive = true,
-			Converters = { new JsonStringEnumConverter() }
+			Converters = { new NotificationLevelJsonConverter(), new JsonStringEnumConverter() }
 		};
 
 		WireJson = new JsonSerializerOptions(FileJson) { WriteIndented = false };

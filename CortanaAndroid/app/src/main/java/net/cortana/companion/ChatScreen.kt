@@ -80,7 +80,7 @@ internal fun ChatScreen(model: ChatModel, inboxLevel: InboxLevel?, selectInboxLe
 @Composable
 private fun Inbox(model: ChatModel, selected: InboxLevel?, select: (InboxLevel) -> Unit) {
     val groups = model.inbox.groupBy { it.priority }
-    val active = selected ?: InboxLevel.entries.firstOrNull { !groups[it].isNullOrEmpty() } ?: InboxLevel.Alert
+    val active = selected ?: InboxLevel.entries.firstOrNull { !groups[it].isNullOrEmpty() } ?: InboxLevel.Messages
 
     CompanionCard {
         Text("Inbox", style = MaterialTheme.typography.titleLarge)
@@ -134,7 +134,7 @@ private fun Inbox(model: ChatModel, selected: InboxLevel?, select: (InboxLevel) 
 
 @Composable
 private fun inboxColor(level: InboxLevel): Color = when (level) {
-    InboxLevel.Alert -> MaterialTheme.colorScheme.error
+    InboxLevel.Messages -> MaterialTheme.colorScheme.error
     InboxLevel.Warning -> Color(0xFFFFC078)
     InboxLevel.Info -> MaterialTheme.colorScheme.primary
 }

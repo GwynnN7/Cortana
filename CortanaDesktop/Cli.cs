@@ -21,7 +21,7 @@ internal static class Cli
 	private const string Hot = "\e[38;2;255;122;107m";          // .metric-temp      #ff7a6b
 	private const string Bad = "\e[38;2;255;107;107m";          // --bad             #ff6b6b
 
-	private const string PublishUsage = "Usage: cortana publish <type> [--level info|warning|alert] <message|->";
+	private const string PublishUsage = "Usage: cortana publish <type> [--level info|warning|messages] <message|->";
 
 	private static CortanaClient Client => CortanaClient.Default.As(CommandSurface.Desktop);
 
@@ -73,10 +73,10 @@ internal static class Cli
 		{
 			"info" => NotificationLevel.Info,
 			"warning" => NotificationLevel.Warning,
-			"alert" => NotificationLevel.Alert,
+			"messages" or "alert" => NotificationLevel.Messages,
 			_ => null
 		};
-		if (importance is null) return PublishError("Use info, warning, or alert for --level.");
+		if (importance is null) return PublishError("Use info, warning, or messages for --level.");
 
 		if (message == "-") message = await Console.In.ReadToEndAsync();
 		if (string.IsNullOrWhiteSpace(message)) return PublishError("Enter a notification message.");

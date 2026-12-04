@@ -107,6 +107,29 @@ else if (_tab == "history")
         <AiNumberSetting Setting="AiSettingKey.HistoryRetentionDays" Label="Keep for (days)" Min="1" Max="3650" Step="1" OnResult="Report"/>
     </section>
 }
+else if (_tab == "computer")
+{
+    <section class="section">
+        <header class="section-head">
+            <h2>What the desktop reports</h2>
+        </header>
+
+        <div class="field-row">
+            <select aria-label="What the desktop reports" value="@Reporting" disabled="@(Busy || State.Activity is null)" @onchange="SetDetail">
+                @foreach (ActivityDetail level in Enum.GetValues<ActivityDetail>())
+                {
+                    <option value="@level">@level</option>
+                }
+            </select>
+        </div>
+
+        <p class="section-hint">
+            @(State.Activity is null
+                ? "Computer offline"
+                : $"Reporting {Describe(Reporting)}")
+        </p>
+    </section>
+}
 else if (_tab == "notifications")
 {
     <section class="section">
@@ -148,7 +171,7 @@ else if (_tab == "notifications")
 
 @code {
     private static readonly (string Key, string Label)[] Tabs =
-        [("automation", "Automation"), ("ai", "AI"), ("history", "History"), ("notifications", "Notifications")];
+        [("automation", "Automation"), ("ai", "AI"), ("history", "History"), ("computer", "Computer"), ("notifications", "Notifications")];
 
     private static readonly (SettingKey Setting, string Title)[] Destinations =
     [
@@ -192,6 +215,20 @@ else if (_tab == "notifications")
         </div>;
 
     private string Aria(SettingKey setting) => State.SettingEnabled(setting) ? "true" : "false";
+
+    private ActivityDetail Reporting => State.Activity?.Detail ?? ActivityDetail.NowPlaying;
+
+    private static string Describe(ActivityDetail level) => level switch
+    {
+        ActivityDetail.CategoryOnly => "Activity only",
+        ActivityDetail.GameTitles => "Activity and games",
+        _ => "Activity, games and music"
+    };
+
+    private Task SetDetail(ChangeEventArgs args) =>
+        Enum.TryParse(args.Value?.ToString(), out ActivityDetail level)
+            ? Run(() => State.ComputerCommand(ComputerCommand.SetActivityDetail, level.ToString()))
+            : Task.CompletedTask;
 
     private Task ToggleAutomation() => Run(() => State.SetAutomation(SwitchAction.Toggle));
 

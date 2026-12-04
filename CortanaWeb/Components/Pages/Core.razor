@@ -92,6 +92,7 @@
                 <div class="btn-row wrap">
                     <button class="btn btn-on btn-small" disabled="@_busy" @onclick="() => Control(service, ServiceAction.Start)">Start</button>
                     <button class="btn btn-small" disabled="@_busy" @onclick="() => Control(service, ServiceAction.Restart)">Restart</button>
+                    <button class="btn btn-small" disabled="@_busy" @onclick="() => Control(service, ServiceAction.Update)">Update</button>
                     <button class="btn btn-off btn-small" disabled="@_busy" @onclick="() => Control(service, ServiceAction.Stop)">Stop</button>
                 </div>
 
@@ -161,59 +162,28 @@
 <section class="section">
     <header class="section-head">
         <h2>Send a message</h2>
+        <span class="badge">@_broadcast.Length / @MessageLimit</span>
     </header>
 
-    <div class="field-row">
-        <select @bind="_channel" disabled="@_busy">
-            @foreach (NotificationChannel channel in Enum.GetValues<NotificationChannel>())
-            {
-                <option value="@channel">@channel</option>
-            }
-        </select>
-        <input type="text" placeholder="Message" @bind="_broadcast" @bind:event="oninput" disabled="@_busy"/>
-        <button class="btn" disabled="@(_busy || string.IsNullOrWhiteSpace(_broadcast))" @onclick="SendBroadcast">Send</button>
-    </div>
-</section>
-
-<section class="section">
-    <header class="section-head">
-        <h2>Shell</h2>
-    </header>
-
-    <div class="field-row">
-        <input type="text" placeholder="e.g. df -h" @bind="_command" @bind:event="oninput" disabled="@_busy" @onkeydown="OnEnter"/>
-        <button class="btn" disabled="@(_busy || string.IsNullOrWhiteSpace(_command))" @onclick="RunCommand">Run</button>
+    <div class="quick-grid" role="radiogroup" aria-label="Send to">
+        @foreach (NotificationChannel channel in Enum.GetValues<NotificationChannel>())
+        {
+            <button type="button" class="quick @(channel == _channel ? "quick-active" : "")" role="radio"
+                    aria-checked="@(channel == _channel ? "true" : "false")" disabled="@_busy" @onclick="() => _channel = channel">
+                <span class="quick-emoji" aria-hidden="true">@ChannelIcons[channel]</span> @channel
+            </button>
+        }
     </div>
 
-    @if (!string.IsNullOrEmpty(_output))
-    {
-        <pre class="console">@_output</pre>
-    }
-</section>
-
-<section class="section section-danger">
-    <header class="section-head">
-        <h2>Power</h2>
-        <p class="section-hint">These take Cortana offline until the Pi restarts</p>
-    </header>
-
-    @if (_confirming == null)
-    {
-        <div class="btn-row wrap">
-            <button class="btn btn-off" @onclick="@(() => _confirming = RaspberryCommand.Reboot)">Reboot</button>
-            <button class="btn btn-off" @onclick="@(() => _confirming = RaspberryCommand.Shutdown)">Shutdown</button>
+    <div class="composer">
+        <textarea rows="3" placeholder="Write a message to @_channel" maxlength="@MessageLimit" aria-label="Message"
+                  @bind="_broadcast" @bind:event="oninput" disabled="@_busy"></textarea>
+        <div class="btn-row composer-actions">
+            <button class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_broadcast))" @onclick="SendBroadcast">
+                Send to @_channel
+            </button>
         </div>
-    }
-    else
-    {
-        <div class="confirm">
-            <p>Really <strong>@(_confirming.ToString()!.ToLower())</strong> the Raspberry Pi?</p>
-            <div class="btn-row">
-                <button class="btn btn-off" disabled="@_busy" @onclick="ConfirmPower">Yes, @(_confirming.ToString()!.ToLower())</button>
-                <button class="btn btn-ghost" disabled="@_busy" @onclick="@(() => _confirming = null)">Cancel</button>
-            </div>
-        </div>
-    }
+    </div>
 </section>
 
 @code {
@@ -225,18 +195,25 @@
         { ServiceId.Web, "🌐" }
     };
 
+    private static readonly Dictionary<NotificationChannel, string> ChannelIcons = new()
+    {
+        { NotificationChannel.Web, "🌐" },
+        { NotificationChannel.Telegram, "✈️" },
+        { NotificationChannel.Discord, "💬" },
+        { NotificationChannel.Android, "📱" }
+    };
+
+    private const int MessageLimit = 2000;
+
     private IDisposable? _subscription;
     private string? _message;
     private string _broadcast = "";
     private NotificationChannel _channel = NotificationChannel.Telegram;
-    private string _command = "";
-    private string? _output;
     private bool _busy;
     private IReadOnlyList<ModuleStatus> _modules = [];
     private bool _loadingModules;
     private string? _moduleError;
     private string? _moduleStamp;
-    private RaspberryCommand? _confirming;
 
     private static readonly (string Label, string[] Ids)[] ModuleGroups =
     [
@@ -331,38 +308,6 @@
         {
             _message = await State.Notify(_channel, _broadcast);
             _broadcast = "";
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
-
-    private Task OnEnter(KeyboardEventArgs args) => args.Key == "Enter" ? RunCommand() : Task.CompletedTask;
-
-    private async Task RunCommand()
-    {
-        _busy = true;
-        try
-        {
-            _output = await State.RaspberryCommand(RaspberryCommand.RunShellCommand, _command);
-            _command = "";
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
-
-    private async Task ConfirmPower()
-    {
-        if (_confirming == null) return;
-
-        _busy = true;
-        try
-        {
-            _message = await State.RaspberryCommand(_confirming.Value);
-            _confirming = null;
         }
         finally
         {

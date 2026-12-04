@@ -985,7 +985,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 
 .log-info { border-left-color: var(--border); }
 .log-warning { border-left-color: #d8a45c; background: rgba(216, 164, 92, 0.07); }
-.log-alert { border-left-color: var(--bad); background: var(--bad-dim); }
+.log-messages { border-left-color: var(--bad); background: var(--bad-dim); }
 
 @media (max-width: 700px) {
     .log-row { grid-template-columns: 1fr; gap: 0.15rem; padding: 0.6rem 0.5rem; }
@@ -1334,3 +1334,10 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 .warning-level { display: grid; gap: 0.25rem; color: var(--text-muted); font-size: 0.82rem; }
 .hardware-display { margin: 0.75rem 0; }
 .hardware-display[open] .hardware-fields { margin-top: 0.7rem; }
+
+/* ---------- Message composer ---------- */
+
+.composer { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.9rem; }
+.composer textarea { flex: none; resize: vertical; min-height: 5rem; line-height: 1.45; }
+.composer-actions { justify-content: flex-end; }
+.composer-actions > .btn { flex: 0 1 auto; }

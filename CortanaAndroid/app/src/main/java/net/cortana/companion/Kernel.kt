@@ -42,10 +42,12 @@ internal data class StatusNotification(val line: String, val timestamp: String, 
     }
 }
 internal enum class InboxLevel(val label: String) {
-    Alert("Alerts"), Warning("Warnings"), Info("Info");
+    Messages("Messages"), Warning("Warnings"), Info("Info");
 
     companion object {
-        fun read(value: String) = entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: Info
+        // "Alert" is the former name of Messages, still sent by older Kernels
+        fun read(value: String) = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+            ?: if (value.equals("Alert", ignoreCase = true)) Messages else Info
     }
 }
 
@@ -54,7 +56,7 @@ internal data class Alert(
     val id: String? = null, val version: String? = null, val type: String? = null, val level: String = "Info",
 ) {
     val priority get() = InboxLevel.read(level)
-    val important get() = priority == InboxLevel.Alert
+    val important get() = priority == InboxLevel.Messages
 
     companion object {
         fun read(json: JSONObject) = Alert(

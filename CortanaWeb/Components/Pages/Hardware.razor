@@ -683,7 +683,7 @@ else
     private bool _inStatus;
     private bool _holds = true;
     private BindMode _bindMode = BindMode.All;
-    private NotificationLevel _level = NotificationLevel.Alert;
+    private NotificationLevel _level = NotificationLevel.Messages;
     private ReadingKind _kind = ReadingKind.Number;
     private string? _editing;
     private string? _confirming;
@@ -724,7 +724,7 @@ else
         _hold = "";
         _holds = true;
         _bindMode = BindMode.All;
-        _level = NotificationLevel.Alert;
+        _level = NotificationLevel.Messages;
         _kind = ReadingKind.Number;
         _picked.Clear();
         _deviceDraft = null;

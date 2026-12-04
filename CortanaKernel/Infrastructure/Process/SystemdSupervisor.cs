@@ -18,6 +18,16 @@ public sealed class SystemdSupervisor : IServiceSupervisor
 
 		string verb = action.ToString().ToLowerInvariant();
 
+		// The update pulls and restarts through the control script, in its own unit so restarting the Kernel does not end it
+		if (action == ServiceAction.Update)
+		{
+			string script = ControlScript();
+			if (!File.Exists(script)) return Result.Fail<string>(Log.Write("Services", "The Cortana control script was not found"));
+
+			Shell.StartDetached($"systemd-run --user --collect --quiet bash '{script}' update {service.ToString().ToLowerInvariant()}", TimeSpan.FromSeconds(1));
+			return Result.Ok(Log.Write("Services", $"{unit} updating"));
+		}
+
 		// The Kernel cannot wait for systemctl to stop the Kernel, so it detaches the call
 		if (service == ServiceId.Kernel)
 		{
@@ -29,6 +39,15 @@ public sealed class SystemdSupervisor : IServiceSupervisor
 		return exit == 0
 			? Result.Ok(Log.Write("Services", $"{unit} {verb} succeeded"))
 			: Result.Fail<string>(Log.Write("Services", $"Could not {verb} {unit}"));
+	}
+
+	private static string ControlScript()
+	{
+		string repo = Environment.GetEnvironmentVariable("CORTANA_REPO") is { Length: > 0 } configured
+			? configured
+			: Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Cortana");
+
+		return Path.Combine(repo, "CortanaKernel", "Scripts", "cortana");
 	}
 
 	public async Task<bool> IsRunning(ServiceId service, CancellationToken token = default) =>

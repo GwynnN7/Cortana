@@ -79,14 +79,15 @@ public enum ServiceAction
 {
 	Start,
 	Stop,
-	Restart
+	Restart,
+	Update
 }
 
 public enum NotificationLevel
 {
 	Info,
 	Warning,
-	Alert
+	Messages
 }
 
 public enum NotificationSource

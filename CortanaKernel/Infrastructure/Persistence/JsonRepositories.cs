@@ -337,18 +337,19 @@ public sealed class JsonLayoutRepository
 
 	public bool Save(DashboardLayout layout) => Load().IsOk && JsonStore.Write(_path, layout);
 
-	public Result<PcCommandLayout?> LoadPcCommands() => JsonStore.ReadResult<PcCommandLayout>(_pcCommandsPath);
+	public Result<CommandLayout?> LoadCommands() => JsonStore.ReadResult<CommandLayout>(_pcCommandsPath);
 
-	public bool SavePcCommands(PcCommandLayout changes)
+	public bool SaveCommands(CommandLayout changes)
 	{
 		lock (_pcCommandsGate)
 		{
-			Result<PcCommandLayout?> stored = LoadPcCommands();
+			Result<CommandLayout?> stored = LoadCommands();
 			if (!stored.IsOk) return false;
 
-			var layout = new PcCommandLayout(
+			var layout = new CommandLayout(
 				changes.Dashboard ?? stored.Value?.Dashboard,
-				changes.Hidden ?? stored.Value?.Hidden);
+				changes.Hidden ?? stored.Value?.Hidden,
+				changes.RaspberryHidden ?? stored.Value?.RaspberryHidden);
 			return JsonStore.Write(_pcCommandsPath, layout);
 		}
 	}

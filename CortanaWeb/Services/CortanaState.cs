@@ -136,9 +136,9 @@ public sealed class CortanaState : BackgroundService
 
 	public Task<Result<string>> SaveLayout(DashboardLayout layout) => _client.SaveLayout(layout);
 
-	public Task<Result<PcCommandLayout>> PcCommandsLayout() => _client.PcCommandsLayout();
+	public Task<Result<CommandLayout>> CommandsLayout() => _client.CommandsLayout();
 
-	public Task<Result<string>> SavePcCommandsLayout(PcCommandLayout layout) => _client.SavePcCommandsLayout(layout);
+	public Task<Result<string>> SaveCommandsLayout(CommandLayout layout) => _client.SaveCommandsLayout(layout);
 
 	public bool FeatureOn(string plugin) =>
 		(Snapshot?.Plugins ?? []).FirstOrDefault(view => view.Id == plugin)?.Active ?? true;

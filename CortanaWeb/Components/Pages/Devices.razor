@@ -22,6 +22,11 @@
         </section>
     }
 
+    @if (_tab == SourceIds.Raspberry)
+    {
+        <RaspberryPanel/>
+    }
+
     @if (Machine)
     {
         <SourceCard Source="State.Source(_tab)" Sensors="@(State.Snapshot?.Sensors.Where(sensor => sensor.Source == _tab).ToArray() ?? [])" Activity="State.Activity" ShowActivity="true"/>

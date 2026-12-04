@@ -146,7 +146,7 @@ public sealed record Warning(
 	string Name,
 	string Message,
 	IReadOnlyList<Trigger> Triggers,
-	NotificationLevel Level = NotificationLevel.Alert,
+	NotificationLevel Level = NotificationLevel.Messages,
 	int CooldownMinutes = 45,
 	bool Enabled = true,
 	string Icon = "\u26A0\uFE0F",
@@ -173,9 +173,11 @@ public sealed record DashboardLayout(
 	IReadOnlyList<string> Sensors,
 	IReadOnlyList<string> Devices);
 
-public sealed record PcCommandLayout(
+/// Which machine commands the web app shows: the PC ones on the dashboard and its page, and the hidden Raspberry ones
+public sealed record CommandLayout(
 	IReadOnlyList<string>? Dashboard = null,
-	IReadOnlyList<string>? Hidden = null);
+	IReadOnlyList<string>? Hidden = null,
+	IReadOnlyList<string>? RaspberryHidden = null);
 
 public sealed record BindStatusView(string Bind, bool Suspended, string Outcome, string Reason);
 

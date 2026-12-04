@@ -111,22 +111,22 @@ public static class FabricEndpoints
 						: ApiResults.Unavailable(request, "Could not save the dashboard layout"))
 			.Access(ApiAccess.Sensitive).WithTags("Fabric").WithSummary("Choose what the dashboard shows");
 
-		app.MapGet("/layout/pc-commands", (JsonLayoutRepository layout, HttpRequest request) =>
+		app.MapGet("/layout/commands", (JsonLayoutRepository layout, HttpRequest request) =>
 			{
-				Result<PcCommandLayout?> stored = layout.LoadPcCommands();
+				Result<CommandLayout?> stored = layout.LoadCommands();
 				return stored.IsOk
-					? ApiResults.Ok(request, "PC command layout", stored.Value ?? new PcCommandLayout())
-					: ApiResults.Unavailable(request, "Could not read the PC command layout");
+					? ApiResults.Ok(request, "command layout", stored.Value ?? new CommandLayout())
+					: ApiResults.Unavailable(request, "Could not read the command layout");
 			})
-			.Access(ApiAccess.ReadOnly).WithTags("Fabric").WithSummary("What PC commands the web app shows").Produces<PcCommandLayout>();
+			.Access(ApiAccess.ReadOnly).WithTags("Fabric").WithSummary("What machine commands the web app shows").Produces<CommandLayout>();
 
-		app.MapPost("/layout/pc-commands", (PcCommandLayout body, JsonLayoutRepository layout, HttpRequest request) =>
-				body is { Dashboard: null, Hidden: null }
-					? ApiResults.BadRequest(request, "Provide a dashboard or page selection")
-					: layout.SavePcCommands(body)
-						? ApiResults.Message(request, "PC command layout updated")
-						: ApiResults.Unavailable(request, "Could not save the PC command layout"))
-			.Access(ApiAccess.Sensitive).WithTags("Fabric").WithSummary("Choose which PC commands the web app shows");
+		app.MapPost("/layout/commands", (CommandLayout body, JsonLayoutRepository layout, HttpRequest request) =>
+				body is { Dashboard: null, Hidden: null, RaspberryHidden: null }
+					? ApiResults.BadRequest(request, "Provide a command selection")
+					: layout.SaveCommands(body)
+						? ApiResults.Message(request, "command layout updated")
+						: ApiResults.Unavailable(request, "Could not save the command layout"))
+			.Access(ApiAccess.Sensitive).WithTags("Fabric").WithSummary("Choose which machine commands the web app shows");
 
 		RouteGroupBuilder warnings = app.MapGroup("/warnings").WithMetadata(new ModuleAccess(ModuleIds.Warnings)).WithTags("Fabric");
 

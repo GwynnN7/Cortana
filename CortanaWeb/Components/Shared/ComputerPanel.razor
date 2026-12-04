@@ -121,7 +121,7 @@
     private static readonly string[] DashboardDefaults = ["suspend", "keep-awake", "allow-idle"];
 
     private IDisposable? _subscription;
-    private PcCommandLayout? _layout;
+    private CommandLayout? _layout;
     private bool _editing;
     private bool _saving;
     private string? _layoutError;
@@ -157,7 +157,7 @@
         _saving = true;
         try
         {
-            Result<PcCommandLayout> result = await State.PcCommandsLayout();
+            Result<CommandLayout> result = await State.CommandsLayout();
             _layoutError = result.IsOk ? null : result.Error;
             if (result.IsOk) _layout = result.Value;
         }
@@ -174,12 +174,12 @@
             .Where(item => (item == tile ? visible : IsSelected(item)) == Dashboard)
             .Select(item => item.Id)];
 
-        PcCommandLayout changes = Dashboard ? new(Dashboard: selection) : new(Hidden: selection);
+        CommandLayout changes = Dashboard ? new(Dashboard: selection) : new(Hidden: selection);
         _layout = Dashboard ? previous with { Dashboard = selection } : previous with { Hidden = selection };
         _saving = true;
         try
         {
-            Result<string> result = await State.SavePcCommandsLayout(changes);
+            Result<string> result = await State.SaveCommandsLayout(changes);
             _layoutError = result.IsOk ? null : result.Error;
             if (!result.IsOk) _layout = previous;
         }

@@ -119,7 +119,7 @@ class KernelTest {
         assertFalse(quiet.important)
         assertTrue(promoted.important)
         assertEquals(InboxLevel.Info, quiet.priority)
-        assertEquals(InboxLevel.Alert, promoted.priority)
+        assertEquals(InboxLevel.Messages, promoted.priority)
         assertEquals(InboxLevel.Warning, warning.priority)
         kernel.dismiss(promoted.id!!, promoted.version!!)
         assertEquals(

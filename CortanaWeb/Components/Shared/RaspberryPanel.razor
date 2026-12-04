@@ -1,0 +1,162 @@
+@inject CortanaState State
+
+<section class="section" aria-label="Raspberry commands">
+    <header class="section-head">
+        <h2>Raspberry Commands</h2>
+        <button type="button" class="btn btn-ghost btn-small" aria-expanded="@_editing"
+                aria-label="@(_editing ? "Done choosing Raspberry commands" : "Choose Raspberry commands")"
+                disabled="@(_layout is null || _saving)" @onclick="() => _editing = !_editing">@(_editing ? "Done" : "Choose")</button>
+    </header>
+
+    @if (_layoutError is { } error)
+    {
+        <p role="alert">@error <button type="button" class="btn btn-small" disabled="@_saving" @onclick="LoadLayout">Retry</button></p>
+    }
+
+    <div class="quick-grid">
+        @foreach (CommandTile tile in Tiles.Where(IsSelected))
+        {
+            <button type="button" class="quick" disabled="@_running" @onclick="() => Select(tile)">
+                <span class="quick-emoji" aria-hidden="true">@tile.Icon</span>
+                @tile.Label
+            </button>
+        }
+    </div>
+
+    @if (_editing)
+    {
+        <div class="options">
+            @foreach (CommandTile tile in Tiles)
+            {
+                <label @key="tile.Id">
+                    <input type="checkbox" disabled="@_saving" checked="@IsSelected(tile)"
+                           @onchange="args => Toggle(tile, args.Value is true)"/>
+                    @tile.Icon @tile.Label
+                </label>
+            }
+        </div>
+    }
+    else if (!Tiles.Any(IsSelected))
+    {
+        <p class="section-hint">No Raspberry commands selected.</p>
+    }
+
+    @if (!string.IsNullOrEmpty(_output))
+    {
+        <pre class="console" role="status">@_output</pre>
+    }
+</section>
+
+<Modal Open="@(_pending is not null)" Title="@(_pending?.Label ?? "")" OnClose="CloseDialog">
+    <ChildContent>
+        @if (_pending is { } tile)
+        {
+            <form class="stack" @onsubmit="Submit" @onsubmit:preventDefault>
+                @if (tile.ArgumentLabel is { } label)
+                {
+                    <label class="stack">
+                        @label
+                        <input type="text" @bind="_argument" @bind:event="oninput"/>
+                    </label>
+                }
+                else
+                {
+                    <p>@tile.Confirmation</p>
+                }
+                <div class="btn-row">
+                    <button type="submit" class="btn @(tile.Confirmation is null ? "" : "btn-off")"
+                            disabled="@(_running || (tile.ArgumentLabel is not null && string.IsNullOrWhiteSpace(_argument)))">
+                        @(tile.Confirmation is null ? "Run" : "Confirm")
+                    </button>
+                </div>
+            </form>
+        }
+    </ChildContent>
+</Modal>
+
+@code {
+    private sealed record CommandTile(string Id, string Label, string Icon, RaspberryCommand Command,
+        string? ArgumentLabel = null, string? Confirmation = null);
+
+    private static readonly CommandTile[] Tiles =
+    [
+        new("shell", "Run shell command", "⌨️", RaspberryCommand.RunShellCommand, ArgumentLabel: "Shell command"),
+        new("reboot", "Reboot", "🔄", RaspberryCommand.Reboot, Confirmation: "Restart the Raspberry Pi? Cortana is offline until it is back."),
+        new("shutdown", "Shutdown", "🛑", RaspberryCommand.Shutdown, Confirmation: "Shut down the Raspberry Pi? Cortana stays offline until it is powered on again.")
+    ];
+
+    private CommandLayout? _layout;
+    private bool _editing;
+    private bool _saving;
+    private string? _layoutError;
+    private CommandTile? _pending;
+    private string _argument = "";
+    private string? _output;
+    private bool _running;
+
+    protected override Task OnInitializedAsync() => LoadLayout();
+
+    private bool IsSelected(CommandTile tile) => _layout?.RaspberryHidden?.Contains(tile.Id) != true;
+
+    private async Task LoadLayout()
+    {
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            Result<CommandLayout> result = await State.CommandsLayout();
+            _layoutError = result.IsOk ? null : result.Error;
+            if (result.IsOk) _layout = result.Value;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task Toggle(CommandTile tile, bool visible)
+    {
+        if (_layout is not { } previous || _saving) return;
+        string[] hidden = [.. Tiles.Where(item => !(item == tile ? visible : IsSelected(item))).Select(item => item.Id)];
+
+        _layout = previous with { RaspberryHidden = hidden };
+        _saving = true;
+        try
+        {
+            Result<string> result = await State.SaveCommandsLayout(new CommandLayout(RaspberryHidden: hidden));
+            _layoutError = result.IsOk ? null : result.Error;
+            if (!result.IsOk) _layout = previous;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Select(CommandTile tile)
+    {
+        _argument = "";
+        _pending = tile;
+    }
+
+    private void CloseDialog() => _pending = null;
+
+    private async Task Submit()
+    {
+        if (_pending is not { } tile || _running) return;
+        string argument = _argument.Trim();
+        if (tile.ArgumentLabel is not null && argument.Length == 0) return;
+
+        CloseDialog();
+        _running = true;
+        _output = null;
+        try
+        {
+            _output = await State.RaspberryCommand(tile.Command, argument);
+        }
+        finally
+        {
+            _running = false;
+        }
+    }
+}
