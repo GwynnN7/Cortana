@@ -1034,6 +1034,11 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 
 .chat-empty { color: var(--text-dim); margin: auto; text-align: center; font-size: 0.9rem; }
 
+.chat-bar { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+.chat-bar select { flex: 1 1 auto; min-width: 0; text-overflow: ellipsis; }
+.chat-bar .btn { flex: 0 0 auto; }
+.chat-note { align-self: center; margin-right: 0.4rem; color: var(--text-dim); font-size: 0.72rem; }
+
 .chat-turn { display: flex; }
 .chat-mine { justify-content: flex-end; }
 .chat-hers { justify-content: flex-start; }

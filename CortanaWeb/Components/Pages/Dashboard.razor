@@ -24,7 +24,7 @@
             {
                 <button class="btn btn-ghost" @onclick="ClearChat">Clear</button>
             }
-            <button class="btn btn-ghost" @onclick="() => _chatOpen = !_chatOpen">@(_chatOpen ? "Hide" : "Chat")</button>
+            <button class="btn btn-ghost" @onclick="ToggleChat">@(_chatOpen ? "Hide" : "Chat")</button>
         </div>
     </header>
 
@@ -210,6 +210,12 @@
     }
 
     public void Dispose() => _subscription?.Dispose();
+
+    private async Task ToggleChat()
+    {
+        _chatOpen = !_chatOpen;
+        if (_chatOpen && _chat != null) await _chat.RefreshAsync();
+    }
 
     private async Task ClearChat()
     {

@@ -126,6 +126,12 @@ public sealed class CortanaClient
 	public Task<Result<ConversationResponse>> Conversation(string conversation) =>
 		GetJson<ConversationResponse>($"ai/{conversation}");
 
+	/// The saved chats the phone app shows, newest first
+	public Task<Result<ConversationListResponse>> ChatList() => GetJson<ConversationListResponse>("ai/conversations");
+
+	/// An empty chat id that appears in the list once it has something in it
+	public Task<Result<ConversationResponse>> NewChat() => PostJson<ConversationResponse>("ai/conversations", new { });
+
 	// ---------- notes ----------
 
 	public Task<Result<NoteListResponse>> Notes() => GetJson<NoteListResponse>("notes");

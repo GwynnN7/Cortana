@@ -175,6 +175,12 @@ public sealed class CortanaState : BackgroundService
 	public async Task<IReadOnlyList<ChatTurn>> ChatHistory(string conversation) =>
 		(await _client.Conversation(conversation)).Match(view => view.Turns, _ => []);
 
+	public async Task<IReadOnlyList<ConversationSummary>> Chats() =>
+		(await _client.ChatList()).Match(list => list.Conversations, _ => []);
+
+	public async Task<string?> NewChat() =>
+		(await _client.NewChat()).Match(chat => (string?)chat.Conversation, _ => null);
+
 	public async Task<IReadOnlyList<Note>> Notes() => (await _client.Notes()).Match(list => list.Notes, _ => []);
 
 	public Task<string> WriteNote(string text, NoteKind kind) => Act(() => _client.WriteNote(new NoteRequest(text, kind, "web")));

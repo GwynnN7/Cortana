@@ -12,6 +12,25 @@
         </header>
     }
 
+    <div class="chat-bar">
+        <select aria-label="Chat" disabled="@_busy" @onchange="Select">
+            <option value="@Conversations.Web" selected="@(_conversation == Conversations.Web)">Web chat</option>
+            @if (_fresh)
+            {
+                <option value="@_conversation" selected>New chat</option>
+            }
+            @foreach (ConversationSummary chat in _chats)
+            {
+                <option value="@chat.Id" selected="@(chat.Id == _conversation)">@Describe(chat)</option>
+            }
+        </select>
+        <button class="btn btn-ghost" disabled="@(_busy || _fresh)" @onclick="NewChat">New</button>
+        @if (_conversation != Conversations.Web)
+        {
+            <button class="btn btn-ghost" disabled="@_busy" @onclick="DeleteAsync">Delete</button>
+        }
+    </div>
+
     <div class="chat-log" id="chat-log">
         @if (_turns.Count == 0)
         {
@@ -20,6 +39,10 @@
         @foreach (Turn turn in _turns)
         {
             <div class="chat-turn @(turn.Mine ? "chat-mine" : "chat-hers")">
+                @if (turn.FromNotification)
+                {
+                    <span class="chat-note">Notification</span>
+                }
                 <span class="chat-bubble">@turn.Text</span>
             </div>
         }
@@ -42,20 +65,97 @@
     [Parameter] public bool ShowHeader { get; set; } = true;
 
     private readonly List<Turn> _turns = [];
-    private readonly string _conversation = Conversations.Web;
+    private readonly List<ConversationSummary> _chats = [];
+    private string _conversation = Conversations.Web;
+    private bool _fresh;
     private string _draft = "";
     private string? _message;
     private bool _busy;
 
-    private record Turn(string Text, bool Mine);
+    private record Turn(string Text, bool Mine, bool FromNotification = false);
 
-    /// One conversation for every browser, so a reload shows what was said and Cortana can speak into it
-    protected override async Task OnInitializedAsync() => await Reload();
+    /// The web chat is one conversation for every browser, so a reload shows what was said and Cortana can
+    /// speak into it. The saved chats are the same ones the phone app lists
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadChats();
+        await Reload();
+    }
+
+    public async Task RefreshAsync()
+    {
+        if (_busy) return;
+
+        await LoadChats();
+        if (!_fresh) await Reload();
+        StateHasChanged();
+        await Scroll();
+    }
+
+    private async Task LoadChats()
+    {
+        _chats.Clear();
+        _chats.AddRange(await State.Chats());
+        if (_fresh && _chats.Any(chat => chat.Id == _conversation)) _fresh = false;
+    }
 
     private async Task Reload()
     {
         _turns.Clear();
-        foreach (ChatTurn turn in await State.ChatHistory(_conversation)) _turns.Add(new Turn(turn.Text, turn.Mine));
+        foreach (ChatTurn turn in await State.ChatHistory(_conversation))
+            _turns.Add(new Turn(turn.Text, turn.Mine, turn.FromNotification));
+    }
+
+    private static string Describe(ConversationSummary chat) => $"{chat.Title} · {chat.UpdatedAt.ToLocalTime():d MMM HH:mm}";
+
+    private async Task Switch(string conversation, bool fresh = false)
+    {
+        _conversation = conversation;
+        _fresh = fresh;
+        _draft = "";
+        await Reload();
+        await Scroll();
+    }
+
+    private async Task Select(ChangeEventArgs args)
+    {
+        if (_busy || args.Value?.ToString() is not { Length: > 0 } conversation || conversation == _conversation) return;
+
+        await Switch(conversation, fresh: false);
+    }
+
+    private async Task NewChat()
+    {
+        if (_busy) return;
+
+        _busy = true;
+        try
+        {
+            if (await State.NewChat() is { } id) await Switch(id, fresh: true);
+            else _message = "Could not start a chat";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_busy || _conversation == Conversations.Web) return;
+
+        _busy = true;
+        try
+        {
+            _message = await State.ResetChat(_conversation);
+            await LoadChats();
+            await Switch(Conversations.Web);
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
     }
 
     private async Task OnKey(KeyboardEventArgs args)
@@ -76,6 +176,7 @@
         try
         {
             _turns.Add(new Turn(await State.Ask(question, _conversation), false));
+            await LoadChats();
         }
         catch (Exception ex)
         {
@@ -100,6 +201,11 @@
         try
         {
             _message = await State.ResetChat(_conversation);
+            await LoadChats();
+
+            // A saved chat is deleted, so land on the web chat. The web chat is read back instead
+            if (_conversation != Conversations.Web) _conversation = Conversations.Web;
+            _fresh = false;
             await Reload();
         }
         finally

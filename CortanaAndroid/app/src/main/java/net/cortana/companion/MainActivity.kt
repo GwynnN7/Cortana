@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -178,7 +180,8 @@ class MainActivity : ComponentActivity() {
         Scaffold(
             topBar = { Header() },
             bottomBar = {
-                if (pairing != null) Surface(color = CompanionPalette.Panel) {
+                // An open chat takes the whole screen, so the composer can sit at the bottom
+                if (pairing != null && !(section == Section.Home && chatModel.current != null)) Surface(color = CompanionPalette.Panel) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (section == Section.Home && chatModel.current == null) {
                             Button(
@@ -208,19 +211,18 @@ class MainActivity : ComponentActivity() {
                 }
             },
         ) { padding ->
-            val chatScroll = rememberScrollState()
-            val settingsScroll = rememberScrollState()
-            LaunchedEffect(section, chatModel.current?.id, chatModel.current?.turns?.size) {
-                if (section == Section.Home && chatModel.current != null) {
-                    androidx.compose.runtime.withFrameNanos { }
-                    chatScroll.scrollTo(chatScroll.maxValue)
+            val chat = chatModel.current
+            if (pairing != null && section == Section.Home && chat != null) {
+                Box(
+                    Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Box(Modifier.widthIn(max = 620.dp).fillMaxSize()) { ChatConversation(chatModel, chat) }
                 }
+                return@Scaffold
             }
-            val scroll = when {
-                section == Section.Settings -> settingsScroll
-                chatModel.current != null -> chatScroll
-                else -> homeScroll
-            }
+            val settingsScroll = rememberScrollState()
+            val scroll = if (section == Section.Settings) settingsScroll else homeScroll
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
                 Column(
                     Modifier.widthIn(max = 620.dp).fillMaxSize().verticalScroll(scroll).padding(16.dp),

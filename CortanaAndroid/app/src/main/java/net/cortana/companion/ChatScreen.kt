@@ -1,6 +1,26 @@
 package net.cortana.companion
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,45 +57,110 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun ChatScreen(model: ChatModel, inboxLevel: InboxLevel?, selectInboxLevel: (InboxLevel) -> Unit) {
-    val chat = model.current
     model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    BackHandler(enabled = chat != null && !model.working) { model.closeChat() }
-    if (chat != null) {
-        var draft by rememberSaveable(chat.id) { mutableStateOf("") }
-        CompanionCard {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("Chat", style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = model::closeChat, enabled = !model.working) { Text("Home") }
-            }
-            if (chat.turns.isEmpty()) Text("New chat", color = CompanionPalette.Muted)
-            for (turn in chat.turns) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        when {
-                            turn.fromNotification -> "Notification"
-                            turn.mine -> "You"
-                            else -> "Cortana"
-                        },
-                        color = CompanionPalette.Muted, style = MaterialTheme.typography.labelMedium,
-                    )
-                    Text(turn.text)
-                }
-            }
-            if (model.working) Text("Waiting for Cortana…", color = CompanionPalette.Muted)
-            OutlinedTextField(
-                value = draft, onValueChange = { draft = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Message") }, maxLines = 6, enabled = !model.working,
-            )
-            Button(onClick = { model.send(draft) { draft = "" } },
-                enabled = draft.isNotBlank() && !model.working) { Text("Send") }
-        }
-        return
-    }
-
     Inbox(model, inboxLevel, selectInboxLevel)
     ChatHistory(model)
 }
+
+/// One open chat: bubbles that scroll, a composer pinned to the bottom, like the web chat
+@Composable
+internal fun ChatConversation(model: ChatModel, chat: NativeChat) {
+    BackHandler(enabled = !model.working) { model.closeChat() }
+    var draft by rememberSaveable(chat.id) { mutableStateOf("") }
+    val scroll = rememberScrollState()
+    LaunchedEffect(chat.id, chat.turns.size, model.working) {
+        withFrameNanos { }
+        scroll.animateScrollTo(scroll.maxValue)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Chat", style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = model::closeChat, enabled = !model.working) { Text("Home") }
+        }
+        HorizontalDivider(color = CompanionPalette.Border)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (chat.turns.isEmpty() && !model.working) {
+                Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
+                    Text("What do you want to talk about?", color = CompanionPalette.Muted)
+                }
+            }
+            for (turn in chat.turns) Bubble(turn)
+            if (model.working) TypingBubble()
+        }
+        model.error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+        Surface(color = CompanionPalette.Panel) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom,
+            ) {
+                OutlinedTextField(
+                    value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
+                    placeholder = { Text("Message") }, maxLines = 5, shape = RoundedCornerShape(24.dp),
+                )
+                Button(
+                    onClick = { model.send(draft) { draft = "" } },
+                    enabled = draft.isNotBlank() && !model.working,
+                    modifier = Modifier.height(56.dp),
+                ) { Text("Send") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bubble(turn: NativeTurn) {
+    val mine = turn.mine
+    Column(
+        Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (turn.fromNotification) {
+            Text("Notification", color = CompanionPalette.Muted, style = MaterialTheme.typography.labelSmall)
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+            Surface(
+                modifier = Modifier.widthIn(max = maxWidth * 0.88f),
+                shape = bubbleShape(mine),
+                color = if (mine) CompanionPalette.Accent.copy(alpha = 0.16f) else CompanionPalette.Raised,
+                border = BorderStroke(1.dp, if (mine) CompanionPalette.Accent.copy(alpha = 0.3f) else CompanionPalette.Border),
+            ) {
+                Text(turn.text, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TypingBubble() {
+    val transition = rememberInfiniteTransition(label = "typing")
+    Surface(
+        shape = bubbleShape(false), color = CompanionPalette.Raised,
+        border = BorderStroke(1.dp, CompanionPalette.Border),
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            for (index in 0 until 3) {
+                val alpha by transition.animateFloat(
+                    initialValue = 0.25f, targetValue = 1f, label = "dot$index",
+                    animationSpec = infiniteRepeatable(tween(500, delayMillis = index * 160), RepeatMode.Reverse),
+                )
+                Box(Modifier.size(7.dp).alpha(alpha).background(CompanionPalette.Muted, CircleShape))
+            }
+        }
+    }
+}
+
+private fun bubbleShape(mine: Boolean) = RoundedCornerShape(
+    topStart = 16.dp, topEnd = 16.dp, bottomStart = if (mine) 16.dp else 4.dp, bottomEnd = if (mine) 4.dp else 16.dp,
+)
 
 @Composable
 private fun Inbox(model: ChatModel, selected: InboxLevel?, select: (InboxLevel) -> Unit) {
