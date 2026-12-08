@@ -157,6 +157,28 @@ class KernelTest {
         }
     }
 
+    @Test
+    fun completedSendDetectionCoversNormalAndTrimmedHistory() {
+        val before = NativeChat(
+            "android-1",
+            listOf(NativeTurn(true, "hi", false), NativeTurn(false, "hello", false)),
+        )
+        val unchanged = before
+        val replied = before.copy(
+            turns = before.turns + listOf(NativeTurn(true, "ping", false), NativeTurn(false, "pong", false)),
+        )
+        val trimmed = NativeChat(
+            "android-1",
+            listOf(NativeTurn(true, "ping", false), NativeTurn(false, "pong", false)),
+        )
+        val onlyUser = before.copy(turns = before.turns + NativeTurn(true, "ping", false))
+
+        assertFalse(hasCompletedSend(before, unchanged, "ping"))
+        assertFalse(hasCompletedSend(before, onlyUser, "ping"))
+        assertTrue(hasCompletedSend(before, replied, "ping"))
+        assertTrue(hasCompletedSend(before, trimmed, "ping"))
+    }
+
     private fun withKernel(modules: String = "[]", block: (Kernel, List<String>) -> Unit) {
         val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
         val fake = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)

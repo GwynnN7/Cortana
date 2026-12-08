@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -49,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.OffsetDateTime
@@ -72,6 +74,11 @@ internal fun ChatConversation(model: ChatModel, chat: NativeChat) {
         withFrameNanos { }
         scroll.animateScrollTo(scroll.maxValue)
     }
+    LaunchedEffect(scroll.maxValue) {
+        if (scroll.maxValue - scroll.value < 250) {
+            scroll.scrollTo(scroll.maxValue)
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -94,20 +101,51 @@ internal fun ChatConversation(model: ChatModel, chat: NativeChat) {
             for (turn in chat.turns) Bubble(turn)
             if (model.working) TypingBubble()
         }
-        model.error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        model.error?.let { message ->
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, top = 2.dp, bottom = 2.dp, end = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        message,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = model::clearError) { Text("Dismiss") }
+                }
+            }
         }
+        HorizontalDivider(color = CompanionPalette.Border)
         Surface(color = CompanionPalette.Panel) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom,
             ) {
                 OutlinedTextField(
-                    value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
-                    placeholder = { Text("Message") }, maxLines = 5, shape = RoundedCornerShape(24.dp),
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Message") },
+                    maxLines = 5,
+                    shape = RoundedCornerShape(24.dp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
                 Button(
-                    onClick = { model.send(draft) { draft = "" } },
+                    onClick = {
+                        val message = draft.trim()
+                        if (message.isNotEmpty() && !model.working) {
+                            draft = ""
+                            model.send(message) { restored -> if (draft.isEmpty()) draft = restored }
+                        }
+                    },
                     enabled = draft.isNotBlank() && !model.working,
                     modifier = Modifier.height(56.dp),
                 ) { Text("Send") }

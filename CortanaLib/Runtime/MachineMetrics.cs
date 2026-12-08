@@ -136,7 +136,7 @@ public static class MachineMetrics
 	public static IEnumerable<KeyValuePair<string, string>> DiskFacts(MachineSample sample) =>
 		sample.Disks is { Count: > 0 } disks
 			? disks.Select(disk => new KeyValuePair<string, string>(DiskFactPrefix + disk.Name,
-				$"{disk.Used:F0}/{disk.Total:F0} GB · {disk.Mount}"))
+				$"{disk.Used:F0}/{disk.Total:F0} GB"))
 			: [new("disk", $"{sample.DiskUsed:F0}/{sample.DiskTotal:F0} GB")];
 
 	public const string DiskFactPrefix = "disk:";

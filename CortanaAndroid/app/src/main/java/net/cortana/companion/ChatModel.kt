@@ -32,6 +32,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private var refreshing = false
     private var generation = 0
     private var navigation = 0
+    private var pendingSyncChatId: String? = null
 
     fun connect(config: Pairing?) {
         if (pairing == config) return
@@ -44,12 +45,19 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         working = false
         openingNotice = false
         error = null
+        pendingSyncChatId = null
+    }
+
+    fun clearError() {
+        error = null
     }
 
     fun refresh() {
         val config = pairing ?: return
         if (refreshing || working) return
         val request = generation
+        val nav = navigation
+        val open = current
         refreshing = true
         viewModelScope.launch {
             try {
@@ -60,11 +68,21 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 val threads = withContext(Dispatchers.IO) {
                     try { kernel.chats() } catch (_: KernelFailure) { emptyList() }
                 }
-                if (request == generation) chats = threads
+                if (request != generation) return@launch
+                chats = threads
+                if (open != null && (open.turns.isNotEmpty() || pendingSyncChatId == open.id)) {
+                    val synced = withContext(Dispatchers.IO) { runCatching { kernel.chat(open.id) }.getOrNull() }
+                    if (request == generation && nav == navigation && !working && current?.id == open.id &&
+                        synced != null && synced.turns.isNotEmpty() && synced.turns != open.turns) {
+                        current = synced
+                        if (pendingSyncChatId == open.id) pendingSyncChatId = null
+                        error = null
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (request == generation) error = failure.message ?: "Could not load inbox"
+                if (request == generation && current == null) error = failure.message ?: "Could not load inbox"
             } finally { refreshing = false }
         }
     }
@@ -109,17 +127,47 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         current = null
         openingNotice = false
         error = null
+        pendingSyncChatId = null
         refresh()
     }
 
-    fun send(text: String, sent: () -> Unit) {
-        val chat = current ?: return
+    fun send(text: String, onRestoreDraft: (String) -> Unit) {
+        val config = pairing ?: return
+        val before = current ?: return
+        if (working) return
         val userText = text.trim()
         if (userText.isEmpty()) return
-        runCommand({ it.send(chat.id, userText) }) { reply ->
-            if (current?.id == chat.id) {
-                current = chat.copy(turns = chat.turns + listOf(NativeTurn(true, userText, false), NativeTurn(false, reply, false)))
-                sent()
+        val request = ++generation
+        val page = navigation
+        working = true
+        error = null
+        pendingSyncChatId = null
+        // Show the user's bubble right away while Cortana thinks, like the web chat
+        current = before.copy(turns = before.turns + NativeTurn(true, userText, false))
+        viewModelScope.launch {
+            try {
+                val reply = withContext(Dispatchers.IO) { Kernel(config).send(before.id, userText) }
+                if (request == generation && page == navigation && current?.id == before.id) {
+                    current = before.copy(
+                        turns = before.turns + listOf(NativeTurn(true, userText, false), NativeTurn(false, reply, false)),
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (request != generation) return@launch
+                val synced = withContext(Dispatchers.IO) { runCatching { Kernel(config).chat(before.id) }.getOrNull() }
+                if (request != generation || page != navigation || current?.id != before.id) return@launch
+                if (synced != null && hasCompletedSend(before, synced, userText)) {
+                    current = synced
+                    return@launch
+                }
+                pendingSyncChatId = before.id
+                current = before
+                onRestoreDraft(userText)
+                error = failure.message ?: "Could not complete the request"
+            } finally {
+                if (request == generation) working = false
             }
         }
     }
@@ -162,4 +210,11 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+}
+
+internal fun hasCompletedSend(before: NativeChat, synced: NativeChat, sentText: String): Boolean {
+    if (synced.turns.size < 2 || synced.turns == before.turns) return false
+    val last = synced.turns.last()
+    val previous = synced.turns[synced.turns.lastIndex - 1]
+    return !last.mine && previous.mine && previous.text == sentText
 }
