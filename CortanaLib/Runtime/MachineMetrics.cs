@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using CortanaLib.Contracts;
 
 namespace CortanaLib.Runtime;
@@ -10,6 +11,7 @@ public static class MachineMetrics
 	private static readonly string[] GpuHwmon = ["amdgpu", "nouveau", "i915"];
 
 	private static (ulong Idle, ulong Total) _previous;
+	private static (long Ticks, double Microjoules) _energy;
 
 	public static MachineSample Collect()
 	{
@@ -28,7 +30,9 @@ public static class MachineMetrics
 			disk.used,
 			disk.total,
 			Uptime(),
-			GpuWatts());
+			GpuWatts(),
+			CpuWatts(),
+			Disks());
 	}
 
 	public static string Render(MachineSample sample)
@@ -36,14 +40,17 @@ public static class MachineMetrics
 		var lines = new List<string>
 		{
 			$"{sample.Host} ({sample.Os})",
-			$"CPU: {sample.CpuLoad:F0}%{(sample.CpuTemp > 0 ? $" - {sample.CpuTemp:F0}°C" : "")}",
+			$"CPU: {sample.CpuLoad:F0}%{(sample.CpuTemp > 0 ? $" - {sample.CpuTemp:F0}°C" : "")}{(sample.CpuPower > 0 ? $" - {sample.CpuPower:F0}W" : "")}",
 			$"RAM: {sample.MemoryUsed:F1}/{sample.MemoryTotal:F1} GB"
 		};
 
 		if (sample.GpuTemp > 0 || sample.GpuLoad > 0)
 			lines.Add($"GPU: {sample.GpuLoad:F0}%{(sample.GpuTemp > 0 ? $" - {sample.GpuTemp:F0}°C" : "")}{(sample.GpuPower > 0 ? $" - {sample.GpuPower:F0}W" : "")}");
 
-		lines.Add($"Disk: {sample.DiskUsed:F0}/{sample.DiskTotal:F0} GB");
+		if (sample.Disks is { Count: > 0 } disks)
+			lines.AddRange(disks.Select(disk => $"Disk {disk.Name}: {disk.Used:F0}/{disk.Total:F0} GB"));
+		else
+			lines.Add($"Disk: {sample.DiskUsed:F0}/{sample.DiskTotal:F0} GB");
 		lines.Add($"Uptime: {Units.Elapsed(TimeSpan.FromSeconds(sample.Uptime))}");
 
 		return string.Join("\n", lines);
@@ -125,6 +132,109 @@ public static class MachineMetrics
 		}
 	}
 
+	/// Every disk as a fact. A key per disk, so the slow facts a source describes itself with stay flat
+	public static IEnumerable<KeyValuePair<string, string>> DiskFacts(MachineSample sample) =>
+		sample.Disks is { Count: > 0 } disks
+			? disks.Select(disk => new KeyValuePair<string, string>(DiskFactPrefix + disk.Name,
+				$"{disk.Used:F0}/{disk.Total:F0} GB · {disk.Mount}"))
+			: [new("disk", $"{sample.DiskUsed:F0}/{sample.DiskTotal:F0} GB")];
+
+	public const string DiskFactPrefix = "disk:";
+
+	private static readonly string[] IgnoredFilesystems = ["squashfs", "erofs", "iso9660", "udf", "overlay", "tmpfs", "ramfs"];
+	private static readonly string[] IgnoredMounts = ["/boot", "/efi", "/snap", "/var/lib/snapd", "/var/lib/flatpak", "/var/lib/docker", "/run", "/sys", "/proc"];
+
+	/// Mounted block-device filesystems. A device mounted more than once (btrfs subvolumes, bind mounts)
+	/// counts once, under its shortest mount point
+	private static List<DiskVolume> Disks()
+	{
+		var volumes = new List<DiskVolume>();
+
+		try
+		{
+			Dictionary<string, string> labels = DiskLabels();
+			var chosen = new Dictionary<string, (string Device, string Mount)>();
+
+			foreach (string line in File.ReadLines("/proc/self/mounts"))
+			{
+				string[] fields = line.Split(' ');
+				if (fields.Length < 3 || !fields[0].StartsWith("/dev/", StringComparison.Ordinal)) continue;
+				if (fields[0].StartsWith("/dev/loop", StringComparison.Ordinal) || fields[0].StartsWith("/dev/zram", StringComparison.Ordinal) ||
+					fields[0].StartsWith("/dev/ram", StringComparison.Ordinal)) continue;
+				if (IgnoredFilesystems.Contains(fields[2])) continue;
+
+				string mount = Unescape(fields[1]);
+				if (IgnoredMounts.Any(ignored => mount == ignored || mount.StartsWith(ignored + "/", StringComparison.Ordinal))) continue;
+
+				string device = Resolve(fields[0]);
+				if (!chosen.TryGetValue(device, out (string Device, string Mount) known) || mount.Length < known.Mount.Length)
+					chosen[device] = (fields[0], mount);
+			}
+
+			foreach ((string device, (string original, string mount)) in chosen)
+			{
+				DriveInfo drive;
+				try
+				{
+					drive = new DriveInfo(mount);
+					if (drive.TotalSize <= 0) continue;
+				}
+				catch (Exception)
+				{
+					continue;
+				}
+
+				string name = labels.TryGetValue(device, out string? label) ? label : Path.GetFileName(original);
+				double total = drive.TotalSize / 1024d / 1024 / 1024;
+				volumes.Add(new DiskVolume(name, mount, total - drive.AvailableFreeSpace / 1024d / 1024 / 1024, total));
+			}
+		}
+		catch (Exception) { }
+
+		// Keep names unique, they become fact keys
+		return [.. volumes
+			.OrderBy(volume => volume.Mount == "/" ? "" : volume.Mount, StringComparer.Ordinal)
+			.GroupBy(volume => volume.Name)
+			.SelectMany(group => group.Count() == 1
+				? group
+				: group.Select(volume => volume with { Name = $"{volume.Name} ({volume.Mount})" }))];
+	}
+
+	/// Filesystem labels keyed by the device they point to
+	private static Dictionary<string, string> DiskLabels()
+	{
+		var labels = new Dictionary<string, string>();
+
+		try
+		{
+			if (!Directory.Exists("/dev/disk/by-label")) return labels;
+
+			foreach (string link in Directory.EnumerateFileSystemEntries("/dev/disk/by-label"))
+				labels[Resolve(link)] = Unescape(Path.GetFileName(link));
+		}
+		catch (Exception) { }
+
+		return labels;
+	}
+
+	private static string Resolve(string path)
+	{
+		try
+		{
+			return File.ResolveLinkTarget(path, true)?.FullName ?? path;
+		}
+		catch (IOException)
+		{
+			return path;
+		}
+	}
+
+	/// Mount tables write a space as \040, udev writes it as \x20
+	private static string Unescape(string value) =>
+		Regex.Replace(value, @"\\(?:x([0-9a-fA-F]{2})|([0-7]{3}))", match => match.Groups[1].Success
+			? ((char)Convert.ToInt32(match.Groups[1].Value, 16)).ToString()
+			: ((char)Convert.ToInt32(match.Groups[2].Value, 8)).ToString());
+
 	private static long Uptime()
 	{
 		try
@@ -173,6 +283,80 @@ public static class MachineMetrics
 		}
 
 		return highest;
+	}
+
+	/// Package power. Sensors that report watts directly are used as is; energy counters (RAPL on Intel
+	/// and AMD, amd_energy) are differenced between samples. RAPL's energy_uj is root-only on recent
+	/// kernels, so without access (or a driver) this reads 0 and the sensor stays quiet
+	private static double CpuWatts()
+	{
+		try
+		{
+			foreach (string directory in HwmonDirectories(CpuHwmon))
+				if ((ReadNumber(Path.Combine(directory, "power1_input")) ?? ReadNumber(Path.Combine(directory, "power1_average"))) is { } microwatts and > 0)
+					return Math.Round(microwatts / 1_000_000, 1);
+
+			if (CpuEnergy() is not { } energy) return 0;
+
+			(long Ticks, double Microjoules) previous = _energy;
+			_energy = (Environment.TickCount64, energy.Microjoules);
+			if (previous.Ticks == 0 || _energy.Ticks <= previous.Ticks) return 0;
+
+			double delta = energy.Microjoules - previous.Microjoules;
+			if (delta < 0) delta += energy.Range;
+			if (delta < 0 || (energy.Range > 0 && delta > energy.Range)) return 0;
+
+			return Math.Round(delta / 1000 / (_energy.Ticks - previous.Ticks), 1);
+		}
+		catch (Exception)
+		{
+			return 0;
+		}
+	}
+
+	private static (double Microjoules, double Range)? CpuEnergy()
+	{
+		double total = 0;
+		double range = 0;
+		var found = false;
+
+		foreach (string directory in HwmonDirectories(["amd_energy"]))
+			foreach (string file in Directory.EnumerateFiles(directory, "energy*_label"))
+			{
+				if (!File.ReadAllText(file).Trim().StartsWith("Esocket", StringComparison.Ordinal)) continue;
+				if (ReadNumber(file.Replace("_label", "_input", StringComparison.Ordinal)) is not { } value) continue;
+
+				total += value;
+				found = true;
+			}
+
+		if (found) return (total, range);
+
+		if (!Directory.Exists("/sys/class/powercap")) return null;
+
+		foreach (string zone in Directory.EnumerateDirectories("/sys/class/powercap", "intel-rapl:?"))
+		{
+			string name = Path.Combine(zone, "name");
+			if (!File.Exists(name) || !File.ReadAllText(name).Trim().StartsWith("package", StringComparison.Ordinal)) continue;
+			if (ReadNumber(Path.Combine(zone, "energy_uj")) is not { } energy) continue;
+
+			total += energy;
+			range += ReadNumber(Path.Combine(zone, "max_energy_range_uj")) ?? 0;
+			found = true;
+		}
+
+		return found ? (total, range) : null;
+	}
+
+	private static IEnumerable<string> HwmonDirectories(string[] drivers)
+	{
+		if (!Directory.Exists("/sys/class/hwmon")) yield break;
+
+		foreach (string directory in Directory.EnumerateDirectories("/sys/class/hwmon"))
+		{
+			string name = Path.Combine(directory, "name");
+			if (File.Exists(name) && drivers.Contains(File.ReadAllText(name).Trim())) yield return directory;
+		}
 	}
 
 	private static double GpuWatts()

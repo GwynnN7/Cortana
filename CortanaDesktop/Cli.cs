@@ -331,7 +331,13 @@ internal static class Cli
 
 		if (metrics.GpuLoad > 0 || metrics.GpuTemp > 0) lines.Add(Bar("GPU", metrics.GpuLoad, metrics.GpuTemp));
 
-		lines.Add(Bar("Disk", Percent(metrics.DiskUsed, metrics.DiskTotal), 0, $"{metrics.DiskUsed:F0}/{metrics.DiskTotal:F0} GB"));
+		if (metrics.Disks is { Count: > 0 } disks)
+		{
+			int labelWidth = Math.Max(5, disks.Max(disk => disk.Name.Length));
+			lines.AddRange(disks.Select(disk => Bar(disk.Name, Percent(disk.Used, disk.Total), 0, $"{disk.Used:F0}/{disk.Total:F0} GB", labelWidth)));
+		}
+		else
+			lines.Add(Bar("Disk", Percent(metrics.DiskUsed, metrics.DiskTotal), 0, $"{metrics.DiskUsed:F0}/{metrics.DiskTotal:F0} GB"));
 		lines.Add("");
 		lines.Add($"{Dim}up {TimeSpan.FromSeconds(metrics.Uptime):d\\d\\ hh\\:mm}{Reset}");
 
@@ -340,7 +346,7 @@ internal static class Cli
 
 	private static double Percent(double used, double total) => total > 0 ? used / total * 100 : 0;
 
-	private static string Bar(string label, double percent, double temperature, string? detail = null)
+	private static string Bar(string label, double percent, double temperature, string? detail = null, int labelWidth = 5)
 	{
 		const int width = 24;
 		var filled = (int)Math.Round(Math.Clamp(percent, 0, 100) / 100 * width);
@@ -352,7 +358,7 @@ internal static class Cli
 		string heat = temperature >= 85 ? Bad : temperature >= 65 ? Hot : Muted;
 		string trailing = temperatureText.Length == 0 ? "" : $"{heat}{temperatureText}{Reset}";
 
-		return $"{Muted}{label,-5}{Reset} {colour}{new string('█', filled)}{Dim}{new string('░', width - filled)}{Reset} {right,-14}{trailing}";
+		return $"{Muted}{label.PadRight(labelWidth)}{Reset} {colour}{new string('█', filled)}{Dim}{new string('░', width - filled)}{Reset} {right,-14}{trailing}";
 	}
 
 	private static string Strip(string value)

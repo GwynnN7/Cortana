@@ -19,14 +19,14 @@ public sealed class MetricsService(Fabric fabric)
 		["disk"] = sample.DiskTotal > 0 ? Math.Round(sample.DiskUsed / sample.DiskTotal * 100, 1) : 0
 	};
 
-	public static Dictionary<string, string> Facts(MachineSample sample) => new()
-	{
-		["name"] = sample.Host,
-		["os"] = sample.Os,
-		["memory"] = $"{sample.MemoryUsed:F1}/{sample.MemoryTotal:F1} GB",
-		["disk"] = $"{sample.DiskUsed:F0}/{sample.DiskTotal:F0} GB",
-		["uptime"] = Units.Elapsed(TimeSpan.FromSeconds(sample.Uptime))
-	};
+	public static Dictionary<string, string> Facts(MachineSample sample) => new(
+	[
+		new("name", sample.Host),
+		new("os", sample.Os),
+		new("memory", $"{sample.MemoryUsed:F1}/{sample.MemoryTotal:F1} GB"),
+		.. MachineMetrics.DiskFacts(sample),
+		new("uptime", Units.Elapsed(TimeSpan.FromSeconds(sample.Uptime)))
+	]);
 
 	private void Publish(MachineSample sample)
 	{

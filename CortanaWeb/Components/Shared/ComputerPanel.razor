@@ -76,14 +76,10 @@
                         <input type="text" @bind="_argument" @bind:event="oninput" maxlength="@tile.MaxLength"/>
                     </label>
                 }
-                else
-                {
-                    <p>@tile.Confirmation</p>
-                }
                 <div class="btn-row">
-                    <button type="submit" class="btn @(tile.Confirmation is null ? "" : "btn-off")"
+                    <button type="submit" class="btn"
                             disabled="@(!CanRun(tile) || (tile.ArgumentRequired && string.IsNullOrWhiteSpace(_argument)))">
-                        @(tile.Confirmation is null ? "Run" : "Confirm")
+                        Run
                     </button>
                 </div>
             </form>
@@ -96,15 +92,14 @@
 
     private sealed record CommandTile(string Id, string Label, string Icon, ComputerCommand Command,
         string Argument = "", string? ArgumentLabel = null, bool ArgumentRequired = true, int? MaxLength = null,
-        string? Confirmation = null, bool RequiresCapability = false);
+        bool RequiresCapability = false);
 
     private static readonly CommandTile[] Tiles =
     [
-        new("shutdown", "Shutdown", "🛑", ComputerCommand.Shutdown, Confirmation: "Shut down the PC?"),
-        new("reboot", "Reboot", "🔄", ComputerCommand.Reboot, Confirmation: "Restart the PC?"),
-        new("suspend", "Suspend", "🌙", ComputerCommand.Suspend, Confirmation: "Suspend the PC?"),
-        new("other-os", "Boot into other OS", "💻", ComputerCommand.BootIntoOtherOperatingSystem,
-            Confirmation: "Restart the PC into the other operating system?"),
+        new("shutdown", "Shutdown", "🛑", ComputerCommand.Shutdown),
+        new("reboot", "Reboot", "🔄", ComputerCommand.Reboot),
+        new("suspend", "Suspend", "🌙", ComputerCommand.Suspend),
+        new("other-os", "Boot into other OS", "💻", ComputerCommand.BootIntoOtherOperatingSystem),
         new("keep-awake", "Keep awake", "☀️", ComputerCommand.KeepAwake, Argument: "On", RequiresCapability: true),
         new("allow-idle", "Allow idle", "🛌", ComputerCommand.KeepAwake, Argument: "Off", RequiresCapability: true),
         new("notify", "Notify", "🔔", ComputerCommand.Notify, ArgumentLabel: "Message"),
@@ -192,7 +187,7 @@
     private Task Select(CommandTile tile)
     {
         if (!CanRun(tile)) return Task.CompletedTask;
-        if (tile.ArgumentLabel is null && tile.Confirmation is null) return Run(tile, tile.Argument);
+        if (tile.ArgumentLabel is null) return Run(tile, tile.Argument);
 
         _argument = "";
         _pending = tile;

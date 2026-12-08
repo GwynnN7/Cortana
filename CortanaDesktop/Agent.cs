@@ -167,24 +167,25 @@ internal static class Agent
 		if (await keepAwake) capabilities = [.. capabilities, nameof(ComputerCommand.KeepAwake)];
 
 		return new SourceHello(Wire.Hello, Wire.Magic, Wire.Version, SourceIds.Computer, SourceKind.Computer,
-			[DeviceIds.Computer], ["cpu", "cpu_temp", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked"],
+			[DeviceIds.Computer], ["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked"],
 			Facts(MachineMetrics.Collect()), capabilities);
 	}
 
 	/// The slow things that describe this machine rather than measure it
-	private static Dictionary<string, string> Facts(MachineSample sample) => new()
-	{
-		["name"] = sample.Host,
-		["os"] = sample.Os,
-		["memory"] = $"{sample.MemoryUsed:F1}/{sample.MemoryTotal:F1} GB",
-		["disk"] = $"{sample.DiskUsed:F0}/{sample.DiskTotal:F0} GB",
-		["uptime"] = Units.Elapsed(TimeSpan.FromSeconds(sample.Uptime))
-	};
+	private static Dictionary<string, string> Facts(MachineSample sample) => new(
+	[
+		new("name", sample.Host),
+		new("os", sample.Os),
+		new("memory", $"{sample.MemoryUsed:F1}/{sample.MemoryTotal:F1} GB"),
+		.. MachineMetrics.DiskFacts(sample),
+		new("uptime", Units.Elapsed(TimeSpan.FromSeconds(sample.Uptime)))
+	]);
 
 	private static Dictionary<string, double> Readings(MachineSample sample) => new()
 	{
 		["cpu"] = Math.Round(sample.CpuLoad, 1),
 		["cpu_temp"] = Math.Round(sample.CpuTemp, 1),
+		["cpu_power"] = Math.Round(sample.CpuPower, 1),
 		["gpu"] = Math.Round(sample.GpuLoad, 1),
 		["gpu_temp"] = Math.Round(sample.GpuTemp, 1),
 		["gpu_power"] = Math.Round(sample.GpuPower, 1),

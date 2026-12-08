@@ -13,4 +13,9 @@ public sealed record MachineSample(
 	double DiskUsed,
 	double DiskTotal,
 	long Uptime,
-	double GpuPower = 0);
+	double GpuPower = 0,
+	double CpuPower = 0,
+	IReadOnlyList<DiskVolume>? Disks = null);
+
+/// One mounted disk, named by its filesystem label when it has one, otherwise by its device
+public sealed record DiskVolume(string Name, string Mount, double Used, double Total);

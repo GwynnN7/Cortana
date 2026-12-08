@@ -67,11 +67,17 @@
     private static readonly (string Key, string Label)[] SystemFields =
         [("os", "OS"), ("uptime", "Uptime"), ("memory", "Memory"), ("disk", "Disk")];
 
+    private const string DiskPrefix = "disk:";
+
+    /// Every disk a machine reports is its own fact, named by label or device
     private static IReadOnlyList<(string Label, string Value)> SystemFacts(SourceView source) =>
         [.. from field in SystemFields
             let fact = source.Facts.FirstOrDefault(entry => entry.Key == field.Key)
             where fact is { Value.Length: > 0 }
-            select (field.Label, fact!.Value)];
+            select (field.Label, fact!.Value),
+         .. from fact in source.Facts
+            where fact.Key.StartsWith(DiskPrefix, StringComparison.Ordinal) && fact.Value.Length > 0
+            select ($"Disk {fact.Key[DiskPrefix.Length..]}", fact.Value)];
 
     private static string Describe(DesktopActivity activity) => activity switch
     {
