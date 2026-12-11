@@ -11,14 +11,13 @@ struct Output {
   const char* channel;
   gpio_num_t pin;
   bool activeHigh;
-  unsigned int pulseMs;
 };
 
 constexpr std::array<Output, 4> configuredOutputs = {{
-  {"relay1", GPIO_NUM_25, false, 0},
-  {"relay2", GPIO_NUM_26, false, 0},
-  {"relay3", GPIO_NUM_27, false, 0},
-  {"relay4", GPIO_NUM_33, false, 0},
+  {"relay1", GPIO_NUM_25, false},
+  {"relay2", GPIO_NUM_26, false},
+  {"relay3", GPIO_NUM_27, false},
+  {"relay4", GPIO_NUM_33, false},
 }};
 
 #ifndef CORTANA_SOURCE_ID
@@ -54,17 +53,7 @@ void announce()
   hello["capabilities"].to<JsonArray>().add("OutputAcknowledgements");
 
   JsonArray outputs = hello["outputs"].to<JsonArray>();
-  JsonArray pulses = hello["pulseOutputs"].to<JsonArray>();
-  JsonArray pulseOnly = hello["pulseOnlyOutputs"].to<JsonArray>();
-  for (const Output& output : configuredOutputs)
-  {
-    outputs.add(output.channel);
-    if (output.pulseMs > 0)
-    {
-      pulses.add(output.channel);
-      pulseOnly.add(output.channel);
-    }
-  }
+  for (const Output& output : configuredOutputs) outputs.add(output.channel);
   send(hello);
 }
 
@@ -76,35 +65,15 @@ void handleCommand()
       strcmp(command["id"] | "", CORTANA_SOURCE_ID) != 0) return;
 
   const char* channel = command["device"] | "";
-  const bool pulse = command["pulse"] | false;
   const char* error = "Unknown output";
 
   for (const Output& output : configuredOutputs)
   {
     if (strcmp(channel, output.channel) != 0) continue;
 
-    if (pulse)
-    {
-      if (output.pulseMs == 0 || output.pulseMs > 1000)
-      {
-        error = "Pulse is unavailable on this output";
-        break;
-      }
-      const bool raised = writeOutput(output, true);
-      if (raised) delay(output.pulseMs);
-      const bool released = writeOutput(output, false);
-      error = !released ? "Could not release the output" : !raised ? "Could not activate the output" : nullptr;
-    }
-    else if (output.pulseMs > 0)
-    {
-      error = "This output only accepts pulses";
-    }
-    else
-    {
-      const char* state = command["state"] | "";
-      const bool on = strcmp(state, "On") == 0;
-      error = (on || strcmp(state, "Off") == 0) && writeOutput(output, on) ? nullptr : "Could not set the output";
-    }
+    const char* state = command["state"] | "";
+    const bool on = strcmp(state, "On") == 0;
+    error = (on || strcmp(state, "Off") == 0) && writeOutput(output, on) ? nullptr : "Could not set the output";
     break;
   }
 

@@ -367,15 +367,24 @@ else
                             <optgroup label="@SourceName(source.Key)">
                                 @foreach (ChannelView channel in source.Where(channel => !_picked.Contains(new ChannelRef(channel.Source, channel.Channel))))
                                 {
-                                    <option value="@($"{channel.Source}/{channel.Channel}")">@channel.Channel @(channel.Registered ? $"· {channel.RegisteredAs}" : "")</option>
+                                    <option value="@($"{channel.Source}/{channel.Channel}")">
+                                        @channel.Channel @(channel.Registered ? $"· {channel.RegisteredAs}" : "")
+                                    </option>
                                 }
                             </optgroup>
                         }
                     </select>
                 </label>
+                @if (_pulse)
+                {
+                    <label>Pulse duration (ms)
+                        <input type="number" min="@VirtualDevice.MinPulseDurationMs" max="@VirtualDevice.MaxPulseDurationMs"
+                               @bind="_pulseDurationMs" @bind:event="oninput"/>
+                    </label>
+                }
             </div>
             <p class="section-hint" id="device-output-help">
-                @(_pulse ? "Pulse briefly activates one output to change the device state." : "Switch keeps the selected outputs active while the device is on.")
+                @(_pulse ? "Pulse turns one output on for the configured duration, then turns it off." : "Switch keeps the selected outputs active while the device is on.")
             </p>
             @foreach (ChannelRef output in _picked)
             {
@@ -389,15 +398,19 @@ else
             {
                 <p class="device-editor-error" role="alert">Remove extra outputs to use Pulse mode.</p>
             }
+            @if (_pulse && !ValidPulseDuration)
+            {
+                <p class="device-editor-error" role="alert">Enter a pulse duration from @VirtualDevice.MinPulseDurationMs to @VirtualDevice.MaxPulseDurationMs ms.</p>
+            }
         </fieldset>
 
         <fieldset class="device-settings" disabled="@_busy">
             <legend>Status</legend>
             <div class="hardware-fields">
                 <label>Status source
-                    <select @bind="_statusSensor" aria-describedby="device-status-help">
+                    <select @bind="_statusSensor" @bind:after="ResetNumericStatus" aria-describedby="device-status-help">
                         <option value="">Last known state</option>
-                        @foreach (VirtualSensor sensor in _registered.Sensors.Where(sensor => sensor.Kind == ReadingKind.Boolean))
+                        @foreach (VirtualSensor sensor in _registered.Sensors.OrderBy(sensor => sensor.Name, StringComparer.OrdinalIgnoreCase))
                         {
                             <option value="@sensor.Id">@sensor.Name</option>
                         }
@@ -407,7 +420,19 @@ else
                         }
                     </select>
                 </label>
-                @if (_pulse && _statusSensor.Length == 0)
+                @if (NumericStatusSensor is { } numeric)
+                {
+                    <label>On when the reading is
+                        <select @bind="_statusComparison">
+                            <option value="at-or-above">At or above the threshold</option>
+                            <option value="below">Below the threshold</option>
+                        </select>
+                    </label>
+                    <label>@(string.IsNullOrWhiteSpace(numeric.Unit) ? "Threshold" : $"Threshold ({numeric.Unit.Trim()})")
+                        <input type="number" step="any" @bind="_statusThreshold" @bind:event="oninput"/>
+                    </label>
+                }
+                else if (_pulse && _statusSensor.Length == 0)
                 {
                     <label>Current device state
                         <select @bind="_initialPulseState">
@@ -418,7 +443,7 @@ else
                     </label>
                 }
             </div>
-            <p class="section-hint" id="device-status-help">Choose an On/Off sensor or a composite to report the device’s state.</p>
+            <p class="section-hint" id="device-status-help">Choose a sensor or composite to report the device’s state.</p>
             <label class="inline-check"><input type="checkbox" @bind="_inStatus"/> Show in status line</label>
         </fieldset>
 
@@ -466,7 +491,8 @@ else
         {
             <p role="alert">@error</p>
         }
-        <button class="btn btn-primary" disabled="@(_busy || _name.Trim().Length == 0 || _picked.Count == 0 || (_pulse && _picked.Count > 1))" @onclick="SaveDevice">
+        <button class="btn btn-primary" disabled="@(_busy || _name.Trim().Length == 0 || _picked.Count == 0
+                || (_pulse && (_picked.Count > 1 || !ValidPulseDuration)) || (NumericStatusSensor is not null && _statusThreshold is null))" @onclick="SaveDevice">
             @(_editing is null ? "Create" : "Save")
         </button>
         <button class="btn btn-ghost" disabled="@_busy" @onclick="Close">Cancel</button>
@@ -726,7 +752,11 @@ else
     private readonly List<ChannelRef> _picked = [];
     private VirtualDevice? _deviceDraft;
     private bool _pulse;
+    private int? _pulseDurationMs = VirtualDevice.DefaultPulseDurationMs;
+    private bool ValidPulseDuration => _pulseDurationMs is >= VirtualDevice.MinPulseDurationMs and <= VirtualDevice.MaxPulseDurationMs;
     private string _statusSensor = "";
+    private string _statusComparison = "at-or-above";
+    private double? _statusThreshold;
     private string _initialPulseState = "";
     private string _offDevice = "";
     private int _offDelay;
@@ -804,7 +834,9 @@ else
         _picked.Clear();
         _deviceDraft = null;
         _pulse = false;
+        _pulseDurationMs = VirtualDevice.DefaultPulseDurationMs;
         _statusSensor = "";
+        ResetNumericStatus();
         _initialPulseState = "";
         _offDevice = "";
         _offDelay = 0;
@@ -864,6 +896,15 @@ else
     {
         _picked.Clear();
         _channel = Available(false).FirstOrDefault()?.Channel ?? "";
+    }
+
+    private VirtualSensor? NumericStatusSensor => _registered.Sensors.FirstOrDefault(sensor =>
+        sensor.Kind == ReadingKind.Number && SameSource(sensor.Id, _statusSensor));
+
+    private void ResetNumericStatus()
+    {
+        _statusThreshold = null;
+        _statusComparison = "at-or-above";
     }
 
     private void PickOutput(string? value)
@@ -976,7 +1017,10 @@ else
         _deviceDraft = device with { Channels = [.. device.Channels] };
         _picked.AddRange(_deviceDraft.Channels);
         _pulse = device.Pulse;
+        _pulseDurationMs = device.PulseDurationMs;
         _statusSensor = device.StatusSensor ?? "";
+        _statusThreshold = device.NumericStatus?.Threshold;
+        _statusComparison = device.NumericStatus?.OnBelow == true ? "below" : "at-or-above";
         _offDevice = device.OffDependency?.Device ?? "";
         _offDelay = device.OffDependency?.DelaySeconds ?? 0;
     }
@@ -1097,7 +1141,10 @@ else
             IconOff = _iconLow.Trim(),
             InStatus = _inStatus,
             Pulse = _pulse,
+            PulseDurationMs = _pulseDurationMs ?? VirtualDevice.DefaultPulseDurationMs,
             StatusSensor = _statusSensor.Length == 0 ? null : _statusSensor,
+            NumericStatus = NumericStatusSensor is not null && _statusThreshold is { } threshold
+                ? new NumericStatusRule(threshold, _statusComparison == "below") : null,
             InitialPulseState = initial,
             OffDependency = _offDevice.Length == 0 ? null : new DeviceOffDependency(_offDevice, _offDelay)
         }));

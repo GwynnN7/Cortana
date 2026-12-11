@@ -84,15 +84,12 @@ public sealed class ConnectionServer(DesktopComputerEndpoint desktop, StationSou
 
 			peer.Send(JsonSerializer.Serialize(new SourceWelcome(Wire.Welcome, true, "announced", TypedFacts: true), CortanaEnvironment.WireJson));
 			bool isStation = hello.Kind == SourceKind.Station;
-			string[] pulseOutputs = isStation
-				? [.. hello.Outputs.Intersect(hello.PulseOutputs ?? [], StringComparer.OrdinalIgnoreCase)] : [];
-			string[] pulseOnlyOutputs = [.. pulseOutputs.Intersect(hello.PulseOnlyOutputs ?? [], StringComparer.OrdinalIgnoreCase)];
 			bool acknowledgesOutputs = isStation
 				&& hello.Capabilities?.Contains(Wire.OutputAcknowledgements, StringComparer.OrdinalIgnoreCase) == true;
 			void Announce()
 			{
 				fabric.Announce(new SourceDescriptor(hello.Source, hello.Kind,
-					hello.Kind == SourceKind.Computer ? [] : hello.Outputs, hello.Inputs, pulseOutputs, pulseOnlyOutputs));
+					hello.Kind == SourceKind.Computer ? [] : hello.Outputs, hello.Inputs));
 				fabric.Describe(hello.Source, hello.Facts);
 			}
 
@@ -100,7 +97,7 @@ public sealed class ConnectionServer(DesktopComputerEndpoint desktop, StationSou
 			token.ThrowIfCancellationRequested();
 			Task session = hello.Kind == SourceKind.Computer
 				? desktop.Bind(peer, hello, Announce, token)
-				: station.Bind(peer, hello.Source, Announce, token, pulseOutputs, acknowledgesOutputs);
+				: station.Bind(peer, hello.Source, Announce, token, acknowledgesOutputs);
 
 			bound = true;
 			if (waitForPeer) await session;

@@ -13,7 +13,7 @@
         <button class="btn btn-on" disabled="@(_busy || UnknownPulse || View?.PulsePending == true)" @onclick="() => Switch(SwitchAction.On)">On</button>
         <button class="btn btn-off" disabled="@(_busy || UnknownPulse || View?.PulsePending == true)" @onclick="() => Switch(SwitchAction.Off)">Off</button>
     </div>
-    <button class="btn btn-block" disabled="@(_busy || View?.PulsePending == true)" @onclick="() => Switch(SwitchAction.Toggle)">@(View?.Pulse == true && UnknownPulse ? "Press" : "Toggle")</button>
+    <button class="btn btn-block" disabled="@(_busy || View?.PulsePending == true)" @onclick="() => Switch(SwitchAction.Toggle)">@(View?.Pulse == true ? "Press" : "Toggle")</button>
 </article>
 
 @code {

@@ -138,9 +138,7 @@ public sealed class Fabric
 			bool changed = !_sources.TryGetValue(source.Id, out SourceDescriptor? existing)
 				|| existing.Kind != source.Kind
 				|| !existing.Outputs.SequenceEqual(source.Outputs, StringComparer.OrdinalIgnoreCase)
-				|| !existing.Inputs.SequenceEqual(source.Inputs, StringComparer.OrdinalIgnoreCase)
-				|| !(existing.PulseOutputs ?? []).SequenceEqual(source.PulseOutputs ?? [], StringComparer.OrdinalIgnoreCase)
-				|| !(existing.PulseOnlyOutputs ?? []).SequenceEqual(source.PulseOnlyOutputs ?? [], StringComparer.OrdinalIgnoreCase);
+				|| !existing.Inputs.SequenceEqual(source.Inputs, StringComparer.OrdinalIgnoreCase);
 
 			_sources[source.Id] = source;
 			_seen[source.Id] = DateTimeOffset.Now;
@@ -351,12 +349,19 @@ public sealed class Fabric
 
 			if (device.Pulse && device.Channels.Count != 1)
 				return Result.Fail<VirtualDevice>("A pulse device needs exactly one output");
+			if (device.Pulse && device.PulseDurationMs is < VirtualDevice.MinPulseDurationMs or > VirtualDevice.MaxPulseDurationMs)
+				return Result.Fail<VirtualDevice>($"Pulse duration must be between {VirtualDevice.MinPulseDurationMs} and {VirtualDevice.MaxPulseDurationMs} ms");
 			if (device.InitialPulseState is { } initial && !Enum.IsDefined(initial))
 				return Result.Fail<VirtualDevice>("Choose a valid initial pulse state");
 			if (device.InitialPulseState is not null && (!device.Pulse || device.StatusSensor is not null))
 				return Result.Fail<VirtualDevice>("An initial pulse state applies to a pulse device without a status sensor");
-			if (device.StatusSensor is { } sensor && !IsBooleanSensor(sensor))
-				return Result.Fail<VirtualDevice>("Choose a registered Boolean sensor for the status source");
+			ReadingKind? statusKind = device.StatusSensor is { } sensor ? SensorKind(sensor) : null;
+			if (device.StatusSensor is not null && statusKind is not (ReadingKind.Boolean or ReadingKind.Number))
+				return Result.Fail<VirtualDevice>("Choose a registered sensor for the status source");
+			if (statusKind == ReadingKind.Number && (device.NumericStatus is not { } rule || !double.IsFinite(rule.Threshold)))
+				return Result.Fail<VirtualDevice>("Enter a finite threshold for the numeric status sensor");
+			if (statusKind != ReadingKind.Number && device.NumericStatus is not null)
+				return Result.Fail<VirtualDevice>("A threshold requires a numeric status sensor");
 
 			if (device.OffDependency is { } dependency)
 			{
@@ -375,7 +380,9 @@ public sealed class Fabric
 
 			VirtualDevice? previous = _devices.FirstOrDefault(entry => Same(entry.Id, device.Id));
 			bool changedOutput = previous is null || previous.Pulse != device.Pulse
-				|| !Same(previous.StatusSensor, device.StatusSensor) || !previous.Channels.SequenceEqual(device.Channels);
+				|| previous.PulseDurationMs != device.PulseDurationMs
+				|| !Same(previous.StatusSensor, device.StatusSensor) || previous.NumericStatus != device.NumericStatus
+				|| !previous.Channels.SequenceEqual(device.Channels);
 			PowerState? oldEstimate = _states.TryGetValue(PulseKey(device.Id), out PowerState estimate) ? estimate : null;
 			bool updateEstimate = device.InitialPulseState is not null || (changedOutput && oldEstimate is not null);
 			if (updateEstimate && !SetPulseEstimate(device.Id, device.InitialPulseState))
@@ -396,9 +403,9 @@ public sealed class Fabric
 		}
 	}
 
-	private bool IsBooleanSensor(string id) =>
-		_sensors.Any(sensor => Same(sensor.Id, id) && sensor.Kind == ReadingKind.Boolean)
-		|| _composites.Any(sensor => Same(sensor.Id, id));
+	private ReadingKind? SensorKind(string id) =>
+		_sensors.FirstOrDefault(sensor => Same(sensor.Id, id))?.Kind
+		?? (_composites.Any(sensor => Same(sensor.Id, id)) ? ReadingKind.Boolean : null);
 
 	public Result<VirtualSensor> Register(VirtualSensor sensor)
 	{
@@ -414,8 +421,9 @@ public sealed class Fabric
 			if (!source.Inputs.Contains(sensor.Channel, StringComparer.OrdinalIgnoreCase))
 				return Result.Fail<VirtualSensor>($"'{sensor.Source}' has no input called '{sensor.Channel}'");
 
-			if (sensor.Kind != ReadingKind.Boolean && _devices.Any(device => Same(device.StatusSensor, sensor.Id)))
-				return Result.Fail<VirtualSensor>("This status sensor must stay Boolean");
+			if (_devices.Any(device => Same(device.StatusSensor, sensor.Id)
+				&& sensor.Kind != (device.NumericStatus is null ? ReadingKind.Boolean : ReadingKind.Number)))
+				return Result.Fail<VirtualSensor>("This sensor's reading type is used by a device status source");
 
 			if (_composites.Any(entry => entry.Id.Equals(sensor.Id, StringComparison.OrdinalIgnoreCase)))
 				return Result.Fail<VirtualSensor>($"'{sensor.Id}' is already a composite");
@@ -519,9 +527,16 @@ public sealed class Fabric
 	{
 		if (device.StatusSensor is { } sensor)
 		{
-			if (!IsBooleanSensor(sensor) || ReadSensor(sensor) is not { } reading)
+			if (ReadSensor(sensor) is not { } reading || !double.IsFinite(reading.Value))
 				return (PowerState.Off, true, "Status sensor unavailable");
-			return (reading.Value >= 0.5 ? PowerState.On : PowerState.Off, false, null);
+			bool? on = (SensorKind(sensor), device.NumericStatus) switch
+			{
+				(ReadingKind.Boolean, null) => reading.Value >= 0.5,
+				(ReadingKind.Number, { OnBelow: true } rule) => reading.Value < rule.Threshold,
+				(ReadingKind.Number, { } rule) => reading.Value >= rule.Threshold,
+				_ => null
+			};
+			return (on == true ? PowerState.On : PowerState.Off, on is null, on is null ? "Status rule unavailable" : null);
 		}
 
 		if (device.Pulse)
@@ -537,6 +552,43 @@ public sealed class Fabric
 	}
 
 	private static string PulseKey(string id) => $"pulse/{id}";
+	private static string ReleaseKey(string output) => $"pulse-release/{output}";
+
+	public bool HasPulseRelease(string output)
+	{
+		lock (_gate) return _states.ContainsKey(ReleaseKey(output));
+	}
+
+	public IReadOnlyList<ChannelRef> PendingPulseReleases()
+	{
+		lock (_gate)
+			return [.. _sources.Values.Where(source => _seen.ContainsKey(source.Id))
+				.SelectMany(source => source.Outputs.Where(channel => _states.ContainsKey(ReleaseKey($"{source.Id}/{channel}")))
+					.Select(channel => new ChannelRef(source.Id, channel)))];
+	}
+
+	public bool PreparePulse(ChannelRef output, HashSet<string> outputs)
+	{
+		lock (_gate)
+		{
+			string release = ReleaseKey($"{output.Source}/{output.Channel}");
+			var next = new Dictionary<string, PowerState>(_states, StringComparer.OrdinalIgnoreCase) { [release] = PowerState.Off };
+			ClearPulseEstimates(next, outputs);
+			if (!repository.SaveChannels(next)) return false;
+			_states[release] = PowerState.Off;
+			ClearPulseEstimates(_states, outputs);
+			_uncertain.UnionWith(outputs);
+			return true;
+		}
+	}
+
+	private bool ClearPulseEstimates(Dictionary<string, PowerState> states, HashSet<string> outputs)
+	{
+		bool changed = false;
+		foreach (VirtualDevice device in _devices.Where(device => device.Pulse && Keys(device.Id).Any(outputs.Contains)))
+			changed |= states.Remove(PulseKey(device.Id));
+		return changed;
+	}
 
 	public bool SetPulseEstimate(string id, PowerState? estimate)
 	{
@@ -577,7 +629,7 @@ public sealed class Fabric
 
 	/// Writes straight to the outputs and reports every device whose belief moved with them
 	public (IReadOnlyList<(string Device, PowerState State)> Changed, bool Saved) ReconcileChannels(
-		IReadOnlyList<ChannelRef> confirmed, PowerState state, IReadOnlyList<ChannelRef> uncertain)
+		IReadOnlyList<ChannelRef> confirmed, PowerState state, IReadOnlyList<ChannelRef> uncertain, ChannelRef? released = null)
 	{
 		lock (_gate)
 		{
@@ -597,9 +649,12 @@ public sealed class Fabric
 				touched.Add(key);
 			}
 
-			return (
-				[.. _devices.Where(device => Keys(device.Id).Any(touched.Contains)).Select(device => (device.Id, Believed(device.Id)))],
-				confirmed.Count == 0 || repository.SaveChannels(_states));
+			bool estimateChanged = ClearPulseEstimates(_states, touched);
+			string? release = released is null ? null : ReleaseKey($"{released.Source}/{released.Channel}");
+			bool releaseChanged = release is not null && _states.Remove(release);
+			bool saved = confirmed.Count == 0 && !estimateChanged && !releaseChanged || repository.SaveChannels(_states);
+			if (!saved && releaseChanged) _states[release!] = PowerState.Off;
+			return ([.. _devices.Where(device => Keys(device.Id).Any(touched.Contains)).Select(device => (device.Id, Believed(device.Id)))], saved);
 		}
 	}
 

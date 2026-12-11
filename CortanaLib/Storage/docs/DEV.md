@@ -35,7 +35,7 @@ Web / bots / CLI ─── HTTP ────┤
 | Area | Behavior to preserve |
 |---|---|
 | Fabric | A channel is identified by source **and** channel name. A device can span channels and channels can have aliases. Any active channel makes the group read On. Stable registration IDs connect history, warnings and binds. |
-| Devices | Switch state tracks the last confirmed output write. Pulse state follows a selected sensor or the stored estimate. The GPIO returns to idle after each pulse. An Off dependency receives the first Off request, and the parent switches off after the configured delay even if that request fails. |
+| Devices | Switch sends the requested output state. Pulse sends On, waits for its configured duration, then sends Off. A pending release is saved before pressing and retried after reconnect if needed. Registrations can share outputs and choose their own mode and status sensor. An Off dependency receives the first Off request, and the parent switches off after the configured delay even if that request fails. |
 | Desktop | The agent announces and sends `desktop_connected` as a normal Boolean reading. The shared sensor option **Report Off when unavailable** lets any registered On/Off sensor read Off without a sample, including after its source disconnects. Desktop commands are independent of device registrations. |
 | Presence | Motion can start presence. The desktop can sustain existing presence. A missing idle marker is unknown. A disconnected source loses its readings. |
 | Automation | A serialized evaluation applies binds. The one-second tick handles expiries. Manual holds, sleep and fullscreen activity affect decisions. Warning rules use separate firing and clearing margins. |

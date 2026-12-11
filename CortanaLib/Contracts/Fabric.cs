@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CortanaLib.Primitives;
 
 namespace CortanaLib.Contracts;
@@ -42,13 +43,13 @@ public sealed record SourceDescriptor(
 	string Id,
 	SourceKind Kind,
 	IReadOnlyList<string> Outputs,
-	IReadOnlyList<string> Inputs,
-	IReadOnlyList<string>? PulseOutputs = null,
-	IReadOnlyList<string>? PulseOnlyOutputs = null);
+	IReadOnlyList<string> Inputs);
 
 public sealed record ChannelRef(string Source, string Channel);
 
 public sealed record DeviceOffDependency(string Device, int DelaySeconds);
+
+public sealed record NumericStatusRule([property: JsonRequired] double Threshold, bool OnBelow = false);
 
 public sealed record VirtualDevice(
 	string Id,
@@ -60,7 +61,14 @@ public sealed record VirtualDevice(
 	bool InStatus = false,
 	string? StatusSensor = null,
 	PowerState? InitialPulseState = null,
-	DeviceOffDependency? OffDependency = null);
+	DeviceOffDependency? OffDependency = null,
+	NumericStatusRule? NumericStatus = null,
+	int PulseDurationMs = VirtualDevice.DefaultPulseDurationMs)
+{
+	public const int DefaultPulseDurationMs = 100;
+	public const int MinPulseDurationMs = 1;
+	public const int MaxPulseDurationMs = 10_000;
+}
 
 public sealed record VirtualSensor(
 	string Id,

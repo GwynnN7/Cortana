@@ -96,6 +96,7 @@ internal static class FeatureModules
 	private sealed class FabricModule(IServiceProvider services) : IKernelModule
 	{
 		private readonly List<Task> _workers = [];
+		private CancellationTokenSource? _listenerStop;
 		private bool _restored;
 
 		public string Id => ModuleIds.Fabric;
@@ -117,7 +118,9 @@ internal static class FeatureModules
 			fabric.Seed(FabricDefaults.Sources, FabricDefaults.Registered);
 			SourceDescriptor pi = FabricDefaults.Sources.Single(source => source.Id == SourceIds.Raspberry);
 			fabric.Announce(pi with { Outputs = services.GetRequiredService<GpioDeviceController>().Channels });
-			_workers.Add(services.GetRequiredService<ConnectionServer>().Listen(lifetime));
+			// Keep the hardware connection alive during module drain so an active pulse can release its output.
+			_listenerStop = new CancellationTokenSource();
+			_workers.Add(services.GetRequiredService<ConnectionServer>().Listen(_listenerStop.Token));
 			foreach (SourceDescriptor source in fabric.Sources.Where(source => source.Kind == SourceKind.Host))
 				fabric.Touch(source.Id);
 			if (!_restored)
@@ -126,6 +129,7 @@ internal static class FeatureModules
 				_restored = true;
 			}
 			_workers.Add(services.GetRequiredService<MetricsService>().Run(lifetime));
+			_workers.Add(services.GetRequiredService<DeviceService>().RecoverPulseReleases(lifetime));
 			return Task.CompletedTask;
 		}
 
@@ -134,11 +138,14 @@ internal static class FeatureModules
 			try
 			{
 				if (_restored) await services.GetRequiredService<DeviceService>().CancelPendingOff();
+				_listenerStop?.Cancel();
 				await Task.WhenAll(_workers);
 			}
 			catch (OperationCanceledException) { }
 			finally
 			{
+				_listenerStop?.Dispose();
+				_listenerStop = null;
 				_workers.Clear();
 				services.GetRequiredService<Fabric>().ClearLiveReadings();
 				services.GetRequiredService<IEventBus>().Publish(new SensorAvailabilityChanged(false, DateTimeOffset.Now));

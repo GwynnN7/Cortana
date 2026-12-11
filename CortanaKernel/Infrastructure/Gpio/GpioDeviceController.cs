@@ -9,8 +9,6 @@ namespace CortanaKernel.Infrastructure.Gpio;
 /// The relays on the Pi's header
 public sealed class GpioDeviceController : IChannelWriter, IDisposable
 {
-	private static readonly TimeSpan PulseWidth = TimeSpan.FromMilliseconds(100);
-
 	private readonly IReadOnlyDictionary<string, int> _pins;
 	private readonly Lock _gate = new();
 	private readonly HashSet<int> _open = [];
@@ -56,28 +54,14 @@ public sealed class GpioDeviceController : IChannelWriter, IDisposable
 	public IReadOnlyList<string> Linked(string channel) =>
 		!_pins.TryGetValue(channel, out int pin) ? [channel] : [.. _pins.Where(entry => entry.Value == pin).Select(entry => entry.Key)];
 
-	public ChannelWrite Apply(ChannelRef output, PowerState state, bool pulse, bool waitForConfirmation = true) =>
-		new(WriteOutput(output.Channel, state, pulse), Confirmed: true);
+	public ChannelWrite Apply(ChannelRef output, PowerState state, bool waitForConfirmation = true) =>
+		new(WriteOutput(output.Channel, state), Confirmed: true);
 
-	private Result<string> WriteOutput(string channel, PowerState state, bool pulse)
+	private Result<string> WriteOutput(string channel, PowerState state)
 	{
 		if (!_pins.TryGetValue(channel, out int pin)) return Result.Fail<string>($"{channel} has no output on this machine");
 
-		if (pulse)
-		{
-			lock (_gate) return Pulse(value => Write(pin, value), () => Thread.Sleep(PulseWidth));
-		}
-
 		return Write(pin, state == PowerState.On ? PinValue.High : PinValue.Low);
-	}
-
-	internal static Result<string> Pulse(Func<PinValue, Result<string>> write, Action wait)
-	{
-		Result<string> raised = write(PinValue.High);
-		if (raised.IsOk) wait();
-		Result<string> reset = write(PinValue.Low);
-		if (!reset.IsOk) return Result.Fail<string>($"Pulse reset failed: {reset.Error}");
-		return raised.IsOk ? Result.Ok("pulsed") : raised;
 	}
 
 	private Result<string> Write(int pin, PinValue value)

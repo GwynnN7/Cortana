@@ -65,7 +65,8 @@
 
     private IEnumerable<string> Sources =>
         (State.Snapshot?.Devices ?? []).Select(view => view.Source)
-            .Concat((State.Snapshot?.Sources ?? []).Where(source => source.Kind == SourceKind.Computer).Select(source => source.Id))
+            .Concat((State.Snapshot?.Sources ?? [])
+                .Where(source => source.Kind == SourceKind.Computer || source.Id == SourceIds.Raspberry).Select(source => source.Id))
             .Distinct().OrderBy(source => source != SourceIds.Computer).ThenBy(source => source);
 
     private IReadOnlyList<(string Key, string Label)> Tabs =>

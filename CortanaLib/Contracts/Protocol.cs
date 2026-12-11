@@ -27,9 +27,7 @@ public sealed record SourceHello(
 	IReadOnlyList<string> Outputs,
 	IReadOnlyList<string> Inputs,
 	IReadOnlyDictionary<string, string>? Facts = null,
-	IReadOnlyList<string>? Capabilities = null,
-	IReadOnlyList<string>? PulseOutputs = null,
-	IReadOnlyList<string>? PulseOnlyOutputs = null);
+	IReadOnlyList<string>? Capabilities = null);
 
 /// How a source updates what it says about itself, without reconnecting
 public sealed record SourceDescription(
@@ -51,8 +49,7 @@ public sealed record SourceCommand(
 	string Id,
 	string Device,
 	string State,
-	string? RequestId = null,
-	bool Pulse = false);
+	string? RequestId = null);
 
 public sealed record SourceOutputResult(string Type, string RequestId, bool Ok, string? Error = null);
 

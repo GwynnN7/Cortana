@@ -14,11 +14,9 @@ public interface IChannelWriter
 	/// Channels on this source driven by the same physical output
 	IReadOnlyList<string> Linked(string channel);
 
-	bool SupportsPulse(ChannelRef channel) => true;
-	bool SupportsSwitch(ChannelRef channel) => true;
 	bool RestoresState => true;
 
-	ChannelWrite Apply(ChannelRef channel, PowerState state, bool pulse, bool waitForConfirmation = true);
+	ChannelWrite Apply(ChannelRef channel, PowerState state, bool waitForConfirmation = true);
 }
 
 /// The desktop computer

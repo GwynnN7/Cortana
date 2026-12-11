@@ -12,6 +12,7 @@ using CortanaLib.Runtime;
 namespace CortanaKernel.Application;
 
 public sealed record UserDeviceActionPerformed(string Device, SwitchAction Action, CommandOrigin Origin, DateTimeOffset At) : IDomainEvent;
+public sealed record PulseOperationChanged(string Device, DateTimeOffset At) : IDomainEvent;
 
 /// The one place device commands are executed
 public sealed class DeviceService(
@@ -32,13 +33,13 @@ public sealed class DeviceService(
 		public Task Work { get; set; } = Task.CompletedTask;
 	}
 
-	private sealed record OutputReceipt(string Device, Task<Result<string>> Completion, Func<bool>? IsCurrent, Func<bool> Reconcile);
+	private sealed record OutputReceipt(string Device, Task<Result<string>> Completion, Func<bool>? IsCurrent, Func<bool> Reconcile,
+		Task? PressSent = null);
 	private sealed record PulseFeedback(VirtualDevice Device, DeviceView Before, DateTimeOffset Until);
 
 	private readonly Lock _switchGate = new();
 	private readonly List<PendingOff> _pending = [];
-	private readonly Dictionary<string, DateTimeOffset> _lastPulse = new(StringComparer.OrdinalIgnoreCase);
-	private static readonly TimeSpan PulseDebounce = TimeSpan.FromSeconds(2);
+	private readonly ConcurrentDictionary<string, byte> _activePulses = new(StringComparer.OrdinalIgnoreCase);
 	private static readonly TimeSpan PulseFeedbackTimeout = TimeSpan.FromSeconds(10);
 	private readonly ConcurrentDictionary<string, PulseFeedback> _pulseFeedback = new(StringComparer.OrdinalIgnoreCase);
 
@@ -46,6 +47,13 @@ public sealed class DeviceService(
 
 	private DeviceView ShowPulseFeedback(DeviceView view)
 	{
+		if (devices.Device(view.Device) is { } registered)
+		{
+			if (registered.Channels.Any(channel => _activePulses.ContainsKey(Key(channel))))
+				return view with { PulsePending = true, StatusDetail = "Output is pulsing" };
+			if (PulseUsesOutput(Outputs(registered)))
+				return view with { PulsePending = true, StatusDetail = "Waiting to release output" };
+		}
 		if (!_pulseFeedback.TryGetValue(view.Device, out PulseFeedback? feedback)) return view;
 		if (DateTimeOffset.UtcNow < feedback.Until && ReferenceEquals(devices.Device(view.Device), feedback.Device)
 			&& view.State == feedback.Before.State && view.Uncertain == feedback.Before.Uncertain)
@@ -77,24 +85,21 @@ public sealed class DeviceService(
 	private HashSet<string> Outputs(VirtualDevice device) =>
 		device.Channels.SelectMany(Linked).Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+	private bool PulseUsesOutput(IEnumerable<string> outputs) =>
+		outputs.Any(key => _activePulses.ContainsKey(key) || devices.HasPulseRelease(key));
+
 	public Result<VirtualDevice> Register(VirtualDevice device)
 	{
 		lock (_switchGate)
 		{
 			if (device.Channels is not { Count: > 0 } || device.Channels.Any(channel => channel is null))
 				return Result.Fail<VirtualDevice>("Choose at least one output");
-			if (device.Pulse && device.Channels.Any(channel => Writer(channel)?.SupportsPulse(channel) != true))
-				return Result.Fail<VirtualDevice>("The selected output does not support pulses");
-			if (!device.Pulse && device.Channels.Any(channel => Writer(channel)?.SupportsSwitch(channel) == false))
-				return Result.Fail<VirtualDevice>("The selected output only supports pulses");
-
 			HashSet<string> outputs = Outputs(device);
+			if (devices.Device(device.Id) is { } previous) outputs.UnionWith(Outputs(previous));
+			if (PulseUsesOutput(outputs))
+				return Result.Fail<VirtualDevice>("Wait for the pulse output to be released before editing these outputs");
 			if (_pending.Any(run => run.Outputs.Overlaps(outputs)))
 				return Result.Fail<VirtualDevice>("Wait for the pending Off sequence before editing these outputs");
-			if (devices.RegisteredDevices.Any(other => !string.Equals(other.Id, device.Id, StringComparison.OrdinalIgnoreCase)
-				&& (device.Pulse || other.Pulse || device.OffDependency is not null || other.OffDependency is not null)
-				&& outputs.Overlaps(Outputs(other))))
-				return Result.Fail<VirtualDevice>("Pulse and delayed-Off devices need an output that is not shared");
 
 			return devices.Register(device);
 		}
@@ -128,6 +133,7 @@ public sealed class DeviceService(
 				: action;
 
 			HashSet<string> outputs = Outputs(device);
+			if (PulseUsesOutput(outputs)) return Result.Fail<string>("Wait for the pulse output to be released");
 			foreach (PendingOff pending in _pending.Where(run => run.Outputs.Overlaps(outputs)))
 			{
 				if (resolved != SwitchAction.On)
@@ -184,11 +190,11 @@ public sealed class DeviceService(
 				if (!written.TryGetValue(Key(channel), out PowerState state)
 					|| (state == PowerState.Off && device.OffDependency is not null)
 					|| Writer(channel) is not { RestoresState: true } writer
-					|| !restored.Add(Key(channel))) continue;
+					|| Linked(channel).Any(output => devices.HasPulseRelease(Key(output))) || !restored.Add(Key(channel))) continue;
 
 				ChannelRef[] linked = [.. Linked(channel)];
 				restored.UnionWith(linked.Select(Key));
-				if (!writer.Apply(channel, state, false).Result.IsOk)
+				if (!writer.Apply(channel, state).Result.IsOk)
 					devices.ReconcileChannels([], state, linked);
 			}
 		}
@@ -199,6 +205,8 @@ public sealed class DeviceService(
 	{
 		if (!ReferenceEquals(devices.Device(device.Id), device))
 			return Result.Fail<string>($"'{device.Name}' changed during the operation");
+		HashSet<string> outputs = Outputs(device);
+		if (PulseUsesOutput(outputs)) return Result.Fail<string>("Wait for the pulse output to be released");
 		if (!device.Pulse) return Write(device, state, origin, receipts);
 
 		DeviceView view = Describe(device.Id)!;
@@ -207,34 +215,146 @@ public sealed class DeviceService(
 		if (!explicitPulse && view.State == state) return Result.Ok($"Already {state.ToString().ToLowerInvariant()}");
 
 		ChannelRef channel = device.Channels[0];
-		if (Writer(channel) is not { } writer || !writer.SupportsPulse(channel))
-			return Result.Fail<string>($"No pulse writer for {Key(channel)}");
-		DateTimeOffset now = DateTimeOffset.UtcNow;
-		string key = Key(channel);
-		if (_lastPulse.TryGetValue(key, out DateTimeOffset last) && now - last < PulseDebounce)
-			return Result.Fail<string>("A pulse was just sent");
-		_lastPulse[key] = now;
+		if (Writer(channel) is not { } writer) return Result.Fail<string>($"No writer for {Key(channel)}");
+		if (!devices.IsOnline(channel.Source)) return Result.Fail<string>($"{channel.Source} is offline");
+		if (device.PulseDurationMs is < VirtualDevice.MinPulseDurationMs or > VirtualDevice.MaxPulseDurationMs)
+			return Result.Fail<string>("Invalid pulse duration");
 
-		// Invalidate the estimate durably before pulsing. A restart during the pulse leaves it unknown.
-		if (device.StatusSensor is null && !devices.SetPulseEstimate(device.Id, null))
-			return Result.Fail<string>("Could not clear the previous pulse state");
-		ChannelWrite pulse = writer.Apply(channel, state, true, waitForConfirmation: receipts is null);
-		if (!pulse.Result.IsOk) return pulse.Result;
-		if (device.StatusSensor is not null)
-			_pulseFeedback[device.Id] = new(device, view, now + PulseFeedbackTimeout);
-
-		bool ReconcilePulse()
+		KernelModules.Lease? lease = AcquireFabric();
+		if (modules is not null && lease is null) return FabricUnavailable();
+		ChannelRef[] linked = [.. Linked(channel)];
+		bool wasHeld = linked.Any(output => devices.Written.GetValueOrDefault(Key(output)) == PowerState.On);
+		if (!devices.PreparePulse(channel, outputs))
 		{
-			if (device.StatusSensor is not null || view.Uncertain) return true;
-			PowerState next = view.State == PowerState.On ? PowerState.Off : PowerState.On;
-			if (!devices.SetPulseEstimate(device.Id, next)) return false;
-			bus.Publish(new DeviceStateChanged(device.Id, next, origin, DateTimeOffset.Now));
-			return true;
+			lease?.Dispose();
+			return Result.Fail<string>("Could not save the pending pulse release");
 		}
 
-		if (pulse.Receipt is { } receipt) receipts?.Add(new(device.Name, receipt, pulse.IsCurrent, ReconcilePulse));
-		if (pulse.Confirmed && !ReconcilePulse()) return Result.Fail<string>("Pulse sent. Could not save the inferred state");
-		return Result.Ok(pulse.Confirmed ? "Pulse sent" : "Pulse requested");
+		foreach (string key in outputs) _activePulses[key] = 0;
+		var pressSent = receipts is null ? null : new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var work = Task.Run(() => RunPulse(device, view, channel, linked, outputs, writer, wasHeld, origin, lease, pressSent));
+		receipts?.Add(new(device.Name, work, null, static () => true, pressSent!.Task));
+		bus.Publish(new PulseOperationChanged(device.Id, DateTimeOffset.Now));
+		return Result.Ok("Pulse queued");
+	}
+
+	private async Task<Result<string>> RunPulse(VirtualDevice device, DeviceView before, ChannelRef channel,
+		ChannelRef[] linked, HashSet<string> outputs, IChannelWriter writer, bool wasHeld, CommandOrigin origin,
+		KernelModules.Lease? lease, TaskCompletionSource? pressSent)
+	{
+		using (lease)
+		{
+			CancellationToken stop = lease?.Token ?? default;
+			bool reportFailure = pressSent is null;
+			var press = new ChannelWrite(Result.Fail<string>("Pulse canceled"));
+			ChannelWrite release;
+			try
+			{
+				// A switch registration may have left this output held down.
+				ChannelWrite idle = wasHeld ? await ConfirmWrite(WriteEdge(writer, channel, PowerState.Off)) : new(Result.Ok("Idle"));
+				if (idle.Result.IsOk)
+				{
+					if (wasHeld) await Task.Delay(VirtualDevice.DefaultPulseDurationMs, stop);
+					stop.ThrowIfCancellationRequested();
+					press = WriteEdge(writer, channel, PowerState.On);
+					pressSent?.TrySetResult();
+					if (press.Result.IsOk) await Task.Delay(device.PulseDurationMs, stop);
+				}
+				else press = idle;
+			}
+			catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+			catch (Exception ex) { press = new(Result.Fail<string>(ex.Message)); }
+			finally
+			{
+				pressSent?.TrySetResult();
+				// Always send the release, even if the press failed or the module is stopping.
+				release = WriteEdge(writer, channel, PowerState.Off);
+			}
+
+			try
+			{
+				release = await ConfirmWrite(release);
+				press = await ConfirmWrite(press);
+				lock (_switchGate)
+				{
+					bool saved = ReconcileRelease(channel, linked, release, origin);
+					if (!saved) return ReportPulseFailure(device, Result.Fail<string>("Could not save the pulse release"), reportFailure);
+					if (!release.Result.IsOk) return ReportPulseFailure(device, release.Result, reportFailure);
+					if (!press.Result.IsOk) return ReportPulseFailure(device, press.Result, reportFailure);
+					if (!press.Confirmed || !release.Confirmed || stop.IsCancellationRequested
+						|| !ReferenceEquals(devices.Device(device.Id), device))
+						return Result.Ok("Pulse ended without confirmation of both edges");
+
+					if (device.StatusSensor is not null)
+						_pulseFeedback[device.Id] = new(device, before, DateTimeOffset.UtcNow + PulseFeedbackTimeout);
+					else if (!before.Uncertain)
+					{
+						PowerState next = before.State == PowerState.On ? PowerState.Off : PowerState.On;
+						if (!devices.SetPulseEstimate(device.Id, next))
+							return ReportPulseFailure(device, Result.Fail<string>("Could not save the inferred pulse state"), reportFailure);
+					}
+					return Result.Ok("Pulse sent");
+				}
+			}
+			finally
+			{
+				lock (_switchGate)
+					foreach (string key in outputs) _activePulses.TryRemove(key, out _);
+				bus.Publish(new PulseOperationChanged(device.Id, DateTimeOffset.Now));
+			}
+		}
+	}
+
+	private static ChannelWrite WriteEdge(IChannelWriter writer, ChannelRef channel, PowerState state)
+	{
+		try { return writer.Apply(channel, state, waitForConfirmation: false); }
+		catch (Exception ex) { return new(Result.Fail<string>(ex.Message)); }
+	}
+
+	private static async Task<ChannelWrite> ConfirmWrite(ChannelWrite write)
+	{
+		if (write.Receipt is not { } receipt) return write;
+		try
+		{
+			Result<string> result = await receipt;
+			if (result.IsOk && write.IsCurrent?.Invoke() == false)
+				result = Result.Fail<string>("Output connection changed");
+			return new(result, Confirmed: result.IsOk);
+		}
+		catch (Exception ex) { return new(Result.Fail<string>(ex.Message)); }
+	}
+
+	private bool ReconcileRelease(ChannelRef channel, ChannelRef[] linked, ChannelWrite release, CommandOrigin origin) =>
+		Reconcile(release.Confirmed ? linked : [], PowerState.Off, release.Confirmed ? [] : linked, origin,
+			release.Result.IsOk ? channel : null);
+
+	private Result<string> ReportPulseFailure(VirtualDevice device, Result<string> failure, bool report)
+	{
+		if (report) notifications.Raise(NotificationSource.Devices, $"{device.Name}: Pulse failed", NotificationLevel.Warning,
+			failure.Error, type: $"pulse:{device.Id}");
+		return failure;
+	}
+
+	internal async Task RecoverPulseReleases(CancellationToken token)
+	{
+		using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+		while (await timer.WaitForNextTickAsync(token))
+		{
+			foreach (ChannelRef channel in devices.PendingPulseReleases())
+			{
+				IChannelWriter? writer;
+				lock (_switchGate)
+				{
+					token.ThrowIfCancellationRequested();
+					if (_activePulses.ContainsKey(Key(channel)) || !devices.HasPulseRelease(Key(channel))) continue;
+					writer = Writer(channel);
+				}
+				if (writer is null) continue;
+				ChannelWrite released = await ConfirmWrite(WriteEdge(writer, channel, PowerState.Off));
+				if (released.Result.IsOk)
+					lock (_switchGate) ReconcileRelease(channel, [.. Linked(channel)], released, CommandOrigin.Automation);
+			}
+		}
 	}
 
 	private Result<string> QueueOff(VirtualDevice device, CommandOrigin origin, bool explicitPulse)
@@ -291,15 +411,23 @@ public sealed class DeviceService(
 					TimeSpan remaining = TimeSpan.FromSeconds(step.DelaySeconds) - Stopwatch.GetElapsedTime(attemptedAt);
 					if (remaining > TimeSpan.Zero) await Task.Delay(remaining, stop.Token);
 				}
+				Task? pressSent = null;
 				lock (_switchGate)
 				{
 					stop.Token.ThrowIfCancellationRequested();
 					attemptedAt = Stopwatch.GetTimestamp();
 					try
 					{
-						result = Apply(device, PowerState.Off, origin, index == 0 && explicitPulse, index == 0 ? null : receipts);
+						int before = receipts.Count;
+						result = Apply(device, PowerState.Off, origin, index == 0 && explicitPulse, index == 0 && !device.Pulse ? null : receipts);
+						if (receipts.Count > before) pressSent = receipts[before].PressSent;
 					}
 					catch (Exception ex) { result = Result.Fail<string>(ex.Message); }
+				}
+				if (pressSent is not null)
+				{
+					await pressSent.WaitAsync(stop.Token);
+					attemptedAt = Stopwatch.GetTimestamp();
 				}
 				if (!result.IsOk) failures.Add($"{device.Name}: {result.Error}");
 			}
@@ -350,7 +478,7 @@ public sealed class DeviceService(
 		foreach (ChannelRef channel in registered.Channels)
 		{
 			if (!visited.Add(Key(channel))) continue;
-			if (Writer(channel) is not { } writer || !writer.SupportsSwitch(channel))
+			if (Writer(channel) is not { } writer)
 			{
 				failure = $"No writer for {Key(channel)}";
 				uncertain.Add(channel);
@@ -359,7 +487,7 @@ public sealed class DeviceService(
 
 			ChannelRef[] linked = [.. Linked(channel)];
 			visited.UnionWith(linked.Select(Key));
-			ChannelWrite written = writer.Apply(channel, state, false, waitForConfirmation: receipts is null);
+			ChannelWrite written = writer.Apply(channel, state, waitForConfirmation: receipts is null);
 			if (!written.Result.IsOk)
 			{
 				failure = $"{Key(channel)}: {written.Result.Error}";
@@ -386,9 +514,9 @@ public sealed class DeviceService(
 	}
 
 	private bool Reconcile(IReadOnlyList<ChannelRef> confirmed, PowerState state,
-		IReadOnlyList<ChannelRef> uncertain, CommandOrigin origin)
+		IReadOnlyList<ChannelRef> uncertain, CommandOrigin origin, ChannelRef? released = null)
 	{
-		var (changed, saved) = devices.ReconcileChannels(confirmed, state, uncertain);
+		var (changed, saved) = devices.ReconcileChannels(confirmed, state, uncertain, released);
 		foreach ((string touched, PowerState now) in changed)
 			bus.Publish(new DeviceStateChanged(touched, now, origin, DateTimeOffset.Now));
 		return saved;

@@ -17,35 +17,32 @@ public sealed class StationSource(SensorService sensors)
 	private readonly ConcurrentDictionary<string, StationConnection> _connections = new(StringComparer.OrdinalIgnoreCase);
 
 	/// Switching an output that lives on a station rather than on the Pi's header
-	public ChannelWrite Command(string source, string channel, PowerState state, bool pulse = false, bool waitForConfirmation = true)
+	public ChannelWrite Command(string source, string channel, PowerState state, bool waitForConfirmation = true)
 	{
 		_connections.TryGetValue(source, out StationConnection? connection);
 
 		if (connection is not { Alive: true }) return new(Result.Fail<string>($"{source} is not connected"));
 
-		if (pulse && !connection.PulseOutputs.Contains(channel, StringComparer.OrdinalIgnoreCase))
-			return new(Result.Fail<string>($"{source}/{channel} does not advertise pulse support"));
-
-		string? requestId = pulse || connection.AcknowledgesOutputs ? Guid.NewGuid().ToString("N") : null;
+		string? requestId = connection.AcknowledgesOutputs ? Guid.NewGuid().ToString("N") : null;
 		TaskCompletionSource<SourceOutputResult?>? completion = requestId is null
 			? null : new(TaskCreationOptions.RunContinuationsAsynchronously);
 		if (requestId is not null) connection.Pending[requestId] = completion!;
 
 		string message = JsonSerializer.Serialize(
-			new SourceCommand(Wire.Command, source, channel, state.ToString(), requestId, pulse), CortanaEnvironment.WireJson);
+			new SourceCommand(Wire.Command, source, channel, state.ToString(), requestId), CortanaEnvironment.WireJson);
 		if (!connection.Write(message))
 		{
 			if (requestId is not null) connection.Pending.TryRemove(requestId, out _);
 			return new(Result.Fail<string>($"{source} did not accept the command"));
 		}
 
-		Result<string> sent = Result.Ok(pulse ? "Pulse requested" : $"{channel} {state.ToString().ToLowerInvariant()} requested");
+		Result<string> sent = Result.Ok($"{channel} {state.ToString().ToLowerInvariant()} requested");
 		if (completion is null || requestId is null) return new(sent);
 
 		bool IsCurrent() => _connections.TryGetValue(source, out StationConnection? current)
 			&& ReferenceEquals(current, connection) && current.Alive;
 
-		Task<Result<string>> receipt = Confirm(connection, requestId, completion.Task, pulse, state);
+		Task<Result<string>> receipt = Confirm(connection, requestId, completion.Task, state);
 		if (!waitForConfirmation) return new(sent, Receipt: receipt, IsCurrent: IsCurrent);
 		Result<string> result = receipt.GetAwaiter().GetResult();
 		if (result.IsOk && !IsCurrent()) return new(Result.Fail<string>($"{source} changed connection during the command"));
@@ -53,12 +50,12 @@ public sealed class StationSource(SensorService sensors)
 	}
 
 	private static async Task<Result<string>> Confirm(StationConnection connection, string requestId,
-		Task<SourceOutputResult?> response, bool pulse, PowerState state)
+		Task<SourceOutputResult?> response, PowerState state)
 	{
 		try
 		{
 			SourceOutputResult? reply = await response.WaitAsync(TimeSpan.FromSeconds(3));
-			return reply is { Ok: true } ? Result.Ok(pulse ? "pulsed" : state.ToString())
+			return reply is { Ok: true } ? Result.Ok(state.ToString())
 				: Result.Fail<string>(reply?.Error ?? $"{connection.Source} disconnected or could not complete the output command");
 		}
 		catch (TimeoutException)
@@ -69,10 +66,10 @@ public sealed class StationSource(SensorService sensors)
 	}
 
 	internal Task Bind(JsonSocket socket, string source, Action announce, CancellationToken token,
-		IReadOnlyList<string>? pulseOutputs = null, bool acknowledgesOutputs = false)
+		bool acknowledgesOutputs = false)
 	{
 		StationConnection? previous;
-		var connection = new StationConnection(socket, source, pulseOutputs ?? [], acknowledgesOutputs, Dispatch, Dropped, token);
+		var connection = new StationConnection(socket, source, acknowledgesOutputs, Dispatch, Dropped, token);
 
 		lock (_gate)
 		{
@@ -143,12 +140,11 @@ public sealed class StationSource(SensorService sensors)
 		}
 	}
 
-	private sealed class StationConnection(JsonSocket socket, string source, IReadOnlyList<string> pulseOutputs, bool acknowledgesOutputs,
+	private sealed class StationConnection(JsonSocket socket, string source, bool acknowledgesOutputs,
 		Action<StationConnection, string> accept,
 		Action<StationConnection> dropped, CancellationToken token) : SocketClient(socket, "Station", token)
 	{
 		public string Source { get; } = source;
-		public IReadOnlyList<string> PulseOutputs { get; } = pulseOutputs;
 		public bool AcknowledgesOutputs { get; } = acknowledgesOutputs;
 		public ConcurrentDictionary<string, TaskCompletionSource<SourceOutputResult?>> Pending { get; } = new();
 
