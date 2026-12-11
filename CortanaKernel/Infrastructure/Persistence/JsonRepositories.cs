@@ -234,7 +234,20 @@ public sealed class JsonFabricRepository : IFabricRepository
 				if (stored.Value is not { } saved) return Result.Ok<Registrations?>(null);
 				Registrations registrations = DecodeRegistrations(saved);
 				int version = saved["deviceVersion"]?.GetValue<int>() ?? 0;
-				if (version == Registrations.CurrentDeviceVersion) return Result.Ok<Registrations?>(registrations);
+				// Preserve saved sensor IDs when moving the old Kernel-owned channel to the desktop agent.
+				VirtualSensor[] sensors =
+				[
+					.. registrations.Sensors.Select(sensor =>
+						string.Equals(sensor.Source, SourceIds.Kernel, StringComparison.OrdinalIgnoreCase)
+						&& string.Equals(sensor.Channel, SensorIds.DesktopConnected, StringComparison.OrdinalIgnoreCase)
+							? sensor with { Source = SourceIds.Computer } : sensor)
+				];
+				bool movedSensor = !sensors.SequenceEqual(registrations.Sensors);
+				if (movedSensor) registrations = registrations with { Sensors = sensors };
+				if (version == Registrations.CurrentDeviceVersion)
+					return !movedSensor || SaveRegistrations(registrations)
+						? Result.Ok<Registrations?>(registrations)
+						: Result.Fail<Registrations?>("Could not migrate the desktop sensor registration");
 				if (version != 0) return Result.Fail<Registrations?>("Unsupported device registration version");
 
 				string archive = Registered + ".before-device-reset";

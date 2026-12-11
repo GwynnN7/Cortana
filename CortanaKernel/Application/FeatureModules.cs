@@ -117,7 +117,6 @@ internal static class FeatureModules
 			fabric.Seed(FabricDefaults.Sources, FabricDefaults.Registered);
 			SourceDescriptor pi = FabricDefaults.Sources.Single(source => source.Id == SourceIds.Raspberry);
 			fabric.Announce(pi with { Outputs = services.GetRequiredService<GpioDeviceController>().Channels });
-			fabric.Observe(SourceIds.Kernel, new Dictionary<string, double> { [FabricDefaults.DesktopConnected] = 0 }, DateTimeOffset.Now);
 			_workers.Add(services.GetRequiredService<ConnectionServer>().Listen(lifetime));
 			foreach (SourceDescriptor source in fabric.Sources.Where(source => source.Kind == SourceKind.Host))
 				fabric.Touch(source.Id);

@@ -46,19 +46,15 @@ public sealed class ComputerPresenceService(
 
 	public void Changed(bool connected)
 	{
+		DateTimeOffset now = DateTimeOffset.Now;
 		if (connected) fabric.Touch(SourceIds.Computer);
 		else
 		{
 			fabric.Dropped(SourceIds.Computer);
 			activity.Clear();
+			bus.Publish(new SensorAvailabilityChanged(false, now));
 		}
 
-		DateTimeOffset now = DateTimeOffset.Now;
-		bool moved = fabric.Observe(SourceIds.Kernel, new Dictionary<string, double>
-		{
-			[FabricDefaults.DesktopConnected] = connected ? 1 : 0
-		}, now).Count > 0;
-		if (moved) bus.Publish(new SensorReadingReceived(now));
 		LinkChanged();
 		Log.Write("Computer", connected ? "Desktop agent connected" : "Desktop agent disconnected");
 		bool wasConnected = Interlocked.Exchange(ref _connected, connected ? 1 : 0) != 0;

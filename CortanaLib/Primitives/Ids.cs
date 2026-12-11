@@ -11,6 +11,7 @@ public static class DeviceIds
 
 public static class SensorIds
 {
+	public const string DesktopConnected = "desktop_connected";
 	public const string Motion = "motion";
 	public const string Light = "light";
 	public const string Temperature = "temperature";

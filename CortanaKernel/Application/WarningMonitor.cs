@@ -21,10 +21,10 @@ internal sealed class WarningMonitor(SensorService sensors, WarningStore rules, 
 		{
 			using var readings = bus.Subscribe<SensorReadingReceived>(fact => Evaluate(fact.At));
 			using var composites = bus.Subscribe<CompositeReadingsChanged>(fact => Evaluate(fact.At));
-			using var availability = bus.Subscribe<SensorAvailabilityChanged>(_ =>
+			using var availability = bus.Subscribe<SensorAvailabilityChanged>(fact =>
 			{
-				if (modules.IsEnabled(ModuleIds.Fabric)) return;
-				lock (gate) state.ClearAll();
+				if (modules.IsEnabled(ModuleIds.Fabric)) Evaluate(fact.At);
+				else lock (gate) state.ClearAll();
 			});
 			await Task.Delay(Timeout.InfiniteTimeSpan, token);
 		}

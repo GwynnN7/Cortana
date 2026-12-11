@@ -418,7 +418,7 @@ else
                     </label>
                 }
             </div>
-            <p class="section-hint" id="device-status-help">Choose an on/off sensor to report the device’s state.</p>
+            <p class="section-hint" id="device-status-help">Choose an On/Off sensor or a composite to report the device’s state.</p>
             <label class="inline-check"><input type="checkbox" @bind="_inStatus"/> Show in status line</label>
         </fieldset>
 
@@ -500,6 +500,11 @@ else
             </select>
         </label>
     </div>
+
+    @if (_kind == ReadingKind.Boolean)
+    {
+        <label class="inline-check"><input type="checkbox" @bind="_reportsAvailability" disabled="@_busy"/> Report Off when unavailable</label>
+    }
 
     <details class="hardware-display">
         <summary>Display</summary>
@@ -749,6 +754,7 @@ else
     private BindMode _compositeMode = BindMode.Any;
     private string _hold = "";
     private bool _inStatus;
+    private bool _reportsAvailability;
     private bool _holds = true;
     private BindMode _bindMode = BindMode.All;
     private NotificationLevel _level = NotificationLevel.Messages;
@@ -787,6 +793,7 @@ else
         _cooldown = "45";
         _warnMessage = "";
         _inStatus = false;
+        _reportsAvailability = false;
         _inputs.Clear();
         _compositeMode = BindMode.Any;
         _hold = "";
@@ -989,6 +996,7 @@ else
         _max = sensor.Max?.ToString(CultureInfo.InvariantCulture) ?? "";
         _offset = sensor.Offset.ToString(CultureInfo.InvariantCulture);
         _inStatus = sensor.InStatus;
+        _reportsAvailability = sensor.ReportsAvailability;
     }
 
     private void Edit(Composite composite)
@@ -1097,12 +1105,12 @@ else
 
     private async Task SaveSensor()
     {
-        bool reportsAvailability = _registered.Sensors.Any(sensor => sensor.Id == _editing && sensor.ReportsAvailability);
         await Save(() => State.RegisterSensor(new VirtualSensor(_editing ?? Drafts.Slug(_name), _name.Trim(), _source, _channel,
             _unit.Trim(), _kind,
             _iconHigh.Trim().Length > 0 ? _iconHigh.Trim() : "🔵",
             _iconLow.Trim(),
-            Drafts.Number(_min), Drafts.Number(_max), Drafts.Number(_offset) ?? 0, _inStatus, reportsAvailability)));
+            Drafts.Number(_min), Drafts.Number(_max), Drafts.Number(_offset) ?? 0, _inStatus,
+            ReportsAvailability: _kind == ReadingKind.Boolean && _reportsAvailability)));
     }
 
     private async Task SaveBind()

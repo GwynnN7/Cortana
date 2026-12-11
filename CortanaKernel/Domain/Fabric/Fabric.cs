@@ -15,7 +15,7 @@ public interface IFabricRepository
 	bool SaveChannels(IReadOnlyDictionary<string, PowerState> channels);
 }
 
-public sealed record Reading(double Value, DateTimeOffset At);
+public sealed record Reading(double Value, DateTimeOffset? At);
 
 public sealed class Fabric
 {
@@ -149,7 +149,13 @@ public sealed class Fabric
 			if (source.Kind == SourceKind.Station)
 				foreach (string channel in source.Outputs) _uncertain.Add($"{source.Id}/{channel}");
 
-			if (changed) repository.SaveSources([.. _sources.Values]);
+			if (changed)
+			{
+				foreach (VirtualSensor sensor in _sensors.Where(sensor => Same(sensor.Source, source.Id)
+					&& !source.Inputs.Contains(sensor.Channel, StringComparer.OrdinalIgnoreCase)))
+					_readings.Remove(sensor.Id);
+				repository.SaveSources([.. _sources.Values]);
+			}
 			return changed;
 		}
 	}
@@ -513,11 +519,9 @@ public sealed class Fabric
 	{
 		if (device.StatusSensor is { } sensor)
 		{
-			if (!_readings.TryGetValue(sensor, out Reading? reading) || !IsBooleanSensor(sensor))
+			if (!IsBooleanSensor(sensor) || ReadSensor(sensor) is not { } reading)
 				return (PowerState.Off, true, "Status sensor unavailable");
-			if (reading.Value >= 0.5) return (PowerState.On, false, null);
-			bool availability = _sensors.Any(entry => Same(entry.Id, sensor) && entry.ReportsAvailability);
-			return (PowerState.Off, availability, availability ? "Status source offline" : null);
+			return (reading.Value >= 0.5 ? PowerState.On : PowerState.Off, false, null);
 		}
 
 		if (device.Pulse)
@@ -601,8 +605,13 @@ public sealed class Fabric
 
 	public Reading? Read(string sensor)
 	{
-		lock (_gate) return _readings.GetValueOrDefault(sensor);
+		lock (_gate) return ReadSensor(sensor);
 	}
+
+	// An availability sensor is Off until its source reports a value. The fallback has no observation time.
+	private Reading? ReadSensor(string sensor) => _readings.GetValueOrDefault(sensor)
+		?? (_sensors.Any(entry => Same(entry.Id, sensor) && entry is { Kind: ReadingKind.Boolean, ReportsAvailability: true })
+			? new Reading(0, null) : null);
 
 	internal bool ClearReading(string source, string channel)
 	{
@@ -693,7 +702,7 @@ public sealed class Fabric
 					.Where(sensor => !inStatusOnly || sensor.InStatus)
 					.Select(sensor =>
 					{
-						Reading? reading = _readings.GetValueOrDefault(sensor.Id);
+						Reading? reading = ReadSensor(sensor.Id);
 						return new SensorView(sensor.Id, sensor.Name, Icon(sensor, reading), sensor.Source,
 							Render(sensor, reading), sensor.Unit, reading is not null, reading?.At,
 							reading?.Value, sensor.Min, sensor.Max, sensor.Kind);

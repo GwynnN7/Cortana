@@ -5,14 +5,12 @@ namespace CortanaKernel.Domain.Fabric;
 
 public static class FabricDefaults
 {
-	public const string DesktopConnected = "desktop_connected";
-
 	public static readonly IReadOnlyList<SourceDescriptor> Sources =
 	[
 		new(SourceIds.Raspberry, SourceKind.Host, [], ["cpu", "cpu_temp", "ram", "disk"]),
 		new(SourceIds.Station, SourceKind.Station, [],
 			[SensorIds.Motion, SensorIds.Light, SensorIds.Temperature, SensorIds.Humidity, SensorIds.Co2, SensorIds.Tvoc, "air_temperature"]),
-		new(SourceIds.Kernel, SourceKind.Host, [], [SensorIds.Night, SensorIds.Sleep, DesktopConnected]),
+		new(SourceIds.Kernel, SourceKind.Host, [], [SensorIds.Night, SensorIds.Sleep]),
 		new(SourceIds.Computer, SourceKind.Computer, [],
 			["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked"])
 	];
@@ -30,7 +28,7 @@ public static class FabricDefaults
 		new VirtualSensor(SensorIds.Tvoc, "TVOC", SourceIds.Station, SensorIds.Tvoc, " ppb", ReadingKind.Number, "☣️", "🦠", Min: 0, Max: 1000),
 		new VirtualSensor(SensorIds.Night, "Night", SourceIds.Kernel, SensorIds.Night, "", ReadingKind.Boolean, "🌙", "☀️"),
 		new VirtualSensor(SensorIds.Sleep, "Sleep", SourceIds.Kernel, SensorIds.Sleep, "", ReadingKind.Boolean, "🛌", "👁"),
-		new VirtualSensor(DesktopConnected, "Desktop agent connected", SourceIds.Kernel, DesktopConnected,
+		new VirtualSensor(SensorIds.DesktopConnected, "Desktop agent connected", SourceIds.Computer, SensorIds.DesktopConnected,
 			"", ReadingKind.Boolean, "🟢", "⚪", ReportsAvailability: true),
 		new VirtualSensor("pc_cpu", "CPU", SourceIds.Computer, "cpu", " %", ReadingKind.Number, "🔥", "🖥", Min: 0, Max: 100),
 		new VirtualSensor("pc_cpu_temp", "CPU Temp", SourceIds.Computer, "cpu_temp", "°C", ReadingKind.Number, "🔥", "🌡", Min: 30, Max: 100),

@@ -53,10 +53,12 @@ internal static class Agent
 			var peer = new JsonSocket(socket);
 			try
 			{
-				SourceHello hello = await Hello();
+				MachineSample sample = MachineMetrics.Collect();
+				SourceHello hello = await Hello(sample);
 				using var deadline = new CancellationTokenSource(ConnectTimeout);
 				await socket.ConnectAsync(endpoint, deadline.Token);
 				peer.Send(JsonSerializer.Serialize(hello, CortanaEnvironment.WireJson));
+				peer.Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, Readings(sample)), CortanaEnvironment.WireJson));
 			}
 			catch
 			{
@@ -147,7 +149,7 @@ internal static class Agent
 		});
 	}
 
-	private static async Task<SourceHello> Hello()
+	private static async Task<SourceHello> Hello(MachineSample sample)
 	{
 		Task<IReadOnlyList<string>> media = MediaControl.Local.Capabilities();
 		Task<bool> reminders = DesktopReminder.Local.Available();
@@ -157,8 +159,8 @@ internal static class Agent
 		if (await keepAwake) capabilities = [.. capabilities, nameof(ComputerCommand.KeepAwake)];
 
 		return new SourceHello(Wire.Hello, Wire.Magic, Wire.Version, SourceIds.Computer, SourceKind.Computer,
-			[DeviceIds.Computer], ["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked"],
-			Facts(MachineMetrics.Collect()), capabilities);
+			[DeviceIds.Computer], ["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked", SensorIds.DesktopConnected],
+			Facts(sample), capabilities);
 	}
 
 	/// The slow things that describe this machine rather than measure it
@@ -173,6 +175,7 @@ internal static class Agent
 
 	private static Dictionary<string, double> Readings(MachineSample sample) => new()
 	{
+		[SensorIds.DesktopConnected] = 1,
 		["cpu"] = Math.Round(sample.CpuLoad, 1),
 		["cpu_temp"] = Math.Round(sample.CpuTemp, 1),
 		["cpu_power"] = Math.Round(sample.CpuPower, 1),

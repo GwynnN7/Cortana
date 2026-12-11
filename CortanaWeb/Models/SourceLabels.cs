@@ -9,6 +9,7 @@ internal static class SourceLabels
 		SourceIds.Computer => "Computer",
 		SourceIds.Raspberry => "Raspberry Pi",
 		SourceIds.Kernel => "Cortana",
+		"esp32-outputs" => "Outputs",
 		_ => Capitalize(string.IsNullOrWhiteSpace(name) ? id : name)
 	};
 
