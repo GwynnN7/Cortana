@@ -69,19 +69,23 @@ public sealed class SensorService(
 		bus.Publish(new SensorReadingReceived(at));
 	}
 
-	public void SetSourceOnline(string source, bool online)
+	public void SourceConnected(string source) => ReportSourceAvailability(source, true);
+
+	public void SourceDisconnected(string source)
 	{
-		if (fabric.IsOnline(source) == online) return;
+		fabric.Dropped(source);
+		bus.Publish(new SensorAvailabilityChanged(false, DateTimeOffset.Now));
+		ReportSourceAvailability(source, false);
+	}
 
-		if (online) fabric.Touch(source);
-		else fabric.Dropped(source);
-
-		string name = fabric.Sources.FirstOrDefault(entry => entry.Id.Equals(source, StringComparison.OrdinalIgnoreCase))?.Id ?? source;
-
-		bus.Publish(new SensorAvailabilityChanged(online, DateTimeOffset.Now));
+	private void ReportSourceAvailability(string source, bool online)
+	{
+		string name = SourceLabels.Name(source, fabric.Fact(source, "name"));
+		SettingKey level = online ? SettingKey.HardwareOnlineLevel : SettingKey.HardwareOfflineLevel;
 		notifications.Raise(NotificationSource.Sensors, online ? $"{name} online" : $"{name} offline",
-			online ? NotificationLevel.Info : NotificationLevel.Warning,
-			online ? $"{name} reconnected and sent a reading" : $"{name} stopped sending readings", type: $"availability:{source}");
+			Enum.Parse<NotificationLevel>(flags.Read(level)),
+			online ? $"{name} connected to Cortana" : $"{name} lost its connection to Cortana",
+			type: NotificationSettings.AvailabilityTypePrefix + source);
 	}
 
 	public void EvaluateWarnings(DateTimeOffset now)

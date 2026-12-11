@@ -43,7 +43,7 @@
             @foreach (NotificationSource source in Enum.GetValues<NotificationSource>())
             {
                 <label>
-                    <input type="checkbox" disabled="@(_busy || (_sources.Count == 1 && _sources.Contains(source)))" checked="@_sources.Contains(source)" @onchange="args => OnSource(source, args)"/> @source
+                    <input type="checkbox" disabled="@(_busy || (_sources.Count == 1 && _sources.Contains(source)))" checked="@_sources.Contains(source)" @onchange="args => OnSource(source, args)"/> @NotificationSettings.Label(source)
                 </label>
             }
         </div>

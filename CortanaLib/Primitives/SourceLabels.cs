@@ -1,10 +1,8 @@
-using CortanaLib.Primitives;
+namespace CortanaLib.Primitives;
 
-namespace CortanaWeb.Models;
-
-internal static class SourceLabels
+public static class SourceLabels
 {
-	internal static string Name(string id, string? name) => id.ToLowerInvariant() switch
+	public static string Name(string id, string? name = null) => id.ToLowerInvariant() switch
 	{
 		SourceIds.Computer => "Computer",
 		SourceIds.Raspberry => "Raspberry Pi",

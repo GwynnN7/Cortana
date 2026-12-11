@@ -19,7 +19,20 @@ public sealed class NotificationLog(INotificationRepository? repository = null)
 	private string _version = Guid.NewGuid().ToString("N");
 	private List<NotificationEntry> _entries = [.. (repository?.Load() ?? []).Where(item =>
 		item.Id is not null && item.Version is not null && !IsLegacyDesktopConnection(item))
-		.OrderByDescending(item => item.Timestamp).DistinctBy(item => item.Id).Take(Capacity)];
+		.OrderByDescending(item => item.Timestamp).DistinctBy(item => item.Id).Take(Capacity).Select(FriendlyAvailability)];
+
+	private static NotificationEntry FriendlyAvailability(NotificationEntry entry)
+	{
+		if (entry.Source != NotificationSource.Sensors || entry.Type is not { } type
+			|| !type.StartsWith(NotificationSettings.AvailabilityTypePrefix, StringComparison.OrdinalIgnoreCase)) return entry;
+		string source = type[NotificationSettings.AvailabilityTypePrefix.Length..];
+		string name = SourceLabels.Name(source);
+		if (entry.Message.Equals($"{source} offline", StringComparison.OrdinalIgnoreCase))
+			return entry with { Message = $"{name} offline", Reason = $"{name} lost its connection to Cortana" };
+		if (entry.Message.Equals($"{source} online", StringComparison.OrdinalIgnoreCase))
+			return entry with { Message = $"{name} online", Reason = $"{name} connected to Cortana" };
+		return entry;
+	}
 
 	private static bool IsLegacyDesktopConnection(NotificationEntry entry) =>
 		entry is { Source: NotificationSource.Computer, Type: "desktop-connection",

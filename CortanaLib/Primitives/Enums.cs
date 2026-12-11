@@ -153,7 +153,9 @@ public enum SettingKey
 	NotifyFromService,
 	NotifyFromAi,
 	NotifyFromCortana,
-	NotifyFromJobs
+	NotifyFromJobs,
+	HardwareOfflineLevel,
+	HardwareOnlineLevel
 }
 
 public enum VideoQuality

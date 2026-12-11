@@ -17,7 +17,7 @@
                 <option value="">All sources</option>
                 @foreach (NotificationSource source in Enum.GetValues<NotificationSource>())
                 {
-                    <option value="@source">@source</option>
+                    <option value="@source">@NotificationSettings.Label(source)</option>
                 }
             </select>
             <button class="btn btn-small" disabled="@_busy" @onclick="Reload">Refresh</button>
@@ -36,7 +36,7 @@
             {
                 <li class="log-row log-@entry.Level.ToString().ToLower()">
                     <time>@entry.Timestamp.ToString("dd MMM HH:mm:ss")</time>
-                    <span class="log-source">@entry.Source</span>
+                    <span class="log-source">@NotificationSettings.Label(entry.Source)</span>
                     <span class="log-message">
                         @entry.Message
                         @if (!string.IsNullOrEmpty(entry.Reason))

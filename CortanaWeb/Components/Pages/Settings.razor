@@ -157,12 +157,20 @@ else if (_tab == "notifications")
                 {
                     <label>
                         <input type="checkbox" checked="@State.SettingEnabled(key)" disabled="@Busy"
-                               @onchange="() => Toggle(key)"/> @source
+                               @onchange="() => Toggle(key)"/> @NotificationSettings.Label(source)
                     </label>
                 }
             </div>
         </details>
     </section>
+    @if (State.SettingValue(SettingKey.HardwareOfflineLevel) != "-")
+    {
+        <section class="section">
+            <header class="section-head"><h2>Hardware alert levels</h2></header>
+            @AlertLevel(SettingKey.HardwareOfflineLevel, "Hardware disconnect")
+            @AlertLevel(SettingKey.HardwareOnlineLevel, "Hardware reconnect")
+        </section>
+    }
     <BrowserAlerts/>
 }
 
@@ -214,6 +222,20 @@ else if (_tab == "notifications")
         </div>;
 
     private string Aria(SettingKey setting) => State.SettingEnabled(setting) ? "true" : "false";
+
+    private RenderFragment AlertLevel(SettingKey setting, string label) =>
+        @<label class="toggle-row">
+            <strong>@label</strong>
+            <select value="@State.SettingValue(setting)" disabled="@Busy" @onchange="args => SetAlertLevel(setting, args)">
+                @foreach (NotificationLevel level in Enum.GetValues<NotificationLevel>())
+                {
+                    <option value="@level">@(level == NotificationLevel.Messages ? "Message" : level.ToString())</option>
+                }
+            </select>
+        </label>;
+
+    private Task SetAlertLevel(SettingKey setting, ChangeEventArgs args) => args.Value is string value
+        ? Run(() => State.SetSetting(setting, value)) : Task.CompletedTask;
 
     private ActivityDetail Reporting => State.Activity?.Detail ?? ActivityDetail.NowPlaying;
 

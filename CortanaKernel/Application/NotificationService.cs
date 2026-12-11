@@ -18,7 +18,7 @@ public sealed class NotificationService(
 
 	public void Raise(NotificationSource source, string message, NotificationLevel level = NotificationLevel.Info, string? reason = null, string? type = null)
 	{
-		Log.Write(source.ToString(), message);
+		Log.Write(NotificationSettings.Label(source), message);
 		Result<string> result = Publish(new NotificationEntry(DateTimeOffset.UtcNow, source, level, message, reason, Type: type));
 		if (!result.IsOk) Log.Error("Notifications", result.Error);
 	}

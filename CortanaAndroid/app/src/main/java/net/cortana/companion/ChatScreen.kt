@@ -333,6 +333,7 @@ internal fun NotificationRouting(model: ChatModel, onChanged: () -> Unit) {
             for (key in model.routes.keys.filter { it.startsWith("NotifyFrom") }.sorted()) {
                 val label = when (val source = key.removePrefix("NotifyFrom")) {
                     "Ai" -> "AI"
+                    "Sensors" -> "Hardware"
                     "Jobs" -> "Job updates"
                     else -> source
                 }

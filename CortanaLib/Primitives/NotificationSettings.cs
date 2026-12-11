@@ -2,6 +2,10 @@ namespace CortanaLib.Primitives;
 
 public static class NotificationSettings
 {
+	public const string AvailabilityTypePrefix = "availability:";
+
+	public static string Label(NotificationSource source) => source == NotificationSource.Sensors ? "Hardware" : source.ToString();
+
 	public static IReadOnlyDictionary<NotificationSource, SettingKey> Sources { get; } =
 		new Dictionary<NotificationSource, SettingKey>
 		{

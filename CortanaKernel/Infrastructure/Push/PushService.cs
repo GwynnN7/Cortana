@@ -142,12 +142,13 @@ public sealed class PushService
 			((!device.AlertsOnly || entry.Level != NotificationLevel.Info) &&
 			 (device.Sources is not { Count: > 0 } sources || sources.Contains(entry.Source.ToString())));
 
-		return Deliver(entry.Message, Wants, token);
+		string title = entry.Source == NotificationSource.Sensors ? NotificationSettings.Label(entry.Source) : "Cortana";
+		return Deliver(title, entry.Message, Wants, token);
 	}
 
 	private bool DeliveryEnabled => _modules?.IsEnabled(ModuleIds.Notifications) ?? _settings.Flag(SettingKey.NotificationsEnabled);
 
-	private async Task<WebPushReport> Deliver(string message, Func<PushDeviceRequest, bool> wants, CancellationToken token)
+	private async Task<WebPushReport> Deliver(string title, string message, Func<PushDeviceRequest, bool> wants, CancellationToken token)
 	{
 		if (!DeliveryEnabled || !_settings.Flag(SettingKey.NotifyWeb)
 			|| _devices.IsEmpty || string.IsNullOrWhiteSpace(_keys.PrivateKey)) return new WebPushReport(0, 0);
@@ -167,7 +168,7 @@ public sealed class PushService
 
 			var payload = new Dictionary<string, object?>
 			{
-				["title"] = "Cortana",
+				["title"] = title,
 				["body"] = message,
 				["tag"] = MessageTag,
 				["silent"] = !vibrate,

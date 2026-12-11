@@ -224,7 +224,8 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 	public void OnSettingsChanged(SettingKey key)
 	{
 		if (NotificationSettings.Sources.Values.Contains(key)) return;
-		if (key is SettingKey.NotificationsEnabled or SettingKey.NotifyAndroid or SettingKey.NotifyWeb or SettingKey.NotifyTelegram or SettingKey.NotifyDiscord) return;
+		if (key is SettingKey.NotificationsEnabled or SettingKey.NotifyAndroid or SettingKey.NotifyWeb or SettingKey.NotifyTelegram
+			or SettingKey.NotifyDiscord or SettingKey.HardwareOfflineLevel or SettingKey.HardwareOnlineLevel) return;
 		Evaluate();
 	}
 

@@ -39,7 +39,7 @@ public static class NotificationEndpoints
 				IReadOnlyList<NotificationEntry> entries = notifications.Recent(limit ?? 200);
 				string text = entries.Count == 0
 					? "Nothing yet"
-					: string.Join("\n", entries.Select(entry => $"{entry.Timestamp:HH:mm:ss} [{entry.Level}] {entry.Source}: {entry.Message}"));
+					: string.Join("\n", entries.Select(entry => $"{entry.Timestamp:HH:mm:ss} [{entry.Level}] {NotificationSettings.Label(entry.Source)}: {entry.Message}"));
 
 				return ApiResults.Ok(request, text, new NotificationListResponse(entries));
 			})

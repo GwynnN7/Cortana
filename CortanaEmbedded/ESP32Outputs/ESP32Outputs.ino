@@ -18,12 +18,12 @@ struct Output {
 };
 
 constexpr std::array<Output, 6> configuredOutputs = {{
-  {"relay1", GPIO_NUM_25, false},
-  {"relay2", GPIO_NUM_26, false},
-  {"relay3", GPIO_NUM_27, false},
-  {"relay4", GPIO_NUM_33, false},
-  {"rca1", GPIO_NUM_12, true, true},
-  {"rca2", GPIO_NUM_13, true, true},
+  {"relay1", GPIO_NUM_26, false},
+  {"relay2", GPIO_NUM_25, false},
+  {"relay3", GPIO_NUM_33, false},
+  {"relay4", GPIO_NUM_32, false},
+  {"rca1", GPIO_NUM_18, true, true},
+  {"rca2", GPIO_NUM_19, true, true},
 }};
 
 enum class OutputState { Unknown, Off, On };

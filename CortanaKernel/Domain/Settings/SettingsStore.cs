@@ -11,7 +11,8 @@ public interface ISettingsRepository
 	bool Save(IReadOnlyDictionary<SettingKey, string> values);
 }
 
-public sealed record SettingDefinition(SettingKey Key, string Default, double Min, double Max, bool IsFlag = false, int Decimals = 0);
+public sealed record SettingDefinition(SettingKey Key, string Default, double Min, double Max, bool IsFlag = false, int Decimals = 0,
+	IReadOnlyList<string>? Choices = null);
 
 /// Domain-owned runtime settings
 public sealed class SettingsStore(ISettingsRepository repository)
@@ -40,7 +41,9 @@ public sealed class SettingsStore(ISettingsRepository repository)
 			new(SettingKey.HistoryEnabled, "On", 0, 1, IsFlag: true),
 			new(SettingKey.WrapupEnabled, "On", 0, 1, IsFlag: true),
 			new(SettingKey.VolitionEnabled, "Off", 0, 1, IsFlag: true),
-			new(SettingKey.MorningGreetingEnabled, "Off", 0, 1, IsFlag: true)
+			new(SettingKey.MorningGreetingEnabled, "Off", 0, 1, IsFlag: true),
+			new(SettingKey.HardwareOfflineLevel, nameof(NotificationLevel.Warning), 0, 0, Choices: Enum.GetNames<NotificationLevel>()),
+			new(SettingKey.HardwareOnlineLevel, nameof(NotificationLevel.Info), 0, 0, Choices: Enum.GetNames<NotificationLevel>())
 		}.Concat(NotificationSettings.Sources.Values.Select(key => new SettingDefinition(key, "On", 0, 1, IsFlag: true)))
 		.ToDictionary(definition => definition.Key);
 
@@ -80,7 +83,7 @@ public sealed class SettingsStore(ISettingsRepository repository)
 
 	public SettingView View(SettingKey key) => new(key, Read(key), Units.For(key));
 
-	/// Accepts "on"/"off"/"toggle" for flags and a number for the rest
+	/// Accepts On, Off or Toggle for flags, declared choices, and numbers within the configured range.
 	public Result<string> Write(SettingKey key, string requested)
 	{
 		if (!Definitions.TryGetValue(key, out SettingDefinition? definition)) return Result.Fail<string>($"Unknown setting '{key}'");
@@ -90,9 +93,12 @@ public sealed class SettingsStore(ISettingsRepository repository)
 		{
 			normalised = Normalise(key, requested, _values[key]);
 			if (normalised is null)
-				return Result.Fail<string>(definition.IsFlag
-					? $"{key} accepts On, Off or Toggle"
-					: $"{key} must be a number between {definition.Min:0.##} and {definition.Max:0.##}");
+				return Result.Fail<string>(definition switch
+				{
+					{ IsFlag: true } => $"{key} accepts On, Off or Toggle",
+					{ Choices: { } choices } => $"Choose one of {string.Join(", ", choices)}",
+					_ => $"{key} must be a number between {definition.Min:0.##} and {definition.Max:0.##}"
+				});
 
 			if (_values[key] == normalised) return Result.Ok(normalised);
 			var next = new Dictionary<SettingKey, string>(_values) { [key] = normalised };
@@ -108,6 +114,8 @@ public sealed class SettingsStore(ISettingsRepository repository)
 	{
 		SettingDefinition definition = Definitions[key];
 		string trimmed = requested.Trim();
+		if (definition.Choices is { } choices)
+			return choices.FirstOrDefault(choice => choice.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
 
 		if (definition.IsFlag)
 		{

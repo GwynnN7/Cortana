@@ -76,7 +76,8 @@ public sealed class StationSource(SensorService sensors)
 			announce();
 			_connections.TryGetValue(source, out previous);
 			_connections[source] = connection;
-			sensors.SetSourceOnline(source, true);
+			// The announcement already marked Fabric online. The session table tells us whether this is a new connection.
+			if (previous is null) sensors.SourceConnected(source);
 		}
 
 		previous?.Close();
@@ -136,7 +137,7 @@ public sealed class StationSource(SensorService sensors)
 		lock (_gate)
 		{
 			if (_connections.TryRemove(new KeyValuePair<string, StationConnection>(connection.Source, connection)))
-				sensors.SetSourceOnline(connection.Source, false);
+				sensors.SourceDisconnected(connection.Source);
 		}
 	}
 

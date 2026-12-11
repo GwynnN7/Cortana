@@ -225,7 +225,8 @@ class StatusService : Service() {
     }
 
     private fun promote(alert: Alert) {
-        val title = alert.type?.replace('-', ' ')?.replaceFirstChar(Char::uppercaseChar) ?: alert.source
+        val title = if (alert.source.equals("Sensors", ignoreCase = true)) "Hardware"
+            else alert.type?.replace('-', ' ')?.replaceFirstChar(Char::uppercaseChar) ?: alert.source
         val builder = Notification.Builder(this, "alerts")
             .setSmallIcon(R.drawable.ic_cortana)
             .setContentTitle(title)
