@@ -8,6 +8,20 @@ constexpr char WIFI_SSID[] = "Cortana";
 constexpr char WIFI_PASSWORD[] = "CortanaNetwork";
 constexpr char CORTANA_IP[] = "10.42.0.1";
 constexpr uint16_t CORTANA_PORT = 5116;
+constexpr unsigned long INPUT_REPORT_INTERVAL = 5000;
+
+struct Input {
+  const char* channel;
+  gpio_num_t pin;
+};
+
+constexpr std::array<Input, 2> configuredInputs = {{
+  {"rca1", GPIO_NUM_12},
+  {"rca2", GPIO_NUM_13},
+}};
+
+using InputStates = std::array<bool, configuredInputs.size()>;
+InputStates lastSentInputs{};
 
 struct Output {
   const char* channel;
@@ -33,7 +47,7 @@ WiFiClient client;
 String frame;
 bool discardFrame = false;
 unsigned long lastConnect = 0;
-unsigned long lastPing = 0;
+unsigned long lastInputReport = 0;
 
 bool writeOutput(size_t index, bool active)
 {
@@ -57,7 +71,8 @@ void announce()
   hello["version"] = 1;
   hello["source"] = CORTANA_SOURCE_ID;
   hello["kind"] = "Station";
-  hello["inputs"].to<JsonArray>();
+  JsonArray inputs = hello["inputs"].to<JsonArray>();
+  for (const Input& input : configuredInputs) inputs.add(input.channel);
   hello["capabilities"].to<JsonArray>().add("OutputAcknowledgements");
 
   JsonArray outputs = hello["outputs"].to<JsonArray>();
@@ -69,6 +84,26 @@ void announce()
     if (outputStates[i] != OutputState::Unknown) states[channel] = outputStates[i] == OutputState::On ? "On" : "Off";
   }
   send(hello);
+}
+
+InputStates readInputs()
+{
+  InputStates states{};
+  for (size_t i = 0; i < configuredInputs.size(); i++)
+    states[i] = digitalRead(configuredInputs[i].pin) == HIGH;
+  return states;
+}
+
+void reportInputs(const InputStates& states)
+{
+  JsonDocument report;
+  report["type"] = "reading";
+  JsonObject values = report["values"].to<JsonObject>();
+  for (size_t i = 0; i < configuredInputs.size(); i++)
+    values[configuredInputs[i].channel] = states[i];
+  send(report);
+  lastSentInputs = states;
+  lastInputReport = millis();
 }
 
 void handleCommand()
@@ -103,6 +138,8 @@ void handleCommand()
 
 void setup()
 {
+  for (const Input& input : configuredInputs) pinMode(input.pin, INPUT_PULLDOWN);
+
   for (size_t i = 0; i < configuredOutputs.size(); i++)
   {
     writeOutput(i, false);
@@ -129,7 +166,7 @@ void loop()
       if (client.connect(CORTANA_IP, CORTANA_PORT, 1000))
       {
         announce();
-        lastPing = now;
+        reportInputs(readInputs());
       }
     }
     delay(10);
@@ -149,10 +186,8 @@ void loop()
     else discardFrame = true;
   }
 
-  if (now - lastPing >= 5000)
-  {
-    client.println(F("{\"type\":\"ping\"}"));
-    lastPing = now;
-  }
+  const InputStates states = readInputs();
+  if (states != lastSentInputs || now - lastInputReport >= INPUT_REPORT_INTERVAL)
+    reportInputs(states);
   delay(10);
 }
