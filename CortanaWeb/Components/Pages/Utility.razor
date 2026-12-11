@@ -14,8 +14,8 @@
         <h2>Wake-on-LAN</h2>
     </header>
     <div class="field-row">
-        <input aria-label="MAC address" placeholder="MAC address" @bind="_mac" @bind:event="oninput"/>
-        <input aria-label="Pi network interface" placeholder="Interface (optional)" @bind="_networkInterface"/>
+        <input type="text" aria-label="MAC address" placeholder="MAC address" @bind="_mac" @bind:event="oninput"/>
+        <input type="text" aria-label="Pi network interface" placeholder="Interface (optional)" @bind="_networkInterface"/>
         <button class="btn" disabled="@(_sending || string.IsNullOrWhiteSpace(_mac))" @onclick="Wake">Send magic packet</button>
     </div>
     @if (_wakeResult is { } result)
