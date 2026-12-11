@@ -81,6 +81,8 @@ public sealed class CortanaState : BackgroundService
 
 	public Task<string> ComputerCommand(ComputerCommand command, string argument = "") => Act(() => _client.Computer(command, argument));
 
+	public Task<string> WakeOnLan(string mac, string? networkInterface) => Act(() => _client.WakeOnLan(mac, networkInterface));
+
 	public Task<string> RaspberryCommand(RaspberryCommand command, string argument = "") => Act(() => _client.Raspberry(command, argument));
 
 	public Task<string> ControlService(ServiceId service, ServiceAction action) => Act(() => _client.ControlService(service, action));

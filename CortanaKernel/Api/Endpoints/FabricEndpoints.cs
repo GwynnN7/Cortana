@@ -51,8 +51,8 @@ public static class FabricEndpoints
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Every virtual device and sensor you have registered").Produces<Registrations>();
 
-		registrations.MapPost("/devices", (VirtualDevice body, Fabric fabric, HttpRequest request) =>
-				ApiResults.From(request, fabric.Register(body), device => $"{device.Name} is on {string.Join(", ", device.Channels.Select(channel => $"{channel.Source}/{channel.Channel}"))}"))
+		registrations.MapPost("/devices", (VirtualDevice body, DeviceService devices, HttpRequest request) =>
+				ApiResults.From(request, devices.Register(body), device => $"{device.Name} is on {string.Join(", ", device.Channels.Select(channel => $"{channel.Source}/{channel.Channel}"))}"))
 			.Access(ApiAccess.Sensitive).WithSummary("Create a virtual device on a hardware channel");
 
 		registrations.MapPost("/sensors", (VirtualSensor body, Fabric fabric, HttpRequest request) =>
@@ -69,10 +69,10 @@ public static class FabricEndpoints
 			})
 			.Access(ApiAccess.Sensitive).WithSummary("Create a sensor Cortana works out from other sensors, such as presence");
 
-		registrations.MapDelete("/{id}", (string id, Fabric fabric, BindStore binds, WarningStore alerts,
+		registrations.MapDelete("/{id}", (string id, DeviceService devices, BindStore binds, WarningStore alerts,
 				AutomationService automation, HttpRequest request) =>
 			{
-				Result<string> removed = fabric.Unregister(id);
+				Result<string> removed = devices.Unregister(id);
 				if (!removed.IsOk) return ApiResults.From(request, removed);
 
 				Result<IReadOnlyList<string>> bindCleanup = binds.Purge(id, id);

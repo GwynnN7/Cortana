@@ -18,17 +18,28 @@ public sealed class RaspberryHost : IHostMachine
 	private string? _publicIp;
 	private DateTime _publicIpAt = DateTime.MinValue;
 
-	private readonly Lazy<(string Gateway, NetworkProfile Profile)> _network = new(() =>
+	private readonly Lock _networkGate = new();
+	private string? _profileGateway;
+	private NetworkProfile? _profile;
+
+	public Location Location
 	{
-		string gateway = ResolveGateway();
-		return (gateway, NetworkProfile.Select(gateway));
-	});
+		get
+		{
+			string gateway = Gateway;
+			lock (_networkGate)
+			{
+				if (_profile is null || _profileGateway != gateway)
+				{
+					_profile = NetworkProfile.Select(gateway);
+					_profileGateway = gateway;
+				}
+				return _profile.Location;
+			}
+		}
+	}
 
-	public NetworkProfile Profile => _network.Value.Profile;
-
-	public Location Location => Profile.Location;
-
-	public string Gateway => _network.Value.Gateway;
+	public string Gateway => ResolveGateway();
 
 	public double CpuTemperature
 	{
@@ -96,9 +107,9 @@ public sealed class RaspberryHost : IHostMachine
 		}
 	}
 
-	public Result<string> WakeComputer(string macAddress)
+	public Result<string> WakeComputer(string macAddress, string? networkInterface = null)
 	{
-		if (string.IsNullOrWhiteSpace(macAddress)) return Result.Fail<string>("No desktop MAC address is configured");
+		if (string.IsNullOrWhiteSpace(macAddress)) return Result.Fail<string>("Enter a MAC address");
 
 		string normalizedMac;
 		try
@@ -113,7 +124,11 @@ public sealed class RaspberryHost : IHostMachine
 		}
 
 		// Use Layer 2 etherwake on the direct Ethernet interface (UDP broadcast routes out Wi-Fi)
-		string iface = ResolveEthernetInterface();
+		string iface = string.IsNullOrWhiteSpace(networkInterface) ? ResolveEthernetInterface() : networkInterface.Trim();
+		if (iface.Length == 0 || !char.IsAsciiLetterOrDigit(iface[0])
+			|| iface.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '-' or '_'))
+			|| !NetworkInterface.GetAllNetworkInterfaces().Any(adapter => adapter.Name == iface && adapter.OperationalStatus == OperationalStatus.Up))
+			return Result.Fail<string>("Choose an active network interface on the Pi");
 		try
 		{
 			using var process = new System.Diagnostics.Process
@@ -167,12 +182,22 @@ public sealed class RaspberryHost : IHostMachine
 		NetworkInterface? chosen = ethernet.FirstOrDefault(adapter => adapter.OperationalStatus == OperationalStatus.Up)
 			?? ethernet.FirstOrDefault();
 
-		return chosen?.Name ?? "eth0";
+		return chosen?.Name ?? "";
 	}
 
 
 	private static string ResolveGateway()
 	{
+		if (OperatingSystem.IsLinux())
+		{
+			try { return LinuxDefaultGateway.Read()?.ToString() ?? "0.0.0.0"; }
+			catch (IOException ex)
+			{
+				Log.Write("Network", $"Could not read the default route: {ex.Message}");
+				return "0.0.0.0";
+			}
+		}
+
 		IEnumerable<string> gateways =
 			from adapter in NetworkInterface.GetAllNetworkInterfaces()
 			where adapter.OperationalStatus == OperationalStatus.Up

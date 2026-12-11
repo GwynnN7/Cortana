@@ -10,6 +10,8 @@ public static class Wire
 	public const string Facts = "facts";
 	public const string Ping = "ping";
 	public const string Reply = "reply";
+	public const string OutputResult = "output-result";
+	public const string OutputAcknowledgements = "OutputAcknowledgements";
 	public const string ReminderResult = "reminder-result";
 	public const string Activity = "activity";
 	public const string Command = "command";
@@ -25,7 +27,9 @@ public sealed record SourceHello(
 	IReadOnlyList<string> Outputs,
 	IReadOnlyList<string> Inputs,
 	IReadOnlyDictionary<string, string>? Facts = null,
-	IReadOnlyList<string>? Capabilities = null);
+	IReadOnlyList<string>? Capabilities = null,
+	IReadOnlyList<string>? PulseOutputs = null,
+	IReadOnlyList<string>? PulseOnlyOutputs = null);
 
 /// How a source updates what it says about itself, without reconnecting
 public sealed record SourceDescription(
@@ -46,7 +50,11 @@ public sealed record SourceCommand(
 	string Type,
 	string Id,
 	string Device,
-	string State);
+	string State,
+	string? RequestId = null,
+	bool Pulse = false);
+
+public sealed record SourceOutputResult(string Type, string RequestId, bool Ok, string? Error = null);
 
 public sealed record AgentCommand(string Id, string Command, string Argument, DateTimeOffset? ExpiresAt = null);
 

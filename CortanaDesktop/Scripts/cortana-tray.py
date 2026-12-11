@@ -113,7 +113,6 @@ def create_menu():
     entries = (
         ("Show", launch_app),
         (None, None),
-        ("Lamp", lambda: print("lamp", flush=True)),
         ("Sleep", lambda: print("sleep", flush=True)),
         ("Shutdown", lambda: print("shutdown", flush=True)),
         (None, None),

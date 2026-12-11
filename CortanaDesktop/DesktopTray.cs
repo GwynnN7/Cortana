@@ -52,7 +52,7 @@ internal static class DesktopTray
 	{
 		while (await output.ReadLineAsync() is { } command)
 		{
-			if (command is not ("lamp" or "sleep" or "shutdown")) continue;
+			if (command is not ("sleep" or "shutdown")) continue;
 
 			string? error = null;
 			try
@@ -60,7 +60,6 @@ internal static class DesktopTray
 				CortanaClient client = CortanaClient.Default.As(CommandSurface.Desktop);
 				Result<string> result = command switch
 				{
-					"lamp" => await client.SwitchDevice(DeviceIds.Lamp, SwitchAction.Toggle),
 					"sleep" => await client.Computer(ComputerCommand.Suspend),
 					"shutdown" => await client.Computer(ComputerCommand.Shutdown),
 					_ => throw new InvalidOperationException("Unknown tray command")

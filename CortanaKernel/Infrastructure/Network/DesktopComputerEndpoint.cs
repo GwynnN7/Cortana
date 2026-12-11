@@ -1,38 +1,23 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Text.Json;
 using CortanaKernel.Application;
 using CortanaKernel.Domain.Fabric;
-using CortanaKernel.Infrastructure.Raspberry;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
 using CortanaLib.Runtime;
 
 namespace CortanaKernel.Infrastructure.Network;
 
-public sealed class DesktopComputerEndpoint : IComputerEndpoint
+public sealed class DesktopComputerEndpoint(IComputerPresence presence) : IComputerEndpoint
 {
 	private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(25);
 	private static readonly TimeSpan ReminderLifetime = TimeSpan.FromSeconds(25);
-	private static readonly TimeSpan ShutdownDisconnectTimeout = TimeSpan.FromMinutes(3);
 
-	private readonly IComputerPresence _presence;
-	private readonly Func<Result<string>> _wake;
 	private readonly Lock _gate = new();
 	private readonly Lock _viewGate = new();
 	private volatile AgentConnection? _connection;
 	private long _generation;
-	private TaskCompletionSource _nextConnection = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	private volatile DesktopLinkView _view = new(false, null, null, null, new Dictionary<string, double>(), null, []);
-
-	public DesktopComputerEndpoint(IComputerPresence presence, RaspberryHost host)
-		: this(presence, () => host.WakeComputer(host.Profile.DesktopMac)) { }
-
-	internal DesktopComputerEndpoint(IComputerPresence presence, Func<Result<string>> wake)
-	{
-		_presence = presence;
-		_wake = wake;
-	}
 
 	public bool Connected => _connection is { Alive: true };
 
@@ -58,8 +43,6 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 				previous = _connection;
 				_connection = connection;
 				_generation++;
-				_nextConnection.TrySetResult();
-				_nextConnection = new(TaskCreationOptions.RunContinuationsAsynchronously);
 				var now = DateTimeOffset.UtcNow;
 				_view = _view with
 				{
@@ -69,14 +52,12 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 					Capabilities = connection.Capabilities
 				};
 			}
-			_presence.Changed(true);
+			presence.Changed(true);
 		}
 
 		previous?.Close();
 		return connection.Start(65536);
 	}
-
-	public Result<string> WakeOnLan() => _wake();
 
 	public Task<Result<string>> Send(ComputerCommand command, string argument, CancellationToken token = default)
 	{
@@ -97,7 +78,7 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 				current = _generation == generation;
 				if (current) _view = _view with { LastCommand = new(command.ToString(), status, detail, DateTimeOffset.UtcNow) };
 			}
-			if (current) _presence.LinkChanged();
+			if (current) presence.LinkChanged();
 
 			return status is DesktopCommandStatus.Sent or DesktopCommandStatus.Completed
 				? Result.Ok(detail)
@@ -160,60 +141,6 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 		}
 	}
 
-	public async Task<long> ShutDownAndWaitForDisconnect(TimeSpan grace, CancellationToken token = default)
-	{
-		AgentConnection? connection;
-		long generation;
-		Task reconnected;
-		lock (_viewGate) (connection, generation, reconnected) = (_connection, _generation, _nextConnection.Task);
-
-		if (connection is not { Alive: true })
-			throw new InvalidOperationException("The desktop agent is disconnected. Its supply has been left on");
-
-		Result<string> sent = await Send(connection, generation, ComputerCommand.Shutdown, "", token);
-		token.ThrowIfCancellationRequested();
-		if (!sent.IsOk) throw new InvalidOperationException(sent.Error);
-
-		try
-		{
-			await connection.Disconnected.Task.WaitAsync(ShutdownDisconnectTimeout, token);
-		}
-		catch (TimeoutException)
-		{
-			throw new TimeoutException("The desktop did not disconnect after shutdown. Its supply has been left on");
-		}
-
-		using var timer = CancellationTokenSource.CreateLinkedTokenSource(token);
-		long started = Stopwatch.GetTimestamp();
-		TimeSpan remaining = grace;
-		while (remaining > TimeSpan.Zero)
-		{
-			TimeSpan delayFor = remaining < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : remaining;
-			Task delay = Task.Delay(delayFor, timer.Token);
-			if (await Task.WhenAny(reconnected, delay) == reconnected)
-			{
-				timer.Cancel();
-				token.ThrowIfCancellationRequested();
-				throw new InvalidOperationException("The desktop reconnected. Its supply has been left on");
-			}
-			await delay;
-			remaining = grace - Stopwatch.GetElapsedTime(started);
-		}
-
-		token.ThrowIfCancellationRequested();
-		return generation;
-	}
-
-	public bool TryCutAfterDisconnect(long generation, Action cut)
-	{
-		lock (_viewGate)
-		{
-			if (_generation != generation || _connection is not null) return false;
-			cut();
-			return true;
-		}
-	}
-
 	private void Dispatch(AgentConnection connection, string frame)
 	{
 		using JsonDocument document = JsonDocument.Parse(frame);
@@ -237,7 +164,7 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 					pending.Completion.TrySetResult(reply);
 					break;
 				case Wire.Activity when root.Deserialize<AgentActivity>(CortanaEnvironment.WireJson)?.Activity is { } activity:
-					_presence.ActivityChanged(activity);
+					presence.ActivityChanged(activity);
 					break;
 				case Wire.Reading when root.Deserialize<SourceReading>(CortanaEnvironment.WireJson)?.Values is { Count: > 0 } values:
 					lock (_viewGate)
@@ -245,12 +172,12 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 						if (values.Any(value => value.Key is not ("at_desk" or "locked")))
 							_view = _view with { LastReadingAt = DateTimeOffset.UtcNow, LastReadings = values };
 					}
-					_presence.Observed(values);
+					presence.Observed(values);
 					break;
 				case Wire.Facts when root.Deserialize<SourceDescription>(CortanaEnvironment.WireJson)?.Values is { Count: > 0 } facts:
 					lock (_viewGate) _view = _view with { LastFactsAt = DateTimeOffset.UtcNow };
-					_presence.Described(facts);
-					_presence.LinkChanged();
+					presence.Described(facts);
+					presence.LinkChanged();
 					break;
 			}
 		}
@@ -266,7 +193,7 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 				_connection = null;
 				_view = _view with { Connected = false, ConnectedSince = null, Capabilities = [] };
 			}
-			_presence.Changed(false);
+			presence.Changed(false);
 		}
 	}
 
@@ -278,8 +205,6 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 		public IReadOnlyList<string> Capabilities { get; } = capabilities;
 
 		public ConcurrentDictionary<string, PendingReply> Pending { get; } = new();
-		public TaskCompletionSource Disconnected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
 		public bool Write(AgentCommand command) => Send(JsonSerializer.Serialize(command, CortanaEnvironment.WireJson));
 
 		protected override void OnFrame(string frame) => dispatch(this, frame);
@@ -289,10 +214,6 @@ public sealed class DesktopComputerEndpoint : IComputerEndpoint
 			foreach (PendingReply reply in Pending.Values) reply.Completion.TrySetResult(null);
 		}
 
-		protected override void OnClosed()
-		{
-			dropped(this);
-			Disconnected.TrySetResult();
-		}
+		protected override void OnClosed() => dropped(this);
 	}
 }

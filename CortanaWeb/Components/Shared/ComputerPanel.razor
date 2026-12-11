@@ -127,7 +127,7 @@
     private bool _running;
 
     private DesktopLinkView? Link => State.Source(SourceIds.Computer)?.Desktop;
-    private bool Connected => State.Online && (Link?.Connected ?? State.IsDeviceOn(DeviceIds.Computer));
+    private bool Connected => State.Online && Link?.Connected == true;
 
     protected override async Task OnInitializedAsync()
     {

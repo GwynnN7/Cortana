@@ -1,3 +1,4 @@
+using CortanaKernel.Infrastructure.Gpio;
 using CortanaKernel.Domain.Common;
 using CortanaKernel.Domain.Fabric;
 using CortanaKernel.Domain.Settings;
@@ -114,6 +115,9 @@ internal static class FeatureModules
 		{
 			Fabric fabric = services.GetRequiredService<Fabric>();
 			fabric.Seed(FabricDefaults.Sources, FabricDefaults.Registered);
+			SourceDescriptor pi = FabricDefaults.Sources.Single(source => source.Id == SourceIds.Raspberry);
+			fabric.Announce(pi with { Outputs = services.GetRequiredService<GpioDeviceController>().Channels });
+			fabric.Observe(SourceIds.Kernel, new Dictionary<string, double> { [FabricDefaults.DesktopConnected] = 0 }, DateTimeOffset.Now);
 			_workers.Add(services.GetRequiredService<ConnectionServer>().Listen(lifetime));
 			foreach (SourceDescriptor source in fabric.Sources.Where(source => source.Kind == SourceKind.Host))
 				fabric.Touch(source.Id);
@@ -130,7 +134,7 @@ internal static class FeatureModules
 		{
 			try
 			{
-				if (_restored) await services.GetRequiredService<DeviceService>().CancelPendingShutdown();
+				if (_restored) await services.GetRequiredService<DeviceService>().CancelPendingOff();
 				await Task.WhenAll(_workers);
 			}
 			catch (OperationCanceledException) { }

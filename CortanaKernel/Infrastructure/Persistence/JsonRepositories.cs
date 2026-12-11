@@ -216,7 +216,7 @@ public sealed class JsonFabricRepository : IFabricRepository
 {
 	private static readonly string Sources = KernelFiles.Path("Sources.json");
 	private static readonly string Registered = KernelFiles.Path("Registrations.json");
-	private static readonly string Channels = KernelFiles.Path("Channels.json");
+	private static readonly string Channels = KernelFiles.Path("DeviceChannels.json");
 
 	public IReadOnlyList<SourceDescriptor> LoadSources() => JsonStore.Read<List<SourceDescriptor>>(Sources) ?? [];
 
@@ -229,7 +229,24 @@ public sealed class JsonFabricRepository : IFabricRepository
 		Result<JsonObject?> stored = JsonStore.ReadResult<JsonObject>(Registered);
 		try
 		{
-			if (stored.IsOk) return Result.Ok<Registrations?>(stored.Value is { } saved ? DecodeRegistrations(saved) : null);
+			if (stored.IsOk)
+			{
+				if (stored.Value is not { } saved) return Result.Ok<Registrations?>(null);
+				Registrations registrations = DecodeRegistrations(saved);
+				int version = saved["deviceVersion"]?.GetValue<int>() ?? 0;
+				if (version == Registrations.CurrentDeviceVersion) return Result.Ok<Registrations?>(registrations);
+				if (version != 0) return Result.Fail<Registrations?>("Unsupported device registration version");
+
+				string archive = Registered + ".before-device-reset";
+				if (!File.Exists(archive) && !JsonStore.Write(archive, saved))
+					return Result.Fail<Registrations?>("Could not archive the previous device registrations");
+				if (!RetireDeviceBinds(registrations.Devices))
+					return Result.Fail<Registrations?>("Could not retire binds for the removed devices");
+				registrations = registrations with { Devices = [] };
+				return SaveRegistrations(registrations)
+					? Result.Ok<Registrations?>(registrations)
+					: Result.Fail<Registrations?>("Could not save the empty device registrations");
+			}
 			Log.Error("Storage", stored.Error);
 		}
 		catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
@@ -240,8 +257,24 @@ public sealed class JsonFabricRepository : IFabricRepository
 		return Result.Fail<Registrations?>("Registrations are unreadable. Repair Registrations.json and restart the Kernel");
 	}
 
-	/// Preserve the user's reporting/holding choices, including the older boolean format. The next
-	/// save writes the new shape; loading never edits the source file or guesses which sensor starts.
+	private static bool RetireDeviceBinds(IReadOnlyList<VirtualDevice> devices)
+	{
+		if (devices.Count == 0) return true;
+		string file = KernelFiles.Path("Binds.json");
+		Result<List<Bind>?> stored = JsonStore.ReadResult<List<Bind>>(file);
+		if (!stored.IsOk) return false;
+		if (stored.Value is not { } binds) return true;
+
+		var removed = devices.Select(device => device.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		List<Bind> remaining = [.. binds.Where(bind => !removed.Contains(bind.Device))];
+		if (remaining.Count == binds.Count) return true;
+
+		string archive = file + ".before-device-reset";
+		return (File.Exists(archive) || JsonStore.Write(archive, binds)) && JsonStore.Write(file, remaining);
+	}
+
+
+	/// Decode saved sensor reporting and holding choices, including the older boolean format.
 	internal static Registrations DecodeRegistrations(JsonObject? stored)
 	{
 		Registrations? parsed = stored?.Deserialize<Registrations>(CortanaEnvironment.FileJson);
@@ -288,7 +321,7 @@ public sealed class JsonFabricRepository : IFabricRepository
 		if (stored.IsOk) return Result.Ok<IReadOnlyDictionary<string, PowerState>>(stored.Value ?? []);
 
 		Log.Error("Storage", stored.Error);
-		return Result.Fail<IReadOnlyDictionary<string, PowerState>>("Output state is unreadable. Repair Channels.json and restart the Kernel");
+		return Result.Fail<IReadOnlyDictionary<string, PowerState>>("Output state is unreadable. Repair DeviceChannels.json and restart the Kernel");
 	}
 
 	public bool SaveChannels(IReadOnlyDictionary<string, PowerState> channels) =>

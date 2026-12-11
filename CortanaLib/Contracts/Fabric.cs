@@ -42,9 +42,13 @@ public sealed record SourceDescriptor(
 	string Id,
 	SourceKind Kind,
 	IReadOnlyList<string> Outputs,
-	IReadOnlyList<string> Inputs);
+	IReadOnlyList<string> Inputs,
+	IReadOnlyList<string>? PulseOutputs = null,
+	IReadOnlyList<string>? PulseOnlyOutputs = null);
 
 public sealed record ChannelRef(string Source, string Channel);
+
+public sealed record DeviceOffDependency(string Device, int DelaySeconds);
 
 public sealed record VirtualDevice(
 	string Id,
@@ -53,9 +57,10 @@ public sealed record VirtualDevice(
 	string IconOn = "\U0001F7E2",
 	string IconOff = "",
 	bool Pulse = false,
-	string? PoweredBy = null,
 	bool InStatus = false,
-	bool IndependentPower = false);
+	string? StatusSensor = null,
+	PowerState? InitialPulseState = null,
+	DeviceOffDependency? OffDependency = null);
 
 public sealed record VirtualSensor(
 	string Id,
@@ -69,7 +74,8 @@ public sealed record VirtualSensor(
 	double? Min = null,
 	double? Max = null,
 	double Offset = 0,
-	bool InStatus = false);
+	bool InStatus = false,
+	bool ReportsAvailability = false);
 
 /// A reading Cortana works out from other readings — the one kind of sensor no hardware can announce.
 /// Presence is one of these and nothing more: motion and the desk, OR'd, held for a while
@@ -96,7 +102,11 @@ public sealed record CompositeInput(
 public sealed record Registrations(
 	IReadOnlyList<VirtualDevice> Devices,
 	IReadOnlyList<VirtualSensor> Sensors,
-	IReadOnlyList<Composite> Composites);
+	IReadOnlyList<Composite> Composites,
+	int DeviceVersion = Registrations.CurrentDeviceVersion)
+{
+	public const int CurrentDeviceVersion = 1;
+}
 
 public sealed record ChannelView(
 	string Source,

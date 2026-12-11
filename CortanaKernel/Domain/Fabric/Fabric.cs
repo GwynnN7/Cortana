@@ -71,8 +71,12 @@ public sealed class Fabric
 
 			var added = false;
 
-			// Only the built-in kernel source is ours to refresh. Keep hardware announcements across
-			// restarts, including a Pi pin map which may already have been loaded by the GPIO writer.
+			// Keep remote hardware announcements across restarts. Remove the retired desktop power output.
+			if (_sources.TryGetValue(SourceIds.Computer, out SourceDescriptor? desktop) && desktop.Outputs.Count > 0)
+			{
+				_sources[SourceIds.Computer] = desktop with { Outputs = [] };
+				added = true;
+			}
 			foreach (SourceDescriptor source in sources)
 			{
 				if (_sources.TryGetValue(source.Id, out SourceDescriptor? existing)
@@ -134,10 +138,16 @@ public sealed class Fabric
 			bool changed = !_sources.TryGetValue(source.Id, out SourceDescriptor? existing)
 				|| existing.Kind != source.Kind
 				|| !existing.Outputs.SequenceEqual(source.Outputs, StringComparer.OrdinalIgnoreCase)
-				|| !existing.Inputs.SequenceEqual(source.Inputs, StringComparer.OrdinalIgnoreCase);
+				|| !existing.Inputs.SequenceEqual(source.Inputs, StringComparer.OrdinalIgnoreCase)
+				|| !(existing.PulseOutputs ?? []).SequenceEqual(source.PulseOutputs ?? [], StringComparer.OrdinalIgnoreCase)
+				|| !(existing.PulseOnlyOutputs ?? []).SequenceEqual(source.PulseOnlyOutputs ?? [], StringComparer.OrdinalIgnoreCase);
 
 			_sources[source.Id] = source;
 			_seen[source.Id] = DateTimeOffset.Now;
+
+			// A new remote session may follow a board reboot and output reset.
+			if (source.Kind == SourceKind.Station)
+				foreach (string channel in source.Outputs) _uncertain.Add($"{source.Id}/{channel}");
 
 			if (changed) repository.SaveSources([.. _sources.Values]);
 			return changed;
@@ -163,7 +173,8 @@ public sealed class Fabric
 		lock (_gate)
 		{
 			foreach (Composite composite in _composites) _readings.Remove(composite.Id);
-			foreach (VirtualSensor sensor in _sensors.Where(sensor => Same(sensor.Source, SourceIds.Kernel)))
+			foreach (VirtualSensor sensor in _sensors.Where(sensor => Same(sensor.Source, SourceIds.Kernel)
+				&& (Same(sensor.Channel, SensorIds.Night) || Same(sensor.Channel, SensorIds.Sleep))))
 				_readings.Remove(sensor.Id);
 		}
 	}
@@ -315,9 +326,6 @@ public sealed class Fabric
 
 	private static bool Same(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 
-	private bool IsComputer(ChannelRef channel) =>
-		_sources.TryGetValue(channel.Source, out SourceDescriptor? source) && source.Kind == SourceKind.Computer;
-
 	public Result<VirtualDevice> Register(VirtualDevice device)
 	{
 		lock (_gate)
@@ -331,44 +339,60 @@ public sealed class Fabric
 				if (channel is null || string.IsNullOrWhiteSpace(channel.Source)
 					|| !_sources.TryGetValue(channel.Source, out SourceDescriptor? source))
 					return Result.Fail<VirtualDevice>($"Unknown output source '{channel?.Source}'");
-
 				if (!source.Outputs.Contains(channel.Channel, StringComparer.OrdinalIgnoreCase))
-					return Result.Fail<VirtualDevice>($"'{channel.Source}' has no output called '{channel.Channel}'");
+					return Result.Fail<VirtualDevice>($"'{channel.Source}' has no controllable output called '{channel.Channel}'");
 			}
 
-			bool computer = device.Channels.Any(IsComputer);
-			VirtualDevice? previous = _devices.FirstOrDefault(entry => Same(entry.Id, device.Id));
-			if (computer && (device.Channels.Count != 1 || device.Pulse ||
-				_devices.Any(entry => !Same(entry.Id, device.Id) && entry.Channels.Any(IsComputer))))
-				return Result.Fail<VirtualDevice>("Use one desktop agent channel for the computer registration");
-			if (previous is not null && previous.Channels.Any(IsComputer) && !computer)
-				return Result.Fail<VirtualDevice>("Keep the desktop agent channel on the computer registration");
+			if (device.Pulse && device.Channels.Count != 1)
+				return Result.Fail<VirtualDevice>("A pulse device needs exactly one output");
+			if (device.InitialPulseState is { } initial && !Enum.IsDefined(initial))
+				return Result.Fail<VirtualDevice>("Choose a valid initial pulse state");
+			if (device.InitialPulseState is not null && (!device.Pulse || device.StatusSensor is not null))
+				return Result.Fail<VirtualDevice>("An initial pulse state applies to a pulse device without a status sensor");
+			if (device.StatusSensor is { } sensor && !IsBooleanSensor(sensor))
+				return Result.Fail<VirtualDevice>("Choose a registered Boolean sensor for the status source");
 
-			if (!computer && (device.IndependentPower || device.PoweredBy is not null))
-				return Result.Fail<VirtualDevice>("Supply settings apply to the computer registration");
-
-			if (device.PoweredBy is { } supply)
+			if (device.OffDependency is { } dependency)
 			{
-				VirtualDevice? feed = _devices.FirstOrDefault(entry => Same(entry.Id, supply));
-				if (device.IndependentPower || feed is null || Same(feed.Id, device.Id)
-					|| feed.Pulse || feed.Channels.Any(IsComputer))
-					return Result.Fail<VirtualDevice>("Choose an existing, non-pulsed output device as the supply");
-				device = device with { PoweredBy = feed.Id };
+				if (dependency.DelaySeconds is < 0 or > 600)
+					return Result.Fail<VirtualDevice>("Off delay must be between 0 and 600 seconds");
+				var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { device.Id };
+				for (DeviceOffDependency? step = dependency; step is not null;)
+				{
+					if (!visited.Add(step.Device))
+						return Result.Fail<VirtualDevice>("Off dependencies cannot form a cycle");
+					VirtualDevice? target = _devices.FirstOrDefault(entry => Same(entry.Id, step.Device));
+					if (target is null) return Result.Fail<VirtualDevice>("Choose an existing device for the Off dependency");
+					step = target.OffDependency;
+				}
 			}
 
-			if (_devices.Any(entry => Same(entry.PoweredBy, device.Id)) &&
-				(device.Pulse || computer || previous is null || !previous.Channels.SequenceEqual(device.Channels)))
-				return Result.Fail<VirtualDevice>("Assign the computer's supply before changing this device's wiring");
+			VirtualDevice? previous = _devices.FirstOrDefault(entry => Same(entry.Id, device.Id));
+			bool changedOutput = previous is null || previous.Pulse != device.Pulse
+				|| !Same(previous.StatusSensor, device.StatusSensor) || !previous.Channels.SequenceEqual(device.Channels);
+			PowerState? oldEstimate = _states.TryGetValue(PulseKey(device.Id), out PowerState estimate) ? estimate : null;
+			bool updateEstimate = device.InitialPulseState is not null || (changedOutput && oldEstimate is not null);
+			if (updateEstimate && !SetPulseEstimate(device.Id, device.InitialPulseState))
+				return Result.Fail<VirtualDevice>("Could not save the pulse state");
 
-			List<VirtualDevice> next = [.. _devices.Where(entry => !Same(entry.Id, device.Id)), device];
+			VirtualDevice saved = device with { InitialPulseState = null };
+			List<VirtualDevice> next = [.. _devices.Where(entry => !Same(entry.Id, saved.Id)), saved];
 			if (!repository.SaveRegistrations(new Registrations(next, _sensors, _composites)))
+			{
+				if (updateEstimate && !SetPulseEstimate(device.Id, oldEstimate))
+					return Result.Fail<VirtualDevice>("Could not save registrations or restore the previous pulse state");
 				return Result.Fail<VirtualDevice>("Could not save registrations");
+			}
 
 			_devices.Clear();
 			_devices.AddRange(next);
-			return Result.Ok(device);
+			return Result.Ok(saved);
 		}
 	}
+
+	private bool IsBooleanSensor(string id) =>
+		_sensors.Any(sensor => Same(sensor.Id, id) && sensor.Kind == ReadingKind.Boolean)
+		|| _composites.Any(sensor => Same(sensor.Id, id));
 
 	public Result<VirtualSensor> Register(VirtualSensor sensor)
 	{
@@ -383,6 +407,9 @@ public sealed class Fabric
 
 			if (!source.Inputs.Contains(sensor.Channel, StringComparer.OrdinalIgnoreCase))
 				return Result.Fail<VirtualSensor>($"'{sensor.Source}' has no input called '{sensor.Channel}'");
+
+			if (sensor.Kind != ReadingKind.Boolean && _devices.Any(device => Same(device.StatusSensor, sensor.Id)))
+				return Result.Fail<VirtualSensor>("This status sensor must stay Boolean");
 
 			if (_composites.Any(entry => entry.Id.Equals(sensor.Id, StringComparison.OrdinalIgnoreCase)))
 				return Result.Fail<VirtualSensor>($"'{sensor.Id}' is already a composite");
@@ -407,8 +434,8 @@ public sealed class Fabric
 			if (dependents.Length > 0)
 				return Result.Fail<string>($"Used by composites: {string.Join(", ", dependents)}. Edit or remove those first");
 
-			if (_devices.Any(entry => Same(entry.PoweredBy, id)))
-				return Result.Fail<string>("Assign the computer's supply before removing this device");
+			if (_devices.Any(entry => Same(entry.OffDependency?.Device, id) || Same(entry.StatusSensor, id)))
+				return Result.Fail<string>("Remove the dependent device references first");
 
 			List<VirtualDevice> devices = [.. _devices.Where(entry => !Same(entry.Id, id))];
 			List<VirtualSensor> sensors = [.. _sensors.Where(entry => !Same(entry.Id, id))];
@@ -478,9 +505,50 @@ public sealed class Fabric
 
 	/// A device is on while any of its outputs is on, so switching the room off leaves nothing lit
 	private PowerState Believed(string device) =>
-		Keys(device).Any(key => _states.GetValueOrDefault(key, PowerState.Off) == PowerState.On)
-			? PowerState.On
-			: PowerState.Off;
+		_devices.FirstOrDefault(entry => Same(entry.Id, device)) is { } registered
+			? Status(registered).State
+			: _states.GetValueOrDefault(device, PowerState.Off);
+
+	private (PowerState State, bool Uncertain, string? Detail) Status(VirtualDevice device)
+	{
+		if (device.StatusSensor is { } sensor)
+		{
+			if (!_readings.TryGetValue(sensor, out Reading? reading) || !IsBooleanSensor(sensor))
+				return (PowerState.Off, true, "Status sensor unavailable");
+			if (reading.Value >= 0.5) return (PowerState.On, false, null);
+			bool availability = _sensors.Any(entry => Same(entry.Id, sensor) && entry.ReportsAvailability);
+			return (PowerState.Off, availability, availability ? "Status source offline" : null);
+		}
+
+		if (device.Pulse)
+			return _states.TryGetValue(PulseKey(device.Id), out PowerState estimate)
+				? (estimate, false, null)
+				: (PowerState.Off, true, "Pulse state unknown");
+
+		string[] keys = Keys(device.Id);
+		return (keys.Any(key => _states.GetValueOrDefault(key) == PowerState.On) ? PowerState.On : PowerState.Off,
+			keys.Any(key => _uncertain.Contains(key) || !_states.ContainsKey(key))
+				|| device.Channels.Any(channel => _sources.TryGetValue(channel.Source, out SourceDescriptor? source)
+					&& source.Kind == SourceKind.Station && !_seen.ContainsKey(source.Id)), null);
+	}
+
+	private static string PulseKey(string id) => $"pulse/{id}";
+
+	public bool SetPulseEstimate(string id, PowerState? estimate)
+	{
+		lock (_gate)
+		{
+			string key = PulseKey(id);
+			var next = new Dictionary<string, PowerState>(_states, StringComparer.OrdinalIgnoreCase);
+			if (estimate is { } known) next[key] = known;
+			else if (!next.Remove(key)) return true;
+
+			if (!repository.SaveChannels(next)) return false;
+			if (estimate is { } saved) _states[key] = saved;
+			else _states.Remove(key);
+			return true;
+		}
+	}
 
 	/// Some outputs on and some off. Only a device spanning several channels can be in this state
 	private bool Divided(string device)
@@ -496,37 +564,6 @@ public sealed class Fabric
 		_devices.FirstOrDefault(entry => entry.Id.Equals(device, StringComparison.OrdinalIgnoreCase)) is { } registered
 			? [.. registered.Channels.Select(channel => $"{channel.Source}/{channel.Channel}")]
 			: [device];
-
-	public bool Set(string device, PowerState state)
-	{
-		lock (_gate)
-		{
-			var moved = false;
-
-			foreach (string key in Keys(device))
-			{
-				if (_states.GetValueOrDefault(key, PowerState.Off) == state) continue;
-
-				_states[key] = state;
-				moved = true;
-			}
-
-			if (moved) repository.SaveChannels(_states);
-			return moved;
-		}
-	}
-
-	/// The device the desktop agent announces, whatever it ended up being called
-	public VirtualDevice? Machine
-	{
-		get
-		{
-			lock (_gate)
-				return FindMachine();
-		}
-	}
-
-	private VirtualDevice? FindMachine() => _devices.FirstOrDefault(device => device.Channels.Any(IsComputer));
 
 	/// What every output was last set to, so a restart can put the hardware back where it was
 	public IReadOnlyDictionary<string, PowerState> Written
@@ -561,9 +598,6 @@ public sealed class Fabric
 				confirmed.Count == 0 || repository.SaveChannels(_states));
 		}
 	}
-
-	public SwitchAction Resolve(string device, SwitchAction action) =>
-		action == SwitchAction.Toggle ? IsOn(device) ? SwitchAction.Off : SwitchAction.On : action;
 
 	public Reading? Read(string sensor)
 	{
@@ -611,26 +645,23 @@ public sealed class Fabric
 
 	public IReadOnlyList<DeviceView> Devices(Func<string, DateTimeOffset?> holdUntil)
 	{
-		(string Id, string Name, string IconOn, string IconOff, string Source, PowerState State, bool Partial, bool Uncertain, bool ShortcutEligible)[] snapshot;
-
+		DeviceView[] snapshot;
 		lock (_gate)
 		{
-			VirtualDevice? machine = FindMachine();
 			snapshot =
 			[
-				.. _devices.Select(device => (device.Id, device.Name, device.IconOn, device.IconOff,
-					device.Channels.Count > 0 ? device.Channels[0].Source : "",
-					Believed(device.Id), Divided(device.Id), Keys(device.Id).Any(_uncertain.Contains),
-					!device.Pulse && (device == machine || !device.Channels.Any(IsComputer))))
+				.. _devices.Select(device =>
+				{
+					var (state, uncertain, detail) = Status(device);
+					return new DeviceView(device.Id, device.Name,
+						state == PowerState.On || device.IconOff.Length == 0 ? device.IconOn : device.IconOff,
+						device.Channels[0].Source, state, null, !device.Pulse && Divided(device.Id),
+						uncertain, !device.Pulse, device.Pulse, detail);
+				})
 			];
 		}
 
-		return
-		[
-			.. snapshot.Select(device => new DeviceView(device.Id, device.Name,
-				device.State == PowerState.On || device.IconOff.Length == 0 ? device.IconOn : device.IconOff,
-				device.Source, device.State, holdUntil(device.Id), device.Partial, device.Uncertain, device.ShortcutEligible))
-		];
+		return [.. snapshot.Select(device => device with { OverrideUntil = holdUntil(device.Device) })];
 	}
 
 	/// Everything readable, composites included, because to a reader they are sensors

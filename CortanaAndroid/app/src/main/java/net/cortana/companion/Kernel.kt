@@ -128,7 +128,7 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
             (0 until devices.length()).map {
                 val device = devices.getJSONObject(it)
                 val state = when {
-                    device.optBoolean("uncertain") -> "Output state uncertain"
+                    device.optBoolean("uncertain") -> device.text("statusDetail") ?: "Output state uncertain"
                     device.optBoolean("partial") -> "Partly on"
                     else -> device.getString("state")
                 }

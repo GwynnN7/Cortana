@@ -8,11 +8,11 @@ The December 2, 2026 audit at `c6d8097` found 19,485 desktop fact parse errors i
 
 ## Desktop power
 
-The hardware editor preserves channel source and ID pairs, pulse configuration, and the PC supply relationship. The Kernel distinguishes a registered supply, an explicitly independent PC and an unresolved legacy mapping.
+The previous Computer and Power registrations used special paths for Wake-on-LAN, OS shutdown and relay cutoff. The generic model uses the configured output, mode, status sensor and Off dependency. Wake-on-LAN runs from Utility. Agent shutdown still uses the desktop command API.
 
-A direct manual **Power Off** requests shutdown from the connected desktop. Its countdown starts when that connection closes and defaults to 60 seconds. A reconnect, an overlapping On request or an intervening reboot or suspend cancels the cutoff. The desktop agent's disconnect is the timing signal. The Kernel leaves the feed on for an already offline desktop, an unresolved feed, and Room or automation requests that would cut that feed.
+An Off dependency starts with the linked device and proceeds after the configured delay even if that request fails. A pulse from an ESP32 is acknowledged after release. The agent connectivity sensor supplies feedback independently of any device registration.
 
-**Still open.** Verify the configured feed and the timed sequence on the installed hardware. A future automatic cutoff would need an independent shutdown signal and a controlled hardware check.
+**Still open.** Verify the configured ESP32 pin assignments and the power-button behavior under the installed operating systems.
 
 ## Desktop protocol
 
@@ -24,7 +24,7 @@ The agent and Kernel share typed v1 frames, bounded framing, and per-connection 
 
 Pause and Play target the player behind the displayed track when available and report the resulting state. The live desktop advertised both media commands and Remind. A live Play command succeeded during development. Reminders use a 25-second window and a correlated Done action.
 
-The Linux tray opens `cortana.desktop`. Its native menu offers Show, Lamp, Sleep, Restart and Quit. Tests exercised the launcher and toggles against fixtures. Restart and Quit were verified on the live user service.
+The Linux tray opens `cortana.desktop`. Its native menu offers Show, Sleep, Shutdown, Restart and Quit. Tests exercised the launcher and toggles against fixtures. Restart and Quit were verified on the live user service.
 
 **Still open.** Verify pause, resume, and Done versus dismissal with the owner’s usual player and notification daemon. Keep a hotkey or additional desktop controls in the experiment list until there is a specific workflow for them.
 

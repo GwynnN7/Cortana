@@ -1,12 +1,28 @@
 @page "/utility"
 @attribute [Authorize(Policy = WebAuth.Policy)]
 @rendermode InteractiveServer
+@inject CortanaState State
 
 <PageTitle>Utility</PageTitle>
 
 <h1>Utility</h1>
 
 <SchedulePanel/>
+
+<section class="section">
+    <header class="section-head">
+        <h2>Wake-on-LAN</h2>
+    </header>
+    <div class="field-row">
+        <input aria-label="MAC address" placeholder="MAC address" @bind="_mac" @bind:event="oninput"/>
+        <input aria-label="Pi network interface" placeholder="Interface (optional)" @bind="_networkInterface"/>
+        <button class="btn" disabled="@(_sending || string.IsNullOrWhiteSpace(_mac))" @onclick="Wake">Send magic packet</button>
+    </div>
+    @if (_wakeResult is { } result)
+    {
+        <p role="status">@result</p>
+    }
+</section>
 
 <section class="section">
     <header class="section-head">
@@ -55,6 +71,18 @@
 </section>
 
 @code {
+    private string _mac = "";
+    private string _networkInterface = "";
+    private bool _sending;
+    private string? _wakeResult;
+
+    private async Task Wake()
+    {
+        _sending = true;
+        try { _wakeResult = await State.WakeOnLan(_mac, _networkInterface); }
+        finally { _sending = false; }
+    }
+
     private string _qrContent = "";
     private bool _qrBorder = true;
     private bool _qrClassic;

@@ -15,3 +15,5 @@ public sealed record ServiceRequest(ServiceAction Action);
 public sealed record NotifyRequest(string Message, NotificationSource Source = NotificationSource.Kernel, NotificationLevel Level = NotificationLevel.Messages, NotificationChannel? Channel = null, string? Type = null);
 
 public sealed record WarningLevelRequest(NotificationLevel? Level);
+
+public sealed record WakeOnLanRequest(string MacAddress, string? NetworkInterface = null);

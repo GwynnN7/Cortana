@@ -17,7 +17,8 @@ public sealed record CortanaSnapshot(
 	IntegrationStatus? Integrations = null);
 
 public sealed record DeviceView(string Device, string Name, string Icon, string Source, PowerState State,
-	DateTimeOffset? OverrideUntil, bool Partial = false, bool Uncertain = false, bool ShortcutEligible = false);
+	DateTimeOffset? OverrideUntil, bool Partial = false, bool Uncertain = false, bool ShortcutEligible = false,
+	bool Pulse = false, string? StatusDetail = null, bool PulsePending = false);
 
 public sealed record SensorView(string Sensor, string Name, string Icon, string Source, string Value, string Unit, bool Available, DateTimeOffset? ObservedAt, double? Reading = null, double? Min = null, double? Max = null, ReadingKind Kind = ReadingKind.Number);
 

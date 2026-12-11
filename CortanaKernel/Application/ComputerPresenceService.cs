@@ -17,12 +17,13 @@ public interface IComputerPresence
 }
 
 public sealed class ComputerPresenceService(
-	Fabric devices,
 	ActivityRegistry activity,
 	Fabric fabric,
 	Lazy<SensorService> sensors,
 	IEventBus bus) : IComputerPresence
 {
+	private int _connected;
+
 	public void Observed(IReadOnlyDictionary<string, double> values)
 	{
 		// Older agents send 0 for an unknown reading immediately after the activity frame.
@@ -52,14 +53,15 @@ public sealed class ComputerPresenceService(
 			activity.Clear();
 		}
 
-		PowerState state = connected ? PowerState.On : PowerState.Off;
-		bool moved = devices.Machine is { } machine && devices.Set(machine.Id, state);
-		if (moved && devices.Machine is { } changed)
-			bus.Publish(new DeviceStateChanged(changed.Id, state, CommandOrigin.Internal, DateTimeOffset.Now));
-
+		DateTimeOffset now = DateTimeOffset.Now;
+		bool moved = fabric.Observe(SourceIds.Kernel, new Dictionary<string, double>
+		{
+			[FabricDefaults.DesktopConnected] = connected ? 1 : 0
+		}, now).Count > 0;
+		if (moved) bus.Publish(new SensorReadingReceived(now));
 		LinkChanged();
 		Log.Write("Computer", connected ? "Desktop agent connected" : "Desktop agent disconnected");
-
-		if (moved) bus.Publish(new ComputerConnectionChanged(connected, DateTimeOffset.Now));
+		bool wasConnected = Interlocked.Exchange(ref _connected, connected ? 1 : 0) != 0;
+		if (wasConnected != connected) bus.Publish(new ComputerConnectionChanged(connected, now));
 	}
 }

@@ -256,11 +256,10 @@ class StatusService : Service() {
             .setOngoing(true)
         text.title?.let { builder.setContentTitle(it) }
         if (quiet != null) builder.setStyle(Notification.BigTextStyle().bigText(text.body))
-        for (target in listOf(ControlTarget.Lamp, ControlTarget.Sleep)) {
-            builder.addAction(Notification.Action.Builder(
-                Icon.createWithResource(this, target.icon), target.label, Controls.action(this, target),
-            ).build())
-        }
+        val sleep = ControlTarget.Sleep
+        builder.addAction(Notification.Action.Builder(
+            Icon.createWithResource(this, sleep.icon), sleep.label, Controls.action(this, sleep),
+        ).build())
         return builder.build()
     }
 

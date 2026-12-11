@@ -1,18 +1,24 @@
+using CortanaLib.Contracts;
 using CortanaLib.Primitives;
 
 namespace CortanaKernel.Domain.Fabric;
 
-/// Whatever can write to a source's outputs. One per kind of hardware, picked by source
+public readonly record struct ChannelWrite(Result<string> Result, bool Confirmed = false,
+	Task<Result<string>>? Receipt = null, Func<bool>? IsCurrent = null);
+
+/// Writes to the outputs announced by a hardware source
 public interface IChannelWriter
 {
-	bool Handles(string source);
+	bool Controls(ChannelRef channel);
 
-	bool Controls(string channel);
-
-	/// Channels driven by the same physical output
+	/// Channels on this source driven by the same physical output
 	IReadOnlyList<string> Linked(string channel);
 
-	Result<string> Apply(string channel, PowerState state, bool pulse);
+	bool SupportsPulse(ChannelRef channel) => true;
+	bool SupportsSwitch(ChannelRef channel) => true;
+	bool RestoresState => true;
+
+	ChannelWrite Apply(ChannelRef channel, PowerState state, bool pulse, bool waitForConfirmation = true);
 }
 
 /// The desktop computer
@@ -20,13 +26,5 @@ public interface IComputerEndpoint
 {
 	bool Connected { get; }
 
-	Result<string> WakeOnLan();
-
 	Task<Result<string>> Send(ComputerCommand command, string argument, CancellationToken token = default);
-
-	/// Requests shutdown and waits for the same agent to disconnect for the full grace period.
-	Task<long> ShutDownAndWaitForDisconnect(TimeSpan grace, CancellationToken token = default);
-
-	/// Starts the cutoff only if no desktop connection has appeared since this shutdown request.
-	bool TryCutAfterDisconnect(long generation, Action cut);
 }

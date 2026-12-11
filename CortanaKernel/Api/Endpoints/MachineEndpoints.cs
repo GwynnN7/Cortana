@@ -1,3 +1,4 @@
+using CortanaKernel.Domain.Services;
 using CortanaKernel.Application;
 using CortanaKernel.Infrastructure.Network;
 using CortanaLib.Contracts;
@@ -11,15 +12,19 @@ public static class MachineEndpoints
 {
 	public static void MapMachineEndpoints(this IEndpointRouteBuilder app)
 	{
+		app.MapPost("/utility/wake-on-lan", (WakeOnLanRequest body, IHostMachine host, HttpRequest request) =>
+				ApiResults.From(request, host.WakeComputer(body.MacAddress, body.NetworkInterface)))
+			.Access(ApiAccess.Sensitive).WithTags("Utility").WithSummary("Sends a Wake-on-LAN packet from the Pi");
+
 		RouteGroupBuilder computer = app.MapGroup("/computer").WithMetadata(new ModuleAccess(ModuleIds.Fabric)).WithTags("Computer");
 
 		computer.MapGet("", (DeviceService devices, HttpRequest request) =>
 			{
 				bool connected = devices.ComputerConnected;
 
-				return ApiResults.Ok(request, connected ? "The computer is on" : "The computer is off",
-					devices.Machine ?? new DeviceView(DeviceIds.Computer, "Computer", connected ? "🖥" : "💤",
-						SourceIds.Computer, connected ? PowerState.On : PowerState.Off, null));
+				return ApiResults.Ok(request, connected ? "Desktop agent connected" : "Desktop agent offline",
+					new DeviceView(DeviceIds.Computer, "Computer", connected ? "🖥" : "💤",
+						SourceIds.Computer, connected ? PowerState.On : PowerState.Off, null, Uncertain: !connected));
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Whether the desktop agent is connected").Produces<DeviceView>();
 

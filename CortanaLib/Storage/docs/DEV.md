@@ -28,18 +28,19 @@ Web / bots / CLI ─── HTTP ────┤
 | Composition | Register services in `CortanaKernel/Program.cs`. Alias the same singleton when a hosted service is also injected. Register lazy dependencies explicitly. Startup materializes the endpoint graph. |
 | HTTP | Application routes use the shared API key. The root, health probe, OpenAPI document and Scalar are public. Newly mapped application routes default to keyed access. Use the nginx `/api/` prefix when accessing the Kernel through the dashboard host. |
 | Desktop TCP | Both peers send newline-delimited JSON. The agent announces its channels and facts, then sends pings, readings, activity and fact updates. The Kernel sends commands with request IDs. Power commands and plain notifications acknowledge transport. Media and reminders return a correlated outcome. The TCP listener assumes trusted LAN or Tailscale peers. See [desktop compatibility and replies](review.md#desktop-protocol). |
-| ESP32 TCP | The shipped sketch sends newline-terminated objects. The legacy station parser also accepts adjacent objects. The sketch announces zero outputs. On I²C failures check bus probing and sensor initialization before changing automation. |
+| ESP32 TCP | Both sketches send newline-terminated JSON, and the station parser also accepts adjacent objects from older firmware. The sensor station announces zero outputs and samples every five seconds, with a report on motion changes. On I²C failures check bus probing and sensor initialization before changing automation. |
 
 ## State that matters
 
 | Area | Behavior to preserve |
 |---|---|
 | Fabric | A channel is identified by source **and** channel name. A device can span channels and channels can have aliases. Any active channel makes the group read On. Stable registration IDs connect history, warnings and binds. |
-| PC power | The machine registration’s `PoweredBy` identifies its supply. Manual Power Off requests a shutdown from the connected agent and starts a 60-second default timer when that agent disconnects. Reconnect or a later overlapping On cancels the cut. Automatic and Room cutoff on the shared feed stay blocked. Legacy null mappings require an explicit supply selection or independent-power declaration. [Power review](review.md#desktop-power) |
+| Devices | Switch state tracks the last confirmed output write. Pulse state follows a selected sensor or the stored estimate. The GPIO returns to idle after each pulse. An Off dependency receives the first Off request, and the parent switches off after the configured delay even if that request fails. |
+| Desktop | The agent connection drives the `desktop_connected` Boolean sensor. Desktop commands are independent of device registrations. An offline availability sensor leaves a device's physical power unknown. |
 | Presence | Motion can start presence. The desktop can sustain existing presence. A missing idle marker is unknown. A disconnected source loses its readings. |
 | Automation | A serialized evaluation applies binds. The one-second tick handles expiries. Manual holds, sleep and fullscreen activity affect decisions. Warning rules use separate firing and clearing margins. |
 | Storage | Under `~/.config/cortana/CortanaKernel/`, JSON holds registrations, channels, rules, settings, schedules, notes, memory, conversations and day summaries. `History/YYYY-MM-DD.csv` has its own header. Adding a metric widens the current day by atomic replacement. New rows include offsets. Summaries exclude ambiguous legacy intervals and gaps longer than 65 minutes. |
-| Compatibility | Seed missing registrations additively. Keep legacy presence-role migration, stable IDs and user-edited triggers. Bind/warning reset is explicit. Settings readers skip retired enum names. Channel beliefs are reasserted on boot. |
+| Compatibility | Seed missing registrations additively. Keep legacy presence-role migration, stable IDs and user-edited triggers. Bind/warning reset is explicit. Settings readers skip retired enum names. Only registered latching outputs with restorable state are reasserted on boot. |
 | Assistant | Owner memory is privileged. Untrusted conversations get read-only tools. Volition and morning greeting are separate opt-ins. Quiet is temporary. Daily summaries live in History. Personal recall excludes generated wrap-ups. Narrative composition gets no tools. A local `Prompt.txt` overrides the shipped prompt. |
 | Notifications | The Kernel persists the latest inbox entry for each source and type in `Notifications.json`. Core controls notification delivery globally, and Settings filters sources and destinations. The Android foreground service maintains live status and promotes Messages-level entries. Tapping an inbox entry in Android starts a chat with a tool-free introduction from Cortana and the original notification as reference. |
 | Service logs | Diagnostic output goes to the owning service's systemd journal. The Kernel logs desktop agent connections and disconnects there. The dashboard's Logs page has separate Service logs and Inbox tabs. |
@@ -78,7 +79,7 @@ Push to `main`, then run `cortana update` in a shell on the Pi. The Pi fast-forw
 
 ## First rollout checklist
 
-Kernel startup can restore relay outputs and evaluate enabled automation. On the Pi, make a private backup of `~/.config/cortana/`. Review saved channel states and enabled rules before updating. Confirm the physical PC feed and its aliases from the wiring. The manual cutoff uses the agent disconnect as its timing signal. Automatic cutoff on a shared feed would need independent shutdown verification.
+Kernel startup can restore configured local switch outputs and evaluate enabled automation. The device model upgrade archives the old registrations as `Registrations.json.before-device-reset` and starts with an empty device list. Retained sensors and history stay in place. Old output values stay in `Channels.json`, and the new registrations use `DeviceChannels.json`. Check board pin mappings and configure each device from its announced outputs before testing on a live load.
 
 1. Push `main`, then run `cortana update` on the Pi. If the installed wrapper still uses the former release script, refresh the checkout once and call the updated wrapper directly:
 
@@ -97,7 +98,7 @@ Kernel startup can restore relay outputs and evaluate enabled automation. On the
    journalctl --user -u cortana-kernel --since "$rollout_started" --no-pager
    ```
 
-   Expect zero new `$.values.name` errors or desktop malformed-frame summaries. Test public health and OpenAPI through the dashboard's `/api/` prefix. A keyless `GET /api/snapshot` should return 401. Use read-only checks for the shared supply.
+   Expect zero new `$.values.name` errors or desktop malformed-frame summaries. Test public health and OpenAPI through the dashboard's `/api/` prefix. A keyless `GET /api/snapshot` should return 401. Use read-only checks for device states and registered outputs.
 
 3. Restart the desktop agent service from the updated desktop checkout. With already-playing media, run `cortana pc pause` twice and `cortana pc play` once. Expect paused, paused and playing. Repeat with no player and expect a clear failure. With fullscreen/DND inactive, use **Devices → computer → Remind** and press **Done** within 25 seconds. Dismiss a second reminder and verify it never counts as Done.
 

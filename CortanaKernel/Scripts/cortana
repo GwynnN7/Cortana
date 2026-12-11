@@ -17,17 +17,15 @@ cortana status               status of every service
 cortana log                  recent logs from every service
 cortana install              install and enable the systemd user units
 cortana uninstall            remove the systemd user units
-cortana flash [port]         compile and upload the ESP32 station firmware
+cortana flash station [port] compile and upload the sensor firmware
+cortana flash outputs <port> compile and upload the relay firmware
 
 cortana start|stop|restart|status <service>    one service (kernel, telegram, discord, web)
 cortana log <service>                          recent logs of one service
 USAGE
 }
 
-station="$repo/CortanaEmbedded/ESP32Station"
-secret_store="$HOME/.config/cortana/esp32-secrets.h"
-fqbn="${CORTANA_ESP32_FQBN:-esp32:esp32:esp32-poe-iso}"
-
+arduino_json="ArduinoJson@7.4.3"
 station_libraries=(
 	"Adafruit AHTX0"
 	"Adafruit SHT4x Library"
@@ -36,11 +34,18 @@ station_libraries=(
 )
 
 ensure_libraries() {
-	local installed missing=()
+	local installed package name major missing=()
 	installed="$(arduino-cli lib list 2>/dev/null)"
 
-	for library in "${station_libraries[@]}"; do
-		grep -qi "^${library}[[:space:]]" <<< "$installed" || missing+=("$library")
+	for package in "$@"; do
+		name="${package%%@*}"
+		if [[ "$package" == *@* ]]; then
+			major="${package##*@}"
+			major="${major%%.*}"
+			grep -Eqi "^${name}[[:space:]]+${major}\." <<< "$installed" || missing+=("$package")
+		else
+			grep -qi "^${name}[[:space:]]" <<< "$installed" || missing+=("$package")
+		fi
 	done
 
 	[ ${#missing[@]} -eq 0 ] && return 0
@@ -48,41 +53,58 @@ ensure_libraries() {
 	echo "Installing ${#missing[@]} missing librar$([ ${#missing[@]} -eq 1 ] && echo y || echo ies)"
 	arduino-cli lib update-index >/dev/null 2>&1
 
-	for library in "${missing[@]}"; do
-		echo "  $library"
-		arduino-cli lib install "$library" >/dev/null || { echo "Could not install '$library'"; exit 1; }
+	for package in "${missing[@]}"; do
+		echo "  $package"
+		arduino-cli lib install "$package" >/dev/null || { echo "Could not install '$package'"; exit 1; }
 	done
 }
 
-flash() {
-	local port="${1:-${CORTANA_ESP32_PORT:-/dev/ttyUSB0}}"
+flash() (
+	local target sketch source port fqbn stage
+	local libraries=()
 
-	command -v arduino-cli >/dev/null 2>&1 || { echo "arduino-cli is not installed"; exit 1; }
-	[ -d "$station" ] || { echo "No station sketch at $station"; exit 1; }
-
-	if [ -f "$station/secrets.h" ]; then
-		install -Dm600 "$station/secrets.h" "$secret_store"
-	elif [ -f "$secret_store" ]; then
-		echo "Restoring secrets.h from $secret_store"
-		cp "$secret_store" "$station/secrets.h"
-	else
-		echo "No secrets.h in the sketch and none saved at $secret_store."
-		echo "Copy secrets.example.h to secrets.h and fill it in."
-		exit 1
+	case "${1:-}" in
+		station|outputs) target="$1"; shift ;;
+		-h|--help) usage; return ;;
+		""|/dev/*) target=station ;;
+		*) echo "Unknown flash target '$1'. Choose station or outputs." >&2; return 2 ;;
+	esac
+	if [ "$#" -gt 1 ]; then
+		echo "Choose one serial port per flash command." >&2
+		return 2
 	fi
 
-	trap 'rm -f "$station/secrets.h"' EXIT
+	case "$target" in
+		station)
+			sketch=ESP32Station
+			port="${1:-${CORTANA_ESP32_PORT:-/dev/ttyUSB0}}"
+			fqbn="${CORTANA_ESP32_FQBN:-esp32:esp32:esp32-poe-iso}"
+			libraries=("$arduino_json" "${station_libraries[@]}")
+			;;
+		outputs)
+			sketch=ESP32Outputs
+			port="${1:-${CORTANA_ESP32_OUTPUTS_PORT:-}}"
+			fqbn="${CORTANA_ESP32_OUTPUTS_FQBN:-esp32:esp32:esp32}"
+			libraries=("$arduino_json")
+			if [ -z "$port" ]; then
+				echo "Select the relay board's serial port with cortana flash outputs <port> or CORTANA_ESP32_OUTPUTS_PORT." >&2
+				return 2
+			fi
+			;;
+	esac
 
-	ensure_libraries
+	command -v arduino-cli >/dev/null 2>&1 || { echo "arduino-cli is not installed"; return 1; }
+	source="$repo/CortanaEmbedded/$sketch"
+	[ -f "$source/$sketch.ino" ] || { echo "No $target sketch at $source"; return 1; }
+	stage="$(mktemp -d)"
+	trap 'rm -rf -- "$stage"' EXIT
 
-	echo "Compiling for $fqbn"
-	arduino-cli compile --fqbn "$fqbn" "$station" || { echo "Compilation failed, secrets.h removed"; exit 1; }
+	ensure_libraries "${libraries[@]}"
 
-	echo "Uploading to $port"
-	arduino-cli upload -p "$port" --fqbn "$fqbn" "$station" || { echo "Upload failed, secrets.h removed"; exit 1; }
-
-	echo "Flashed. secrets.h removed from the checkout; the copy at $secret_store is kept."
-}
+	echo "Compiling $sketch for $fqbn and uploading to $port"
+	arduino-cli compile --upload --port "$port" --fqbn "$fqbn" --build-path "$stage/build" "$source"
+	echo "Flashed $sketch."
+)
 
 install_units() {
 	local units="$HOME/.config/systemd/user"

@@ -14,7 +14,7 @@ public static class DeviceEndpoints
 		group.MapGet("", (DeviceService devices, HttpRequest request) =>
 			{
 				IReadOnlyList<DeviceView> all = devices.All();
-				return ApiResults.Ok(request, string.Join("\n", all.Select(view => $"{view.Name} is {view.State}")), all);
+				return ApiResults.Ok(request, string.Join("\n", all.Select(view => $"{view.Name}: {Status(view)}")), all);
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Power state of every device").Produces<IReadOnlyList<DeviceView>>();
 
@@ -22,7 +22,7 @@ public static class DeviceEndpoints
 			{
 				if (devices.Describe(device) is not { } known) return ApiResults.NotFound(request, $"Unknown device '{device}'");
 
-				return ApiResults.Ok(request, $"{known.Name} is {known.State}", known);
+				return ApiResults.Ok(request, $"{known.Name}: {Status(known)}", known);
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Power state of one device").Produces<DeviceView>();
 
@@ -44,4 +44,6 @@ public static class DeviceEndpoints
 			.Access(ApiAccess.Sensitive).WithSummary("Sets the desired state of a non-pulsed registration by ID");
 
 	}
+
+	private static string Status(DeviceView view) => view.StatusDetail ?? (view.Uncertain ? "Unknown" : view.State.ToString());
 }

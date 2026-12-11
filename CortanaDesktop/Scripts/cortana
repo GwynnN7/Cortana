@@ -35,6 +35,8 @@ ${STRONG}cortana${RESET} ${MUTED}- desktop agent and client${RESET}
   ${ACCENT}modules${RESET}                  Kernel module status
 
   ${ACCENT}service${RESET} [start|stop|restart|build]    the resident agent
+  ${ACCENT}flash${RESET} station [port]                     upload ESP32 sensor firmware
+  ${ACCENT}flash${RESET} outputs <port>                     upload ESP32 relay firmware
   ${ACCENT}git${RESET} status                            show the local checkout status
   ${ACCENT}api${RESET} [route] [-act|-cmd|-val|-msg|-txt|-kind X]  talk to the API directly
   ${ACCENT}publish${RESET} <type> [--level Info|Warning|Messages] <message|->  send a Kernel notification
@@ -187,6 +189,7 @@ command="${1:-help}"
 case "$command" in
 	chat|ask|monitor|status|pc|modules|publish) dispatch_agent "$command" "$@" ;;
 	service)                    handle_service "$@" ;;
+	flash)                      CORTANA_REPO="$BASE_PATH" exec "$BASE_PATH/CortanaKernel/Scripts/cortana" flash "$@" ;;
 	git)                        handle_git "$@" ;;
 	api)                        handle_api "$@" ;;
 	notify)                     handle_notify "$@" ;;

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using CortanaKernel.Domain.Activity;
 using CortanaKernel.Domain.Automation;
 using CortanaKernel.Domain.Common;
@@ -42,8 +43,28 @@ public sealed class AutomationEffects(
 	IEventBus bus,
 	KernelModules modules) : IAutomationEffects
 {
-	public void SwitchDevice(string device, PowerState state, string reason) =>
-		devices.Value.ApplyAutomatic(device, state, reason);
+	private readonly ConcurrentDictionary<string, byte> _switching = new(StringComparer.OrdinalIgnoreCase);
+
+	public void SwitchDevice(string device, PowerState state, string reason)
+	{
+		if (!_switching.TryAdd(device, 0)) return;
+		_ = Task.Run(() =>
+		{
+			try
+			{
+				using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Automation);
+				if (lease is null || lease.Token.IsCancellationRequested) return;
+				Result<string> result = devices.Value.ApplyAutomatic(device, state, reason);
+				string name = fabric.Device(device)?.Name ?? device;
+				notifications.Raise(NotificationSource.Automation,
+					result.IsOk ? $"{name}: {result.Value}" : $"Could not switch {name}",
+					result.IsOk ? NotificationLevel.Info : NotificationLevel.Warning,
+					result.IsOk ? reason : result.Error, type: $"device:{device}");
+			}
+			catch (Exception ex) { CortanaLib.Runtime.Log.Error("Automation", ex.Message); }
+			finally { _switching.TryRemove(device, out _); }
+		});
+	}
 
 	public void Observe(string sensor, double value)
 	{

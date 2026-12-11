@@ -288,10 +288,8 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 
 			if (decision.Target is not { } target || target == (isOn ? PowerState.On : PowerState.Off)) continue;
 
-			string name = world.DeviceName(bind.Device);
-			Record(bind.Device, target.ToString(), decision.Reason);
+			Record(bind.Device, $"requested {target.ToString().ToLowerInvariant()}", decision.Reason);
 			effects.SwitchDevice(bind.Device, target, decision.Reason);
-			effects.Notify(NotificationSource.Automation, $"{name} {target.ToString().ToLowerInvariant()}", $"device:{bind.Device}", reason: decision.Reason);
 		}
 	}
 

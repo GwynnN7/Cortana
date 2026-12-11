@@ -5,15 +5,15 @@
         <span class="device-icon" aria-hidden="true">@Glyph</span>
         <div>
             <h3>@Name</h3>
-            <p class="device-state">@(State.Device(Device)?.Uncertain == true ? "Output state uncertain" : Partial ? "Partly on" : State.DeviceStatus(Device))</p>
+            <p class="device-state">@(View?.StatusDetail ?? (View?.Uncertain == true ? "Output state uncertain" : Partial ? "Partly on" : State.DeviceStatus(Device)))</p>
         </div>
     </header>
 
     <div class="btn-row">
-        <button class="btn btn-on" disabled="@_busy" @onclick="() => Switch(SwitchAction.On)">On</button>
-        <button class="btn btn-off" disabled="@_busy" @onclick="() => Switch(SwitchAction.Off)">Off</button>
+        <button class="btn btn-on" disabled="@(_busy || UnknownPulse || View?.PulsePending == true)" @onclick="() => Switch(SwitchAction.On)">On</button>
+        <button class="btn btn-off" disabled="@(_busy || UnknownPulse || View?.PulsePending == true)" @onclick="() => Switch(SwitchAction.Off)">Off</button>
     </div>
-    <button class="btn btn-block" disabled="@_busy" @onclick="() => Switch(SwitchAction.Toggle)">Toggle</button>
+    <button class="btn btn-block" disabled="@(_busy || View?.PulsePending == true)" @onclick="() => Switch(SwitchAction.Toggle)">@(View?.Pulse == true && UnknownPulse ? "Press" : "Toggle")</button>
 </article>
 
 @code {
@@ -24,6 +24,9 @@
     private bool _busy;
 
     private bool IsOn => State.IsDeviceOn(Device);
+
+    private DeviceView? View => State.Device(Device);
+    private bool UnknownPulse => View is { Pulse: true, Uncertain: true };
 
     private bool Partial => State.Device(Device)?.Partial ?? false;
 

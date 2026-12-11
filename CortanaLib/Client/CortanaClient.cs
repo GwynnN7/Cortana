@@ -87,6 +87,9 @@ public sealed class CortanaClient
 	public Task<Result<string>> Raspberry(RaspberryCommand command, string argument = "") =>
 		PostText("raspberry", new RaspberryRequest(command, argument));
 
+	public Task<Result<string>> WakeOnLan(string mac, string? networkInterface = null) =>
+		PostText("utility/wake-on-lan", new WakeOnLanRequest(mac, networkInterface));
+
 	public Task<Result<string>> RaspberryInfo(RaspberryInfo info) => GetText($"raspberry/{info}");
 
 	public Task<Result<SourceView>> ComputerMetrics() => GetJson<SourceView>("metrics/computer");

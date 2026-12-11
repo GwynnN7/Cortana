@@ -9,8 +9,6 @@ namespace CortanaKernel.Infrastructure.Gpio;
 /// The relays on the Pi's header
 public sealed class GpioDeviceController : IChannelWriter, IDisposable
 {
-	private static readonly int[] HeaderPins = [23, 24, 25];
-
 	private static readonly TimeSpan PulseWidth = TimeSpan.FromMilliseconds(100);
 
 	private readonly IReadOnlyDictionary<string, int> _pins;
@@ -22,8 +20,10 @@ public sealed class GpioDeviceController : IChannelWriter, IDisposable
 
 	public GpioDeviceController()
 	{
-		_pins = Declared() ?? HeaderPins.ToDictionary(pin => $"pin{pin}", pin => pin, StringComparer.OrdinalIgnoreCase);
+		_pins = Declared() ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 	}
+
+	public IReadOnlyList<string> Channels => [.. _pins.Keys];
 
 	private void Initialise()
 	{
@@ -50,14 +50,16 @@ public sealed class GpioDeviceController : IChannelWriter, IDisposable
 		return new Dictionary<string, int>(declared, StringComparer.OrdinalIgnoreCase);
 	}
 
-	public bool Handles(string source) => source.Equals(SourceIds.Raspberry, StringComparison.OrdinalIgnoreCase);
-
-	public bool Controls(string channel) => _pins.ContainsKey(channel);
+	public bool Controls(ChannelRef output) =>
+		output.Source.Equals(SourceIds.Raspberry, StringComparison.OrdinalIgnoreCase) && _pins.ContainsKey(output.Channel);
 
 	public IReadOnlyList<string> Linked(string channel) =>
 		!_pins.TryGetValue(channel, out int pin) ? [channel] : [.. _pins.Where(entry => entry.Value == pin).Select(entry => entry.Key)];
 
-	public Result<string> Apply(string channel, PowerState state, bool pulse)
+	public ChannelWrite Apply(ChannelRef output, PowerState state, bool pulse, bool waitForConfirmation = true) =>
+		new(WriteOutput(output.Channel, state, pulse), Confirmed: true);
+
+	private Result<string> WriteOutput(string channel, PowerState state, bool pulse)
 	{
 		if (!_pins.TryGetValue(channel, out int pin)) return Result.Fail<string>($"{channel} has no output on this machine");
 

@@ -376,20 +376,55 @@ else
         </label>
     </fieldset>
 
-    @if (_picked.Any(IsComputerChannel))
+    <label>
+        Output mode
+        <select @bind="_pulse" disabled="@_busy">
+            <option value="false">Switch</option>
+            <option value="true">Pulse</option>
+        </select>
+    </label>
+    <label>
+        Status source
+        <select @bind="_statusSensor" disabled="@_busy">
+            <option value="">Last known state</option>
+            @foreach (VirtualSensor sensor in _registered.Sensors.Where(sensor => sensor.Kind == ReadingKind.Boolean))
+            {
+                <option value="@sensor.Id">@sensor.Name</option>
+            }
+            @foreach (Composite sensor in _registered.Composites)
+            {
+                <option value="@sensor.Id">@sensor.Name</option>
+            }
+        </select>
+    </label>
+    @if (_pulse && _statusSensor.Length == 0)
     {
         <label>
-            Computer supply
-            <select @bind="_powerChoice" disabled="@_busy">
-                <option value="">Choose the power supply</option>
-                <option value="independent">Independently powered</option>
-                @foreach (VirtualDevice supply in _registered.Devices.Where(device => device.Id != _editing
-                    && !device.Pulse && !device.Channels.Any(IsComputerChannel)))
-                {
-                    <option value="@("device:" + supply.Id)">@supply.Name</option>
-                }
+            Current device state
+            <select @bind="_initialPulseState" disabled="@_busy">
+                <option value="">Use saved state if known</option>
+                <option value="On">On</option>
+                <option value="Off">Off</option>
             </select>
         </label>
+    }
+    <label>
+        Request Off first
+        <select @bind="_offDevice" disabled="@_busy">
+            <option value="">No dependency</option>
+            @foreach (VirtualDevice device in _registered.Devices.Where(device => device.Id != _editing))
+            {
+                <option value="@device.Id">@device.Name</option>
+            }
+        </select>
+    </label>
+    @if (_offDevice.Length > 0)
+    {
+        <label>
+            Delay after the Off request (seconds)
+            <input type="number" min="0" max="600" @bind="_offDelay" disabled="@_busy"/>
+        </label>
+        <p class="section-hint">This device still turns off if the other device fails to respond.</p>
     }
 
     <div class="options">
@@ -656,7 +691,11 @@ else
     private Registrations _registered = new([], [], []);
     private readonly List<ChannelRef> _picked = [];
     private VirtualDevice? _deviceDraft;
-    private string _powerChoice = "";
+    private bool _pulse;
+    private string _statusSensor = "";
+    private string _initialPulseState = "";
+    private string _offDevice = "";
+    private int _offDelay;
     private string? _saveError;
     private readonly List<Trigger> _triggers = [];
     private readonly TriggerDraft _trigger = new();
@@ -728,7 +767,11 @@ else
         _kind = ReadingKind.Number;
         _picked.Clear();
         _deviceDraft = null;
-        _powerChoice = "";
+        _pulse = false;
+        _statusSensor = "";
+        _initialPulseState = "";
+        _offDevice = "";
+        _offDelay = 0;
         _saveError = null;
         _triggers.Clear();
         _trigger.Clear();
@@ -786,10 +829,6 @@ else
         _picked.Clear();
         _channel = Available(false).FirstOrDefault()?.Channel ?? "";
     }
-
-    private bool IsComputerChannel(ChannelRef channel) =>
-        channel.Source.Equals(SourceIds.Computer, StringComparison.OrdinalIgnoreCase)
-        || _sources.Any(source => source.Id.Equals(channel.Source, StringComparison.OrdinalIgnoreCase) && source.Kind == SourceKind.Computer);
 
     private void PickOutput(ChangeEventArgs args)
     {
@@ -900,7 +939,10 @@ else
         _inStatus = device.InStatus;
         _deviceDraft = device with { Channels = [.. device.Channels] };
         _picked.AddRange(_deviceDraft.Channels);
-        _powerChoice = device.IndependentPower ? "independent" : device.PoweredBy is { } supply ? "device:" + supply : "";
+        _pulse = device.Pulse;
+        _statusSensor = device.StatusSensor ?? "";
+        _offDevice = device.OffDependency?.Device ?? "";
+        _offDelay = device.OffDependency?.DelaySeconds ?? 0;
     }
 
     private void Edit(VirtualSensor sensor)
@@ -1007,8 +1049,9 @@ else
 
     private async Task SaveDevice()
     {
-        VirtualDevice draft = _deviceDraft ?? new VirtualDevice(Drafts.Slug(_name), "", []);
-        bool computer = _picked.Any(IsComputerChannel);
+        VirtualDevice draft = _deviceDraft ??= new VirtualDevice(Guid.NewGuid().ToString("N"), "", []);
+        PowerState? initial = _pulse && _statusSensor.Length == 0 && Enum.TryParse(_initialPulseState, out PowerState state)
+            ? state : null;
         await Save(() => State.RegisterDevice(draft with
         {
             Name = _name.Trim(),
@@ -1016,18 +1059,21 @@ else
             IconOn = _iconHigh.Trim().Length > 0 ? _iconHigh.Trim() : "🟢",
             IconOff = _iconLow.Trim(),
             InStatus = _inStatus,
-            PoweredBy = computer && _powerChoice.StartsWith("device:", StringComparison.Ordinal) ? _powerChoice[7..] : null,
-            IndependentPower = computer && _powerChoice == "independent"
+            Pulse = _pulse,
+            StatusSensor = _statusSensor.Length == 0 ? null : _statusSensor,
+            InitialPulseState = initial,
+            OffDependency = _offDevice.Length == 0 ? null : new DeviceOffDependency(_offDevice, _offDelay)
         }));
     }
 
     private async Task SaveSensor()
     {
+        bool reportsAvailability = _registered.Sensors.Any(sensor => sensor.Id == _editing && sensor.ReportsAvailability);
         await Save(() => State.RegisterSensor(new VirtualSensor(_editing ?? Drafts.Slug(_name), _name.Trim(), _source, _channel,
             _unit.Trim(), _kind,
             _iconHigh.Trim().Length > 0 ? _iconHigh.Trim() : "🔵",
             _iconLow.Trim(),
-            Drafts.Number(_min), Drafts.Number(_max), Drafts.Number(_offset) ?? 0, _inStatus)));
+            Drafts.Number(_min), Drafts.Number(_max), Drafts.Number(_offset) ?? 0, _inStatus, reportsAvailability)));
     }
 
     private async Task SaveBind()

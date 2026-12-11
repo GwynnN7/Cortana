@@ -382,6 +382,8 @@ public sealed class HistoryService(
 		foreach (DeviceView device in devices.Value.All())
 			values[device.Device] = device.Uncertain ? null : device.State == PowerState.On ? 1 : 0;
 
+		// Keep the historical desktop session series backed by the agent, independent of devices.
+		values[DeviceIds.Computer] = sensors.Read(FabricDefaults.DesktopConnected)?.Value;
 		DesktopActivity? current = activity.Current;
 		values["activity"] = current is { Locked: true } or { IdleSeconds: >= 0 } ? (int)current.Category : null;
 		values["music"] = activity.Current?.Playing is { } playing ? playing.Paused ? 0 : 1 : null;

@@ -1,7 +1,7 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
-using CortanaLib.Client;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
 using CortanaLib.Runtime;
@@ -13,6 +13,7 @@ internal static class Agent
 {
 	private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(4);
 	private static readonly TimeSpan Reconnect = TimeSpan.FromSeconds(2);
+	private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
 	private static readonly TimeSpan MetricsInterval = TimeSpan.FromSeconds(30);
 
 	private static readonly Lock Gate = new();
@@ -21,43 +22,30 @@ internal static class Agent
 
 	public static async Task<int> Run()
 	{
-		_ = DesktopTray.Run(() => { lock (Gate) return _socket is not null; });
-		string host = await ResolveKernelHost();
 		int port = int.Parse(CortanaEnvironment.Require("CORTANA_TCP_PORT"));
+		if (!byte.TryParse(CortanaEnvironment.Read("CORTANA_KERNEL_OCTET", "117"),
+			NumberStyles.None, CultureInfo.InvariantCulture, out byte octet) || octet is 0 or 255)
+			throw new CortanaException("CORTANA_KERNEL_OCTET must be a number from 1 to 254");
 
+		_ = DesktopTray.Run(() => { lock (Gate) return _socket is not null; });
 		_ = Task.Run(KeepAliveLoop);
 		_ = Task.Run(MetricsLoop);
 		Activity.Start(Report);
 
-		Log.Write("Agent", $"Talking to the Kernel at {host}:{port}");
-
 		while (true)
 		{
-			if (await Connect(host, port)) await ReadLoop();
+			if (DesktopGateway.Find() is { } gateway)
+			{
+				byte[] address = gateway.GetAddressBytes();
+				address[3] = octet;
+				if (await Connect(new IPEndPoint(new IPAddress(address), port))) await ReadLoop();
+			}
+			else Log.Write("Agent", "No IPv4 default gateway yet, retrying");
 			await Task.Delay(Reconnect);
 		}
 	}
 
-	/// One explicit host wins. Otherwise the Kernel's own gateway plus a configured last octet
-	private static async Task<string> ResolveKernelHost()
-	{
-		if (CortanaEnvironment.Read("CORTANA_KERNEL_HOST") is { Length: > 0 } configured) return configured;
-
-		string octet = CortanaEnvironment.Read("CORTANA_KERNEL_OCTET", "117");
-
-		while (true)
-		{
-			Result<string> gateway = await CortanaClient.Default.RaspberryInfo(RaspberryInfo.Gateway);
-
-			if (gateway.IsOk && gateway.Value.Contains('.'))
-				return string.Concat(gateway.Value.AsSpan(0, gateway.Value.LastIndexOf('.') + 1), octet);
-
-			Log.Write("Agent", "The Kernel is not reachable yet, retrying");
-			await Task.Delay(TimeSpan.FromSeconds(3));
-		}
-	}
-
-	private static async Task<bool> Connect(string host, int port)
+	private static async Task<bool> Connect(IPEndPoint endpoint)
 	{
 		try
 		{
@@ -66,7 +54,8 @@ internal static class Agent
 			try
 			{
 				SourceHello hello = await Hello();
-				socket.Connect(new IPEndPoint(IPAddress.Parse(host), port));
+				using var deadline = new CancellationTokenSource(ConnectTimeout);
+				await socket.ConnectAsync(endpoint, deadline.Token);
 				peer.Send(JsonSerializer.Serialize(hello, CortanaEnvironment.WireJson));
 			}
 			catch
@@ -80,13 +69,14 @@ internal static class Agent
 				_socket = peer;
 				_typedFacts = false;
 			}
+			Log.Write("Agent", $"Connected to the Kernel at {endpoint}");
 			_ = DesktopOs.Execute(ComputerCommand.Notify, "Cortana connected");
 			Activity.Resend(Report);
 			return true;
 		}
 		catch (Exception ex)
 		{
-			Log.Write("Agent", $"Could not connect: {ex.Message}");
+			Log.Write("Agent", $"Could not connect to the Kernel at {endpoint}: {ex.Message}");
 			return false;
 		}
 	}

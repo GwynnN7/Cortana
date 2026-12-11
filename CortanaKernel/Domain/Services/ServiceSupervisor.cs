@@ -20,5 +20,5 @@ public interface IHostMachine
 	Result<string> PowerOff();
 	Result<string> Reboot();
 	Task<Result<string>> RunShellCommand(string command, CancellationToken token = default);
-	Result<string> WakeComputer(string macAddress);
+	Result<string> WakeComputer(string macAddress, string? networkInterface = null);
 }

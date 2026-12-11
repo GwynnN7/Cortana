@@ -8,8 +8,6 @@ public sealed record NetworkProfile
 {
 	public Location Location { get; init; } = Location.Orvieto;
 	public string Gateway { get; init; } = "";
-	public string DesktopIp { get; init; } = "";
-	public string DesktopMac { get; init; } = "";
 
 	public static NetworkProfile Select(string gateway)
 	{
@@ -18,7 +16,7 @@ public sealed record NetworkProfile
 
 		if (profiles.Count == 0)
 		{
-			Log.Write("Network", $"No profiles in '{path}', assuming {Location.Orvieto} with no desktop wiring");
+			Log.Write("Network", $"No profiles in '{path}', assuming {Location.Orvieto} as the location");
 			return new NetworkProfile { Gateway = gateway };
 		}
 
