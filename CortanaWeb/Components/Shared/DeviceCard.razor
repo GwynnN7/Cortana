@@ -1,45 +1,35 @@
 @inject CortanaState State
 
-<article class="card device-card @(Partial ? "is-partial" : IsOn ? "is-on" : "is-off")">
+<article class="card device-card @(View.Partial ? "is-partial" : View.State == PowerState.On ? "is-on" : "is-off")">
     <header>
-        <span class="device-icon" aria-hidden="true">@Glyph</span>
+        <span class="device-icon" aria-hidden="true">@View.Icon</span>
         <div>
-            <h3>@Name</h3>
-            <p class="device-state">@(View?.StatusDetail ?? (View?.Uncertain == true ? "Output state uncertain" : Partial ? "Partly on" : State.DeviceStatus(Device)))</p>
+            <h3>@View.Name</h3>
+            <p class="device-state">@(View.StatusDetail ?? (View.Uncertain ? "Output state uncertain" : View.Partial ? "Partly on" : View.State.ToString()))</p>
         </div>
     </header>
 
     <div class="btn-row">
-        <button class="btn btn-on" disabled="@(_busy || UnknownPulse || View?.PulsePending == true)" @onclick="() => Switch(SwitchAction.On)">On</button>
-        <button class="btn btn-off" disabled="@(_busy || UnknownPulse || View?.PulsePending == true)" @onclick="() => Switch(SwitchAction.Off)">Off</button>
+        <button class="btn btn-on" disabled="@(_busy || UnknownPulse || View.PulsePending)" @onclick="() => Switch(SwitchAction.On)">On</button>
+        <button class="btn btn-off" disabled="@(_busy || UnknownPulse || View.PulsePending)" @onclick="() => Switch(SwitchAction.Off)">Off</button>
     </div>
-    <button class="btn btn-block" disabled="@(_busy || View?.PulsePending == true)" @onclick="() => Switch(SwitchAction.Toggle)">@(View?.Pulse == true ? "Press" : "Toggle")</button>
+    <button class="btn btn-block" disabled="@(_busy || View.PulsePending)" @onclick="() => Switch(SwitchAction.Toggle)">@(View.Pulse ? "Press" : "Toggle")</button>
 </article>
 
 @code {
-    [Parameter, EditorRequired] public string Device { get; set; }
-    [Parameter] public string Icon { get; set; } = "⏻";
+    [Parameter, EditorRequired] public DeviceView View { get; set; } = default!;
     [Parameter] public EventCallback<string> OnResult { get; set; }
 
     private bool _busy;
 
-    private bool IsOn => State.IsDeviceOn(Device);
-
-    private DeviceView? View => State.Device(Device);
-    private bool UnknownPulse => View is { Pulse: true, Uncertain: true };
-
-    private bool Partial => State.Device(Device)?.Partial ?? false;
-
-    private string Name => State.Device(Device)?.Name ?? Device;
-
-    private string Glyph => State.Device(Device)?.Icon ?? Icon;
+    private bool UnknownPulse => View.Pulse && View.Uncertain;
 
     private async Task Switch(SwitchAction action)
     {
         _busy = true;
         try
         {
-            await OnResult.InvokeAsync(await State.SwitchDevice(Device, action));
+            await OnResult.InvokeAsync(await State.SwitchDevice(View.Device, action));
         }
         finally
         {

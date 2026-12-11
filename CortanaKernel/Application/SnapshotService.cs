@@ -33,7 +33,7 @@ public sealed class SnapshotService(
 			hardware ? sensors.Value.All() : [],
 			modules.IsEnabled(ModuleIds.Automation) ? automation.Value.View() : AutomationService.DisabledView,
 			settings.All(),
-			hardware ? await devices.Value.HostInformation(token) : [],
+			hardware ? devices.Value.CachedHostInformation() : [],
 			running,
 			modules.Views(),
 			hardware ? activity.Current : null,

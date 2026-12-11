@@ -28,7 +28,7 @@ Web / bots / CLI ─── HTTP ────┤
 | Composition | Register services in `CortanaKernel/Program.cs`. Alias the same singleton when a hosted service is also injected. Register lazy dependencies explicitly. Startup materializes the endpoint graph. |
 | HTTP | Application routes use the shared API key. The root, health probe, OpenAPI document and Scalar are public. Newly mapped application routes default to keyed access. Use the nginx `/api/` prefix when accessing the Kernel through the dashboard host. |
 | Desktop TCP | Both peers send newline-delimited JSON. The agent announces its channels and facts, then sends pings, readings, activity and fact updates. The Kernel sends commands with request IDs. Power commands and plain notifications acknowledge transport. Media and reminders return a correlated outcome. The TCP listener assumes trusted LAN or Tailscale peers. See [desktop compatibility and replies](review.md#desktop-protocol). |
-| ESP32 TCP | Both sketches send newline-terminated JSON, and the station parser also accepts adjacent objects from older firmware. The sensor station announces zero outputs and samples every five seconds, with a report on motion changes. On I²C failures check bus probing and sensor initialization before changing automation. |
+| ESP32 TCP | Both sketches send newline-terminated JSON, and the station parser also accepts adjacent objects from older firmware. The output board announces its current output levels on each connection. The sensor station announces zero outputs and samples every five seconds, with a report on motion changes. On I²C failures check bus probing and sensor initialization before changing automation. |
 
 ## State that matters
 

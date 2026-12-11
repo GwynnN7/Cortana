@@ -35,17 +35,13 @@ public sealed class DeviceService(
 
 	private sealed record OutputReceipt(string Device, Task<Result<string>> Completion, Func<bool>? IsCurrent, Func<bool> Reconcile,
 		Task? PressSent = null);
-	private sealed record PulseFeedback(VirtualDevice Device, DeviceView Before, DateTimeOffset Until);
 
 	private readonly Lock _switchGate = new();
 	private readonly List<PendingOff> _pending = [];
 	private readonly ConcurrentDictionary<string, byte> _activePulses = new(StringComparer.OrdinalIgnoreCase);
-	private static readonly TimeSpan PulseFeedbackTimeout = TimeSpan.FromSeconds(10);
-	private readonly ConcurrentDictionary<string, PulseFeedback> _pulseFeedback = new(StringComparer.OrdinalIgnoreCase);
+	public IReadOnlyList<DeviceView> All() => [.. devices.Devices(automation.OverrideUntil).Select(ShowPulseProgress)];
 
-	public IReadOnlyList<DeviceView> All() => [.. devices.Devices(automation.OverrideUntil).Select(ShowPulseFeedback)];
-
-	private DeviceView ShowPulseFeedback(DeviceView view)
+	private DeviceView ShowPulseProgress(DeviceView view)
 	{
 		if (devices.Device(view.Device) is { } registered)
 		{
@@ -54,12 +50,6 @@ public sealed class DeviceService(
 			if (PulseUsesOutput(Outputs(registered)))
 				return view with { PulsePending = true, StatusDetail = "Waiting to release output" };
 		}
-		if (!_pulseFeedback.TryGetValue(view.Device, out PulseFeedback? feedback)) return view;
-		if (DateTimeOffset.UtcNow < feedback.Until && ReferenceEquals(devices.Device(view.Device), feedback.Device)
-			&& view.State == feedback.Before.State && view.Uncertain == feedback.Before.Uncertain)
-			return view with { PulsePending = true, StatusDetail = "Waiting for status feedback" };
-
-		_pulseFeedback.TryRemove(new KeyValuePair<string, PulseFeedback>(view.Device, feedback));
 		return view;
 	}
 
@@ -144,7 +134,6 @@ public sealed class DeviceService(
 			bool explicitPulse = action == SwitchAction.Toggle && device.Pulse;
 			if (device.Pulse)
 			{
-				if (view.PulsePending) return Result.Fail<string>("Waiting for status feedback from a previous pulse");
 				if (!explicitPulse && view.Uncertain) return Result.Fail<string>(view.StatusDetail ?? "Device state is unknown");
 				if (!explicitPulse && (view.State == PowerState.On) == (resolved == SwitchAction.On))
 					return Result.Ok($"Already {resolved.ToString().ToLowerInvariant()}");
@@ -210,7 +199,6 @@ public sealed class DeviceService(
 		if (!device.Pulse) return Write(device, state, origin, receipts);
 
 		DeviceView view = Describe(device.Id)!;
-		if (view.PulsePending) return Result.Fail<string>("Waiting for status feedback from a previous pulse");
 		if (!explicitPulse && view.Uncertain) return Result.Fail<string>(view.StatusDetail ?? "Device state is unknown");
 		if (!explicitPulse && view.State == state) return Result.Ok($"Already {state.ToString().ToLowerInvariant()}");
 
@@ -277,23 +265,15 @@ public sealed class DeviceService(
 				press = await ConfirmWrite(press);
 				lock (_switchGate)
 				{
-					bool saved = ReconcileRelease(channel, linked, release, origin);
+					bool completed = press.Confirmed && release.Confirmed && !stop.IsCancellationRequested;
+					(string Device, PowerState State)? estimate = completed && device.StatusSensor is null && !before.Uncertain
+						&& ReferenceEquals(devices.Device(device.Id), device)
+						? (device.Id, before.State == PowerState.On ? PowerState.Off : PowerState.On) : null;
+					bool saved = ReconcileRelease(channel, linked, release, origin, estimate);
 					if (!saved) return ReportPulseFailure(device, Result.Fail<string>("Could not save the pulse release"), reportFailure);
 					if (!release.Result.IsOk) return ReportPulseFailure(device, release.Result, reportFailure);
 					if (!press.Result.IsOk) return ReportPulseFailure(device, press.Result, reportFailure);
-					if (!press.Confirmed || !release.Confirmed || stop.IsCancellationRequested
-						|| !ReferenceEquals(devices.Device(device.Id), device))
-						return Result.Ok("Pulse ended without confirmation of both edges");
-
-					if (device.StatusSensor is not null)
-						_pulseFeedback[device.Id] = new(device, before, DateTimeOffset.UtcNow + PulseFeedbackTimeout);
-					else if (!before.Uncertain)
-					{
-						PowerState next = before.State == PowerState.On ? PowerState.Off : PowerState.On;
-						if (!devices.SetPulseEstimate(device.Id, next))
-							return ReportPulseFailure(device, Result.Fail<string>("Could not save the inferred pulse state"), reportFailure);
-					}
-					return Result.Ok("Pulse sent");
+					return Result.Ok(completed ? "Pulse sent" : "Pulse ended without confirmation of both edges");
 				}
 			}
 			finally
@@ -324,9 +304,10 @@ public sealed class DeviceService(
 		catch (Exception ex) { return new(Result.Fail<string>(ex.Message)); }
 	}
 
-	private bool ReconcileRelease(ChannelRef channel, ChannelRef[] linked, ChannelWrite release, CommandOrigin origin) =>
+	private bool ReconcileRelease(ChannelRef channel, ChannelRef[] linked, ChannelWrite release, CommandOrigin origin,
+		(string Device, PowerState State)? estimate = null) =>
 		Reconcile(release.Confirmed ? linked : [], PowerState.Off, release.Confirmed ? [] : linked, origin,
-			release.Result.IsOk ? channel : null);
+			release.Result.IsOk ? channel : null, estimate);
 
 	private Result<string> ReportPulseFailure(VirtualDevice device, Result<string> failure, bool report)
 	{
@@ -514,9 +495,9 @@ public sealed class DeviceService(
 	}
 
 	private bool Reconcile(IReadOnlyList<ChannelRef> confirmed, PowerState state,
-		IReadOnlyList<ChannelRef> uncertain, CommandOrigin origin, ChannelRef? released = null)
+		IReadOnlyList<ChannelRef> uncertain, CommandOrigin origin, ChannelRef? released = null, (string Device, PowerState State)? estimate = null)
 	{
-		var (changed, saved) = devices.ReconcileChannels(confirmed, state, uncertain, released);
+		var (changed, saved) = devices.ReconcileChannels(confirmed, state, uncertain, released, estimate);
 		foreach ((string touched, PowerState now) in changed)
 			bus.Publish(new DeviceStateChanged(touched, now, origin, DateTimeOffset.Now));
 		return saved;
@@ -567,12 +548,17 @@ public sealed class DeviceService(
 		};
 	}
 
+	public IReadOnlyList<RaspberryInfoView> CachedHostInformation() => HostInformation(host.CachedPublicIpAddress);
+
 	public async Task<IReadOnlyList<RaspberryInfoView>> HostInformation(CancellationToken token = default) =>
+		HostInformation(await host.PublicIpAddress(token));
+
+	private IReadOnlyList<RaspberryInfoView> HostInformation(string publicIp) =>
 	[
 		new(RaspberryInfo.Temperature, Units.Number(host.CpuTemperature), Units.For(RaspberryInfo.Temperature)),
 		new(RaspberryInfo.Location, host.Location.ToString(), ""),
 		new(RaspberryInfo.Gateway, host.Gateway, ""),
-		new(RaspberryInfo.PublicIp, await host.PublicIpAddress(token), "")
+		new(RaspberryInfo.PublicIp, publicIp, "")
 	];
 
 	public async Task<Result<string>> HostInformation(RaspberryInfo info, CancellationToken token = default) => info switch

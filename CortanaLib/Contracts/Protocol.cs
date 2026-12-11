@@ -1,3 +1,5 @@
+using CortanaLib.Primitives;
+
 namespace CortanaLib.Contracts;
 
 public static class Wire
@@ -27,7 +29,8 @@ public sealed record SourceHello(
 	IReadOnlyList<string> Outputs,
 	IReadOnlyList<string> Inputs,
 	IReadOnlyDictionary<string, string>? Facts = null,
-	IReadOnlyList<string>? Capabilities = null);
+	IReadOnlyList<string>? Capabilities = null,
+	IReadOnlyDictionary<string, PowerState>? OutputStates = null);
 
 /// How a source updates what it says about itself, without reconnecting
 public sealed record SourceDescription(

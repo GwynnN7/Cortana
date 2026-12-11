@@ -16,6 +16,7 @@ public interface IHostMachine
 	Location Location { get; }
 	string Gateway { get; }
 	double CpuTemperature { get; }
+	string CachedPublicIpAddress => "Unavailable";
 	Task<string> PublicIpAddress(CancellationToken token = default);
 	Result<string> PowerOff();
 	Result<string> Reboot();

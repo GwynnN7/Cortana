@@ -32,8 +32,6 @@ public sealed class CortanaState : BackgroundService
 
 	public DeviceView? Device(string device) => Snapshot?.Devices.FirstOrDefault(view => view.Device == device);
 
-	public string DeviceStatus(string device) => Device(device)?.State.ToString() ?? "-";
-
 	public bool IsDeviceOn(string device) => Device(device)?.State == PowerState.On;
 
 	public SensorView? Sensor(string sensor) => Snapshot?.Sensors.FirstOrDefault(view => view.Sensor == sensor);

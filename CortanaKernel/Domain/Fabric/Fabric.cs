@@ -33,6 +33,7 @@ public sealed class Fabric
 	private readonly Dictionary<string, DateTimeOffset> _seen = new(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<string, PowerState> _states;
 	private readonly HashSet<string> _uncertain = new(StringComparer.OrdinalIgnoreCase);
+	private readonly Dictionary<string, PowerState> _pulsingEstimates = new(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<string, Reading> _readings = new(StringComparer.OrdinalIgnoreCase);
 
 	/// What each source says about itself. Live, not persisted: it arrives with the connection
@@ -131,7 +132,7 @@ public sealed class Fabric
 		}
 	}
 
-	public bool Announce(SourceDescriptor source)
+	public bool Announce(SourceDescriptor source, IReadOnlyDictionary<string, PowerState>? outputStates = null)
 	{
 		lock (_gate)
 		{
@@ -143,9 +144,7 @@ public sealed class Fabric
 			_sources[source.Id] = source;
 			_seen[source.Id] = DateTimeOffset.Now;
 
-			// A new remote session may follow a board reboot and output reset.
-			if (source.Kind == SourceKind.Station)
-				foreach (string channel in source.Outputs) _uncertain.Add($"{source.Id}/{channel}");
+			if (source.Kind == SourceKind.Station) ObserveAnnouncedOutputs(source, outputStates);
 
 			if (changed)
 			{
@@ -156,6 +155,30 @@ public sealed class Fabric
 			}
 			return changed;
 		}
+	}
+
+	private void ObserveAnnouncedOutputs(SourceDescriptor source, IReadOnlyDictionary<string, PowerState>? outputStates)
+	{
+		var reported = new Dictionary<string, PowerState>(StringComparer.OrdinalIgnoreCase);
+		if (outputStates is not null)
+			foreach ((string channel, PowerState state) in outputStates)
+				if (Enum.IsDefined(state)) reported[channel] = state;
+
+		bool changed = false;
+		foreach (string channel in source.Outputs)
+		{
+			string key = $"{source.Id}/{channel}";
+			if (!reported.TryGetValue(channel, out PowerState state))
+			{
+				// A new remote session may follow a reboot. Without a report, the old output level is unverified.
+				_uncertain.Add(key);
+				continue;
+			}
+			changed |= !_states.TryGetValue(key, out PowerState old) || old != state;
+			_states[key] = state;
+			_uncertain.Remove(key);
+		}
+		if (changed) repository.SaveChannels(_states);
 	}
 
 	public void Touch(string source)
@@ -169,6 +192,7 @@ public sealed class Fabric
 		{
 			_seen.Clear();
 			_readings.Clear();
+			_pulsingEstimates.Clear();
 		}
 	}
 
@@ -467,6 +491,7 @@ public sealed class Fabric
 			_composites.Clear();
 			_composites.AddRange(composites);
 			_readings.Remove(id);
+			_pulsingEstimates.Remove(PulseKey(id));
 
 			return Result.Ok($"'{id}' removed");
 		}
@@ -541,6 +566,7 @@ public sealed class Fabric
 
 		if (device.Pulse)
 			return _states.TryGetValue(PulseKey(device.Id), out PowerState estimate)
+				|| _pulsingEstimates.TryGetValue(PulseKey(device.Id), out estimate)
 				? (estimate, false, null)
 				: (PowerState.Off, true, "Pulse state unknown");
 
@@ -573,22 +599,20 @@ public sealed class Fabric
 		{
 			string release = ReleaseKey($"{output.Source}/{output.Channel}");
 			var next = new Dictionary<string, PowerState>(_states, StringComparer.OrdinalIgnoreCase) { [release] = PowerState.Off };
-			ClearPulseEstimates(next, outputs);
+			string[] estimates = [.. PulseKeys(outputs)];
+			foreach (string key in estimates) next.Remove(key);
 			if (!repository.SaveChannels(next)) return false;
 			_states[release] = PowerState.Off;
-			ClearPulseEstimates(_states, outputs);
-			_uncertain.UnionWith(outputs);
+			// Keep the last known state visible during the pulse, while a restart still treats the result as unknown.
+			foreach (string key in estimates)
+				if (_states.Remove(key, out PowerState previous)) _pulsingEstimates[key] = previous;
 			return true;
 		}
 	}
 
-	private bool ClearPulseEstimates(Dictionary<string, PowerState> states, HashSet<string> outputs)
-	{
-		bool changed = false;
-		foreach (VirtualDevice device in _devices.Where(device => device.Pulse && Keys(device.Id).Any(outputs.Contains)))
-			changed |= states.Remove(PulseKey(device.Id));
-		return changed;
-	}
+	private IEnumerable<string> PulseKeys(HashSet<string> outputs) =>
+		_devices.Where(device => device.Pulse && device.Channels.Any(channel => outputs.Contains($"{channel.Source}/{channel.Channel}")))
+			.Select(device => PulseKey(device.Id));
 
 	public bool SetPulseEstimate(string id, PowerState? estimate)
 	{
@@ -629,7 +653,8 @@ public sealed class Fabric
 
 	/// Writes straight to the outputs and reports every device whose belief moved with them
 	public (IReadOnlyList<(string Device, PowerState State)> Changed, bool Saved) ReconcileChannels(
-		IReadOnlyList<ChannelRef> confirmed, PowerState state, IReadOnlyList<ChannelRef> uncertain, ChannelRef? released = null)
+		IReadOnlyList<ChannelRef> confirmed, PowerState state, IReadOnlyList<ChannelRef> uncertain, ChannelRef? released = null,
+		(string Device, PowerState State)? pulseEstimate = null)
 	{
 		lock (_gate)
 		{
@@ -649,7 +674,17 @@ public sealed class Fabric
 				touched.Add(key);
 			}
 
-			bool estimateChanged = ClearPulseEstimates(_states, touched);
+			bool estimateChanged = false;
+			foreach (string key in PulseKeys(touched))
+			{
+				estimateChanged |= _states.Remove(key);
+				_pulsingEstimates.Remove(key);
+			}
+			if (pulseEstimate is { } estimate)
+			{
+				_states[PulseKey(estimate.Device)] = estimate.State;
+				estimateChanged = true;
+			}
 			string? release = released is null ? null : ReleaseKey($"{released.Source}/{released.Channel}");
 			bool releaseChanged = release is not null && _states.Remove(release);
 			bool saved = confirmed.Count == 0 && !estimateChanged && !releaseChanged || repository.SaveChannels(_states);

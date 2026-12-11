@@ -1,3 +1,5 @@
+#include <array>
+
 #include <ArduinoJson.h>
 #include <WiFi.h>
 #include <driver/gpio.h>
@@ -20,6 +22,9 @@ constexpr std::array<Output, 4> configuredOutputs = {{
   {"relay4", GPIO_NUM_33, false},
 }};
 
+enum class OutputState { Unknown, Off, On };
+std::array<OutputState, configuredOutputs.size()> outputStates{};
+
 #ifndef CORTANA_SOURCE_ID
 #define CORTANA_SOURCE_ID "esp32-outputs"
 #endif
@@ -30,9 +35,12 @@ bool discardFrame = false;
 unsigned long lastConnect = 0;
 unsigned long lastPing = 0;
 
-bool writeOutput(const Output& output, bool active)
+bool writeOutput(size_t index, bool active)
 {
-  return gpio_set_level(output.pin, active == output.activeHigh ? 1 : 0) == ESP_OK;
+  const Output& output = configuredOutputs[index];
+  const bool written = gpio_set_level(output.pin, active == output.activeHigh ? 1 : 0) == ESP_OK;
+  outputStates[index] = !written ? OutputState::Unknown : active ? OutputState::On : OutputState::Off;
+  return written;
 }
 
 void send(JsonDocument& message)
@@ -53,7 +61,13 @@ void announce()
   hello["capabilities"].to<JsonArray>().add("OutputAcknowledgements");
 
   JsonArray outputs = hello["outputs"].to<JsonArray>();
-  for (const Output& output : configuredOutputs) outputs.add(output.channel);
+  JsonObject states = hello["outputStates"].to<JsonObject>();
+  for (size_t i = 0; i < configuredOutputs.size(); i++)
+  {
+    const char* channel = configuredOutputs[i].channel;
+    outputs.add(channel);
+    if (outputStates[i] != OutputState::Unknown) states[channel] = outputStates[i] == OutputState::On ? "On" : "Off";
+  }
   send(hello);
 }
 
@@ -67,13 +81,13 @@ void handleCommand()
   const char* channel = command["device"] | "";
   const char* error = "Unknown output";
 
-  for (const Output& output : configuredOutputs)
+  for (size_t i = 0; i < configuredOutputs.size(); i++)
   {
-    if (strcmp(channel, output.channel) != 0) continue;
+    if (strcmp(channel, configuredOutputs[i].channel) != 0) continue;
 
     const char* state = command["state"] | "";
     const bool on = strcmp(state, "On") == 0;
-    error = (on || strcmp(state, "Off") == 0) && writeOutput(output, on) ? nullptr : "Could not set the output";
+    error = (on || strcmp(state, "Off") == 0) && writeOutput(i, on) ? nullptr : "Could not set the output";
     break;
   }
 
@@ -89,10 +103,10 @@ void handleCommand()
 
 void setup()
 {
-  for (const Output& output : configuredOutputs)
+  for (size_t i = 0; i < configuredOutputs.size(); i++)
   {
-    writeOutput(output, false);
-    gpio_set_direction(output.pin, GPIO_MODE_OUTPUT);
+    writeOutput(i, false);
+    if (gpio_set_direction(configuredOutputs[i].pin, GPIO_MODE_OUTPUT) != ESP_OK) outputStates[i] = OutputState::Unknown;
   }
 
   WiFi.mode(WIFI_STA);

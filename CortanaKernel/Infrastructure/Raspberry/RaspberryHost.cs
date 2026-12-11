@@ -11,12 +11,14 @@ namespace CortanaKernel.Infrastructure.Raspberry;
 public sealed class RaspberryHost : IHostMachine
 {
 	private static readonly TimeSpan PublicIpCache = TimeSpan.FromMinutes(10);
+	private static readonly TimeSpan PublicIpRetry = TimeSpan.FromSeconds(30);
 
-	private readonly SemaphoreSlim _ipGate = new(1, 1);
+	private readonly Lock _ipGate = new();
 	private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
 
 	private string? _publicIp;
-	private DateTime _publicIpAt = DateTime.MinValue;
+	private DateTimeOffset _nextPublicIpRefresh;
+	private Task<string>? _publicIpRefresh;
 
 	private readonly Lock _networkGate = new();
 	private string? _profileGateway;
@@ -57,27 +59,50 @@ public sealed class RaspberryHost : IHostMachine
 		}
 	}
 
-	public async Task<string> PublicIpAddress(CancellationToken token = default)
+	public string CachedPublicIpAddress
 	{
-		if (_publicIp != null && DateTime.UtcNow - _publicIpAt < PublicIpCache) return _publicIp;
+		get
+		{
+			lock (_ipGate)
+			{
+				_ = RefreshPublicIpIfDue();
+				return _publicIp ?? "Unavailable";
+			}
+		}
+	}
 
-		await _ipGate.WaitAsync(token);
+	public Task<string> PublicIpAddress(CancellationToken token = default)
+	{
+		lock (_ipGate) return RefreshPublicIpIfDue().WaitAsync(token);
+	}
+
+	private Task<string> RefreshPublicIpIfDue()
+	{
+		if (_publicIpRefresh is { IsCompleted: false }) return _publicIpRefresh;
+		if (DateTimeOffset.UtcNow < _nextPublicIpRefresh) return Task.FromResult(_publicIp ?? "Unavailable");
+		return _publicIpRefresh = FetchPublicIp();
+	}
+
+	private async Task<string> FetchPublicIp()
+	{
 		try
 		{
-			if (_publicIp != null && DateTime.UtcNow - _publicIpAt < PublicIpCache) return _publicIp;
-
-			_publicIp = (await _http.GetStringAsync("https://api.ipify.org", token)).Trim();
-			_publicIpAt = DateTime.UtcNow;
-			return _publicIp;
+			string ip = (await _http.GetStringAsync("https://api.ipify.org")).Trim();
+			lock (_ipGate)
+			{
+				_publicIp = ip;
+				_nextPublicIpRefresh = DateTimeOffset.UtcNow + PublicIpCache;
+				return ip;
+			}
 		}
 		catch (Exception ex)
 		{
 			Log.Write("Raspberry", $"Could not resolve the public IP: {ex.Message}");
-			return _publicIp ?? "Unavailable";
-		}
-		finally
-		{
-			_ipGate.Release();
+			lock (_ipGate)
+			{
+				_nextPublicIpRefresh = DateTimeOffset.UtcNow + PublicIpRetry;
+				return _publicIp ?? "Unavailable";
+			}
 		}
 	}
 

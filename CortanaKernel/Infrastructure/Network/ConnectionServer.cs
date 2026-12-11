@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using CortanaKernel.Application;
 using CortanaKernel.Domain.Fabric;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
@@ -8,7 +9,7 @@ using CortanaLib.Runtime;
 
 namespace CortanaKernel.Infrastructure.Network;
 
-public sealed class ConnectionServer(DesktopComputerEndpoint desktop, StationSource station, Fabric fabric)
+public sealed class ConnectionServer(DesktopComputerEndpoint desktop, StationSource station, Fabric fabric, StateBroadcaster? state = null)
 {
 	private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
 	private const int MaxHello = 8192;
@@ -89,7 +90,7 @@ public sealed class ConnectionServer(DesktopComputerEndpoint desktop, StationSou
 			void Announce()
 			{
 				fabric.Announce(new SourceDescriptor(hello.Source, hello.Kind,
-					hello.Kind == SourceKind.Computer ? [] : hello.Outputs, hello.Inputs));
+					hello.Kind == SourceKind.Computer ? [] : hello.Outputs, hello.Inputs), hello.OutputStates);
 				fabric.Describe(hello.Source, hello.Facts);
 			}
 
@@ -100,6 +101,7 @@ public sealed class ConnectionServer(DesktopComputerEndpoint desktop, StationSou
 				: station.Bind(peer, hello.Source, Announce, token, acknowledgesOutputs);
 
 			bound = true;
+			state?.Touch();
 			if (waitForPeer) await session;
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested) { }

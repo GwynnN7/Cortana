@@ -75,9 +75,9 @@
         @foreach (DeviceView device in ChosenDevices)
         {
             <button class="quick @(device.Partial ? "quick-partial" : device.State == PowerState.On ? "quick-active" : "")"
-                    disabled="@Busy" @onclick="() => Run(() => State.SwitchDevice(device.Device, SwitchAction.Toggle))">
+                    disabled="@(Busy || device.PulsePending)" @onclick="() => Run(() => State.SwitchDevice(device.Device, SwitchAction.Toggle))">
                 <span class="quick-emoji" aria-hidden="true">@device.Icon</span> @device.Name
-                <small>@(device.Uncertain ? "Output state uncertain" : device.Partial ? "Partly on" : device.State.ToString())</small>
+                <small>@(device.StatusDetail ?? (device.Uncertain ? "Output state uncertain" : device.Partial ? "Partly on" : device.State.ToString()))</small>
             </button>
         }
     </div>

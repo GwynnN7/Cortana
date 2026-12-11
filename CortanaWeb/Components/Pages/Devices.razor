@@ -16,23 +16,23 @@
             <div class="card-grid">
                 @foreach (DeviceView device in Shown)
                 {
-                    <DeviceCard Device="@device.Device" Icon="@device.Icon" OnResult="Report"/>
+                    <DeviceCard @key="device.Device" View="device" OnResult="Report"/>
                 }
             </div>
         </section>
     }
 
-    @if (_tab == SourceIds.Raspberry)
-    {
-        <RaspberryPanel/>
-    }
-
     @if (Machine)
     {
-        <SourceCard Source="State.Source(_tab)" Sensors="@(State.Snapshot?.Sensors.Where(sensor => sensor.Source == _tab).ToArray() ?? [])" Activity="State.Activity" ShowActivity="true"/>
+        <SourceCard Source="State.Source(_tab)" Sensors="@(State.Snapshot?.Sensors.Where(sensor => sensor.Source == _tab).ToArray() ?? [])"
+                    Activity="@(_tab == SourceIds.Computer ? State.Activity : null)" ShowActivity="@(_tab == SourceIds.Computer)"/>
         @if (_tab == SourceIds.Computer)
         {
             <ComputerPanel/>
+        }
+        else if (_tab == SourceIds.Raspberry)
+        {
+            <RaspberryPanel/>
         }
     }
 </TabStrip>
@@ -76,7 +76,7 @@
         [.. (State.Snapshot?.Devices ?? []).Where(view => _tab.Length == 0 || view.Source == _tab)];
 
     private bool Machine => (State.Snapshot?.Sources ?? [])
-        .Any(source => source.Id == _tab && source.Kind == SourceKind.Computer);
+        .Any(source => source.Id == _tab && (source.Kind == SourceKind.Computer || source.Id == SourceIds.Raspberry));
 
     private void Report(string result) => _message = result;
 }
