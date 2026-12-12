@@ -408,6 +408,7 @@ internal static class Activity
 		{
 			(string? window, bool fullscreen) = Hyprland ? ActiveWindow() : SessionWindow();
 			(ActivityCategory category, bool known) = Categorise(window);
+			bool gaming = category == ActivityCategory.Gaming;
 
 			string? subject = null;
 			if (known && _detail != ActivityDetail.CategoryOnly)
@@ -418,6 +419,7 @@ internal static class Activity
 
 			lock (Gate)
 			{
+				if (_locked) gaming = false;
 				if (_locked) category = ActivityCategory.Locked;
 				else if (_idleSeconds > 0) category = ActivityCategory.Away;
 
@@ -427,12 +429,13 @@ internal static class Activity
 					|| _reported.Fullscreen != fullscreen
 					|| _reported.Locked != _locked
 					|| Math.Sign(_reported.IdleSeconds) != Math.Sign(_idleSeconds)
-					|| _reported.Playing != _playing;
+					|| _reported.Playing != _playing
+					|| _reported.Gaming != gaming;
 
 				if (!changed && now - _sent < Heartbeat) return;
 				if (_reported is null || _reported.Category != category) _since = now;
 
-				next = new DesktopActivity(category, subject, _detail, _since, _idleSeconds, _locked, fullscreen, _playing);
+				next = new DesktopActivity(category, subject, _detail, _since, _idleSeconds, _locked, fullscreen, _playing, gaming);
 				_reported = next;
 				_sent = now;
 			}

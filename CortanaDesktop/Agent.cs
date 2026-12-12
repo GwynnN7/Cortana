@@ -159,7 +159,7 @@ internal static class Agent
 		if (await keepAwake) capabilities = [.. capabilities, nameof(ComputerCommand.KeepAwake)];
 
 		return new SourceHello(Wire.Hello, Wire.Magic, Wire.Version, SourceIds.Computer, SourceKind.Computer,
-			[DeviceIds.Computer], ["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked", SensorIds.DesktopConnected],
+			[DeviceIds.Computer], ["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked", "gaming", SensorIds.DesktopConnected],
 			Facts(sample), capabilities);
 	}
 
@@ -190,7 +190,7 @@ internal static class Agent
 	{
 		Send(JsonSerializer.Serialize(new AgentActivity(Wire.Activity, activity), CortanaEnvironment.WireJson));
 
-		var readings = new Dictionary<string, double> { ["locked"] = activity.Locked ? 1 : 0 };
+		var readings = new Dictionary<string, double> { ["locked"] = activity.Locked ? 1 : 0, ["gaming"] = activity.Gaming ? 1 : 0 };
 		if (activity.IdleSeconds >= 0)
 			readings["at_desk"] = activity.IdleSeconds == 0 ? 1 : 0;
 		Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, readings), CortanaEnvironment.WireJson));

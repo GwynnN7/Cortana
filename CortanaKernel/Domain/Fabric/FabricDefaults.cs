@@ -12,7 +12,7 @@ public static class FabricDefaults
 			[SensorIds.Motion, SensorIds.Light, SensorIds.Temperature, SensorIds.Humidity, SensorIds.Co2, SensorIds.Tvoc, "air_temperature"]),
 		new(SourceIds.Kernel, SourceKind.Host, [], [SensorIds.Night, SensorIds.Sleep]),
 		new(SourceIds.Computer, SourceKind.Computer, [],
-			["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked"])
+			["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked", "gaming"])
 	];
 
 	public static readonly Registrations Registered = new(
@@ -42,7 +42,8 @@ public static class FabricDefaults
 		new VirtualSensor("pi_ram", "RAM", SourceIds.Raspberry, "ram", " %", ReadingKind.Number, "🔥", "🧠", Min: 0, Max: 100),
 		new VirtualSensor("pi_disk", "Disk", SourceIds.Raspberry, "disk", " %", ReadingKind.Number, "🔥", "💾", Min: 0, Max: 100),
 		new VirtualSensor("at_desk", "Active", SourceIds.Computer, "at_desk", "", ReadingKind.Boolean, "🪑", "🚪"),
-		new VirtualSensor("locked", "LockScreen", SourceIds.Computer, "locked", "", ReadingKind.Boolean, "🔒", "🔓")
+		new VirtualSensor("locked", "LockScreen", SourceIds.Computer, "locked", "", ReadingKind.Boolean, "🔒", "🔓"),
+		new VirtualSensor("gaming", "Gaming", SourceIds.Computer, "gaming", "", ReadingKind.Boolean, "🎮", "🖥")
 	],
 	[
 		// Presence is not a built-in any more, it is the composite that happens to ship. Motion may

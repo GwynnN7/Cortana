@@ -169,7 +169,7 @@ public sealed class DesktopComputerEndpoint(IComputerPresence presence) : ICompu
 				case Wire.Reading when root.Deserialize<SourceReading>(CortanaEnvironment.WireJson)?.Values is { Count: > 0 } values:
 					lock (_viewGate)
 					{
-						if (values.Any(value => value.Key is not ("at_desk" or "locked")))
+						if (values.Any(value => value.Key is not ("at_desk" or "locked" or "gaming")))
 							_view = _view with { LastReadingAt = DateTimeOffset.UtcNow, LastReadings = values };
 					}
 					presence.Observed(values);

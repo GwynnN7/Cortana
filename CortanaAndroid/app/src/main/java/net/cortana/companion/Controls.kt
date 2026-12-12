@@ -42,7 +42,19 @@ internal enum class TileIcon(val label: String, val drawable: Int) {
     Home("Home", R.drawable.ic_control_room),
     Bolt("Bolt", R.drawable.ic_control_bolt),
     Moon("Moon", R.drawable.ic_control_sleep),
-    Device("Device", R.drawable.ic_control_device);
+    Device("Device", R.drawable.ic_control_device),
+    Speaker("Speaker", R.drawable.ic_control_speaker),
+    Amplifier("Amplifier", R.drawable.ic_control_amplifier),
+    Headphones("Headphones", R.drawable.ic_control_headphones),
+    Music("Music", R.drawable.ic_control_music),
+    Charger("Charger", R.drawable.ic_control_charger),
+    Battery("Battery", R.drawable.ic_control_battery),
+    Monitor("Monitor", R.drawable.ic_control_monitor),
+    Gamepad("Gamepad", R.drawable.ic_control_gamepad),
+    Wifi("Wi-Fi", R.drawable.ic_control_wifi),
+    Lock("Lock", R.drawable.ic_control_lock),
+    Heat("Heating", R.drawable.ic_control_flame),
+    Cool("Cooling", R.drawable.ic_control_snowflake);
 
     companion object {
         fun default(slot: Int) = when (slot) {
@@ -95,6 +107,9 @@ internal object Controls {
 
     fun widgetAction(context: Context, id: Int): PendingIntent = pending(context, "widget:$id")
 
+    /** The target is read from the store when tapped, so editing the buttons never leaves a stale one behind. */
+    fun notificationAction(context: Context, index: Int): PendingIntent = pending(context, "notify:$index")
+
     fun dismissAlert(context: Context, id: String, version: String): PendingIntent =
         pending(context, "dismiss-inbox:$id:$version")
 
@@ -123,9 +138,11 @@ class ControlReceiver : BroadcastReceiver() {
             }
             return
         }
-        val target = when (action) {
-            "toggle:Lamp" -> ControlTarget.Lamp
-            "toggle:Sleep" -> ControlTarget.Sleep
+        val target = when {
+            action == "toggle:Lamp" -> ControlTarget.Lamp
+            action == "toggle:Sleep" -> ControlTarget.Sleep
+            action.startsWith("notify:") -> action.substringAfter(':').toIntOrNull()
+                ?.let { PrivateStore(context).notificationActions().getOrNull(it) } ?: return
             else -> action.takeIf { it.startsWith("widget:") }?.substringAfter(':')
                 ?.toIntOrNull()?.let { PrivateStore(context).widget(it) } ?: return
         }

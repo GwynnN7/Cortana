@@ -290,6 +290,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Settings(pairing: Pairing, onForget: () -> Unit) {
         TileSettings(store, model.status, ::addTile)
+        NotificationActionSettings(store, model.status)
         PhoneChargerSection(store, model.status) { settings ->
             store.setPhoneCharger(settings)
             PhoneChargerService.sync(this, settings.active)

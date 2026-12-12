@@ -33,4 +33,6 @@ public sealed record DesktopActivity(
 	int IdleSeconds,
 	bool Locked,
 	bool Fullscreen,
-	NowPlaying? Playing = null);
+	NowPlaying? Playing = null,
+	/// A game has the focus. Unlike Category this stays true while the player is idle on a controller
+	bool Gaming = false);

@@ -23,6 +23,10 @@ Reuse the same type to replace the previous update for a job. Use a separate typ
 
 Under **Settings → Quick Settings**, configure up to six tiles. Choose an eligible device, Sleep, or Automation, and select an icon. Tap **Pin** on Android 13 or later. Earlier versions use the Android Quick Settings editor. Use that editor to remove a pinned tile.
 
+Tile icons include Bulb, Plug, Fan, Speaker, Amplifier, Headphones, Music, Charger, Battery, Monitor, Gamepad, Wi-Fi, Lock, Heating and Cooling.
+
+Under **Settings → Notification buttons**, choose up to three actions (the same choices as tiles) for the buttons on the ongoing status notification. Expand the notification to see them. The default is a single Sleep button.
+
 Add **Cortana toggle** from the launcher’s widget picker to use the same controls on your home screen or on supported lock-screen widget hosts.
 
 Taps read the current state and request the opposite state. Every registered device is offered, including pulsed ones such as a PC power button, but only devices with a confirmed state can be switched. A pulsed device presses its output only when its status differs from the request, so the status sensor (for the Computer, the desktop agent) decides what a tap does. Device IDs survive renames. The app keeps the URL and credential encrypted with Android Keystore.

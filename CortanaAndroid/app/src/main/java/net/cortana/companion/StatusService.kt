@@ -17,6 +17,7 @@ class StatusService : Service() {
     private val manager by lazy { getSystemService(NotificationManager::class.java) }
     private val store by lazy { PrivateStore(this) }
     private var placementObserver: AutoCloseable? = null
+    private var actionsObserver: AutoCloseable? = null
     private var worker: Job? = null
     private var inboxRefresh: Job? = null
     private var line = "Connecting…"
@@ -33,6 +34,7 @@ class StatusService : Service() {
         placementObserver = store.observeAlertPlacement {
             if (worker?.isActive == true && quiet != null) publish()
         }
+        actionsObserver = store.observeNotificationActions { if (worker?.isActive == true) publish() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -257,15 +259,17 @@ class StatusService : Service() {
             .setOngoing(true)
         text.title?.let { builder.setContentTitle(it) }
         if (quiet != null) builder.setStyle(Notification.BigTextStyle().bigText(text.body))
-        val sleep = ControlTarget.Sleep
-        builder.addAction(Notification.Action.Builder(
-            Icon.createWithResource(this, sleep.icon), sleep.label, Controls.action(this, sleep),
-        ).build())
+        store.notificationActions().forEachIndexed { index, target ->
+            builder.addAction(Notification.Action.Builder(
+                Icon.createWithResource(this, target.icon), target.label, Controls.notificationAction(this, index),
+            ).build())
+        }
         return builder.build()
     }
 
     override fun onDestroy() {
         placementObserver?.close()
+        actionsObserver?.close()
         scope.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

@@ -10,6 +10,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal class PrivateStore(context: Context) {
@@ -47,6 +48,26 @@ internal class PrivateStore(context: Context) {
     fun observeAlertPlacement(onChange: () -> Unit): AutoCloseable {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == ALERT_PLACEMENT) onChange()
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        return AutoCloseable { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    fun notificationActions(): List<ControlTarget> {
+        val saved = preferences.getString(NOTIFICATION_ACTIONS, null) ?: return listOf(ControlTarget.Sleep)
+        return runCatching {
+            JSONArray(saved).let { array -> (0 until array.length()).map { readTarget(array.getString(it)) } }
+        }.getOrDefault(emptyList()).take(MAX_NOTIFICATION_ACTIONS)
+    }
+
+    fun setNotificationActions(actions: List<ControlTarget>) {
+        val encoded = JSONArray(actions.take(MAX_NOTIFICATION_ACTIONS).map(::writeTarget))
+        preferences.edit().putString(NOTIFICATION_ACTIONS, encoded.toString()).apply()
+    }
+
+    fun observeNotificationActions(onChange: () -> Unit): AutoCloseable {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == NOTIFICATION_ACTIONS) onChange()
         }
         preferences.registerOnSharedPreferenceChangeListener(listener)
         return AutoCloseable { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -150,5 +171,9 @@ internal class PrivateStore(context: Context) {
 
     private companion object {
         const val ALERT_PLACEMENT = "alert-placement"
+        const val NOTIFICATION_ACTIONS = "notification-actions"
     }
 }
+
+/** Android shows at most three action buttons under a notification */
+internal const val MAX_NOTIFICATION_ACTIONS = 3
