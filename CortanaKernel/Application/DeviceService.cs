@@ -156,7 +156,6 @@ public sealed class DeviceService(
 
 		VirtualDevice? device = devices.RegisteredDevices.FirstOrDefault(entry => entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 		if (device is null) return Result.Fail<string>($"Registration '{id}' was removed");
-		if (device.Pulse) return Result.Fail<string>("Use the device's pulse controls");
 		return Switch(device.Id, action, origin);
 	}
 
@@ -384,10 +383,12 @@ public sealed class DeviceService(
 			Result<string> result = Result.Ok("Off");
 
 			long attemptedAt = Stopwatch.GetTimestamp();
+			// The delay lets a dependency finish shutting down, so it only applies if it was not already off
+			bool dependencyWasOn = true;
 			for (int index = chain.Count - 1; index >= 0; index--)
 			{
 				VirtualDevice device = chain[index];
-				if (device.OffDependency is { } step)
+				if (device.OffDependency is { } step && dependencyWasOn)
 				{
 					TimeSpan remaining = TimeSpan.FromSeconds(step.DelaySeconds) - Stopwatch.GetElapsedTime(attemptedAt);
 					if (remaining > TimeSpan.Zero) await Task.Delay(remaining, stop.Token);
@@ -397,6 +398,8 @@ public sealed class DeviceService(
 				{
 					stop.Token.ThrowIfCancellationRequested();
 					attemptedAt = Stopwatch.GetTimestamp();
+					DeviceView? current = Describe(device.Id);
+					dependencyWasOn = current is null || current.Uncertain || current.State != PowerState.Off;
 					try
 					{
 						int before = receipts.Count;

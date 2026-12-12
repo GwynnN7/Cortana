@@ -767,7 +767,7 @@ public sealed class Fabric
 					return new DeviceView(device.Id, device.Name,
 						state == PowerState.On || device.IconOff.Length == 0 ? device.IconOn : device.IconOff,
 						device.Channels[0].Source, state, null, !device.Pulse && Divided(device.Id),
-						uncertain, !device.Pulse, device.Pulse, detail, Offline: ShowsLastKnown(device));
+						uncertain, true, device.Pulse, detail, Offline: ShowsLastKnown(device));
 				})
 			];
 		}

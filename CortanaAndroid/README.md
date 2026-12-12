@@ -25,13 +25,13 @@ Under **Settings → Quick Settings**, configure up to six tiles. Choose an elig
 
 Add **Cortana toggle** from the launcher’s widget picker to use the same controls on your home screen or on supported lock-screen widget hosts.
 
-Taps read the current state and request the opposite state. Only eligible, non-pulsed devices with confirmed state can be switched. Device IDs survive renames. The app keeps the URL and credential encrypted with Android Keystore.
-
-The **Computer** tile requests Wake-on-LAN or an OS shutdown through the Kernel’s computer control.
+Taps read the current state and request the opposite state. Every registered device is offered, including pulsed ones such as a PC power button, but only devices with a confirmed state can be switched. A pulsed device presses its output only when its status differs from the request, so the status sensor (for the Computer, the desktop agent) decides what a tap does. Device IDs survive renames. The app keeps the URL and credential encrypted with Android Keystore.
 
 ### Phone charger
 
 Under **Settings → Phone charger**, choose the Cortana device powering your charger. Enable **Turn on below**, **Turn off at or above**, **Turn off when unplugged**, or any mix, and set the battery percentages. **Turn off when unplugged** switches the device off once the phone is unplugged, unless the battery is below the turn-on level. A phone's own charge limit does not trigger it, because the phone stays on cable power. Save, then switch on **Phone charger**. The app checks the current battery level when monitoring starts, applies each action once per visit to its range, and retries failed requests while the battery stays there.
+
+When a rule switches the charger, the app publishes a **Messages** update through the Kernel (type `phone-charger`, source Jobs), which delivers it according to the Kernel's destination and **Job updates** settings. It names the device, the new state and the reason (battery level or unplugged). Nothing is sent when the Kernel reports the device was already in that state. While monitoring runs, Android requires one ongoing notification. It uses a minimum-importance channel (**Phone charger monitoring**), so it stays silent and out of the status bar. You can also block that channel in Android settings without stopping the monitoring.
 
 The phone stores the device selection and monitors its own battery in the background. The charger picker uses the same device choices and switch commands as Quick Settings.
 

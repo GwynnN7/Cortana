@@ -44,7 +44,10 @@ class PhoneChargerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         settings.value = store.phoneCharger()
         if (!listening) {
-            notices.createNotificationChannel(NotificationChannel(CHANNEL, "Phone charger", NotificationManager.IMPORTANCE_LOW))
+            // Android requires a notification while the service runs. A minimum-importance channel keeps it
+            // silent and out of the status bar. The old low-importance channel cannot be changed in place.
+            notices.deleteNotificationChannel(LEGACY_CHANNEL)
+            notices.createNotificationChannel(NotificationChannel(CHANNEL, "Phone charger monitoring", NotificationManager.IMPORTANCE_MIN))
             startForeground(ID, notification("Monitoring battery level"))
         }
         if (!settings.value.active) {
@@ -77,10 +80,16 @@ class PhoneChargerService : Service() {
                             val applied = withContext(Dispatchers.IO) {
                                 ensureActive()
                                 if (store.phoneCharger() != config) return@withContext false
-                                kernel.apply(ShortcutAction(device, desired))
+                                val outcome = kernel.apply(ShortcutAction(device, desired))
+                                // The switch already happened, so a failed announcement must not retry it
+                                if (!outcome.startsWith("Already")) runCatching {
+                                    kernel.publish("phone-charger", message(config, desired))
+                                }
                                 true
                             }
-                            if (applied) report("${config.deviceName} · ${desired.name}")
+                            if (applied) {
+                                report("Monitoring battery level")
+                            }
                             break
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -107,6 +116,10 @@ class PhoneChargerService : Service() {
         battery.value = if (scale > 0 && level in 0..scale) (100L * level / scale).toInt() else null
     }
 
+    private fun message(config: PhoneChargerSettings, desired: DesiredState): String =
+        "${config.deviceName.ifBlank { "Phone charger" }} turned ${desired.name.lowercase()}. " +
+            config.reason(desired, battery.value, stopped.value)
+
     private fun report(message: String) = notices.notify(ID, notification(message))
 
     private fun notification(message: String): Notification = Notification.Builder(this, CHANNEL)
@@ -127,7 +140,8 @@ class PhoneChargerService : Service() {
     }
 
     internal companion object {
-        private const val CHANNEL = "phone-charger"
+        private const val LEGACY_CHANNEL = "phone-charger"
+        private const val CHANNEL = "phone-charger-monitor"
         private const val ID = 3
 
         fun sync(context: Context, enabled: Boolean) {

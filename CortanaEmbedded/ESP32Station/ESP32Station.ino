@@ -1,8 +1,10 @@
 #include <array>
+#include <cmath>
 
 #include <Adafruit_AHTX0.h>
 #include <Adafruit_SHT4x.h>
 #include <ArduinoJson.h>
+#include <ArduinoOTA.h>
 #include <BH1750.h>
 #include <SparkFun_ENS160.h>
 #include <WiFi.h>
@@ -13,6 +15,12 @@ constexpr char WIFI_PASSWORD[] = "CortanaNetwork";
 constexpr char CORTANA_IP[] = "10.42.0.1";
 constexpr uint16_t CORTANA_PORT = 5116;
 
+#ifndef CORTANA_OTA_PASSWORD
+#error "CORTANA_OTA_PASSWORD is not defined (expected from .env via cortana flash)"
+#endif
+constexpr char OTA_PASSWORD[] = CORTANA_OTA_PASSWORD;
+
+constexpr unsigned long WIFI_RETRY_INTERVAL = 15000;
 constexpr unsigned long RECONNECT_INTERVAL = 1500;
 constexpr unsigned long READING_INTERVAL = 5000;
 constexpr unsigned long FACTS_INTERVAL = 300000;
@@ -67,9 +75,22 @@ Adafruit_SHT4x sht4;
 BH1750 lightMeter;
 SparkFun_ENS160 airQuality;
 
+bool ahtReady = false;
+bool ensReady = false;
+bool lightReady = false;
+bool sht4Ready = false;
+
+bool hasAirTemperature = false;
+bool hasAirQuality = false;
+bool hasLight = false;
+bool hasRoomClimate = false;
+bool otaStarted = false;
+
 Readings readings;
 using InputStates = std::array<bool, configuredInputs.size()>;
 InputStates lastSentInputs{};
+
+unsigned long lastWifiAttempt = 0;
 unsigned long lastConnect = 0;
 unsigned long lastReading = 0;
 unsigned long lastFacts = 0;
@@ -97,6 +118,39 @@ void startI2C()
   Wire.begin();
 }
 
+void initSensors()
+{
+  ahtReady = aht.begin(&Wire);
+
+  ensReady = airQuality.begin();
+  if (ensReady)
+  {
+    airQuality.setOperatingMode(SFE_ENS160_RESET);
+    delay(100);
+    airQuality.setOperatingMode(SFE_ENS160_STANDARD);
+  }
+
+  lightReady = lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE, 0x23, &Wire);
+
+  sht4Ready = sht4.begin(&Wire);
+  if (sht4Ready)
+  {
+    sht4.setPrecision(SHT4X_HIGH_PRECISION);
+    sht4.setHeater(SHT4X_NO_HEATER);
+  }
+}
+
+void startOTA()
+{
+  ArduinoOTA.setHostname(CORTANA_SOURCE_ID);
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onStart([]() {
+    client.stop();
+  });
+  ArduinoOTA.begin();
+  otaStarted = true;
+}
+
 InputStates readInputs()
 {
   InputStates states{};
@@ -112,33 +166,82 @@ InputStates readInputs()
 
 void readSensors()
 {
-  sensors_event_t airHumidity, airTemperature;
-  aht.getEvent(&airHumidity, &airTemperature);
-  readings.airTemperature = airTemperature.temperature;
-  airQuality.setTempCompensationCelsius(readings.airTemperature);
-  airQuality.setRHCompensationFloat(airHumidity.relative_humidity);
-
-  if (airQuality.checkDataStatus())
+  if (ahtReady)
   {
-    readings.co2 = airQuality.getECO2();
-    readings.tvoc = airQuality.getTVOC();
+    sensors_event_t airHumidity{};
+    sensors_event_t airTemperature{};
+    if (aht.getEvent(&airHumidity, &airTemperature) &&
+        std::isfinite(airTemperature.temperature) &&
+        std::isfinite(airHumidity.relative_humidity))
+    {
+      readings.airTemperature = airTemperature.temperature;
+      hasAirTemperature = true;
+      if (ensReady)
+      {
+        airQuality.setTempCompensationCelsius(airTemperature.temperature);
+        airQuality.setRHCompensationFloat(airHumidity.relative_humidity);
+      }
+    }
   }
 
-  readings.light = lightMeter.readLightLevel();
+  if (ensReady && airQuality.checkDataStatus())
+  {
+    const uint8_t flags = airQuality.getFlags();
+    const uint16_t eco2 = airQuality.getECO2();
+    const uint16_t tvoc = airQuality.getTVOC();
+    if (flags != 3 && eco2 > 0)
+    {
+      readings.co2 = eco2;
+      readings.tvoc = tvoc;
+      hasAirQuality = true;
+    }
+  }
 
-  sensors_event_t roomHumidity, roomTemperature;
-  sht4.getEvent(&roomHumidity, &roomTemperature);
-  readings.temperature = roomTemperature.temperature;
-  readings.humidity = roomHumidity.relative_humidity;
+  if (lightReady)
+  {
+    const float lux = lightMeter.readLightLevel();
+    if (std::isfinite(lux) && lux >= 0.0f)
+    {
+      readings.light = static_cast<int>(lroundf(lux));
+      hasLight = true;
+    }
+  }
+
+  if (sht4Ready)
+  {
+    sensors_event_t roomHumidity{};
+    sensors_event_t roomTemperature{};
+    if (sht4.getEvent(&roomHumidity, &roomTemperature) &&
+        std::isfinite(roomTemperature.temperature) &&
+        std::isfinite(roomHumidity.relative_humidity))
+    {
+      readings.temperature = roomTemperature.temperature;
+      readings.humidity = roomHumidity.relative_humidity;
+      hasRoomClimate = true;
+    }
+  }
 }
 
-void send(JsonDocument& message)
+bool send(const JsonDocument& message)
 {
-  serializeJson(message, client);
-  client.println();
+  if (!client.connected()) return false;
+  String payload;
+  payload.reserve(256);
+  serializeJson(message, payload);
+  payload += '\n';
+
+  const size_t written = client.write(
+    reinterpret_cast<const uint8_t*>(payload.c_str()),
+    payload.length());
+  if (written != payload.length())
+  {
+    client.stop();
+    return false;
+  }
+  return true;
 }
 
-void announce()
+bool announce()
 {
   JsonDocument hello;
   hello["type"] = "hello";
@@ -157,10 +260,10 @@ void announce()
   JsonObject facts = hello["facts"].to<JsonObject>();
   facts["name"] = CORTANA_SOURCE_ID;
   facts["os"] = "ESP32";
-  send(hello);
+  return send(hello);
 }
 
-void describe()
+bool describe()
 {
   const unsigned long seconds = millis() / 1000UL;
   char uptime[32];
@@ -179,24 +282,50 @@ void describe()
   values["ip"] = WiFi.localIP().toString();
   values["signal"] = signal;
   values["memory"] = memory;
-  send(report);
+  return send(report);
 }
 
-void reportReadings(const InputStates& states)
+bool reportReadings(const InputStates& states)
 {
   JsonDocument report;
   report["type"] = "reading";
   JsonObject values = report["values"].to<JsonObject>();
   for (size_t i = 0; i < configuredInputs.size(); ++i)
     values[configuredInputs[i].channel] = states[i] ? 1 : 0;
-  values["light"] = readings.light;
-  values["temperature"] = readings.temperature;
-  values["humidity"] = readings.humidity;
-  values["co2"] = readings.co2;
-  values["tvoc"] = readings.tvoc;
-  values["air_temperature"] = readings.airTemperature;
-  send(report);
+
+  if (hasLight) values["light"] = readings.light;
+  if (hasRoomClimate)
+  {
+    values["temperature"] = readings.temperature;
+    values["humidity"] = readings.humidity;
+  }
+  if (hasAirQuality)
+  {
+    values["co2"] = readings.co2;
+    values["tvoc"] = readings.tvoc;
+  }
+  if (hasAirTemperature) values["air_temperature"] = readings.airTemperature;
+
+  if (!send(report)) return false;
   lastSentInputs = states;
+  return true;
+}
+
+void maintainWiFi(unsigned long now)
+{
+  if (WiFi.status() == WL_CONNECTED)
+  {
+    if (!otaStarted) startOTA();
+    return;
+  }
+
+  if (client.connected()) client.stop();
+  if (now - lastWifiAttempt >= WIFI_RETRY_INTERVAL)
+  {
+    lastWifiAttempt = now;
+    WiFi.disconnect(false);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  }
 }
 
 void setup()
@@ -209,23 +338,22 @@ void setup()
     if (input.indicatorPin >= 0) pinMode(input.indicatorPin, OUTPUT);
   }
 
-  aht.begin();
-  airQuality.begin();
-  airQuality.setOperatingMode(SFE_ENS160_STANDARD);
-  lightMeter.begin();
-  sht4.begin();
-  sht4.setPrecision(SHT4X_HIGH_PRECISION);
-  sht4.setHeater(SHT4X_NO_HEATER);
+  initSensors();
 
   WiFi.mode(WIFI_STA);
+  WiFi.setHostname(CORTANA_SOURCE_ID);
   WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  WiFi.setSleep(true);
+  lastWifiAttempt = millis();
 }
 
 void loop()
 {
   const unsigned long now = millis();
+  maintainWiFi(now);
+  if (otaStarted && WiFi.status() == WL_CONNECTED) ArduinoOTA.handle();
+
   const InputStates states = readInputs();
 
   const bool sampleDue = now - lastReading >= READING_INTERVAL;
@@ -243,30 +371,33 @@ void loop()
       client.stop();
       if (client.connect(CORTANA_IP, CORTANA_PORT, 1000))
       {
-        announce();
-        describe();
-        lastFacts = millis();
-        if (!sampleDue)
+        client.setNoDelay(true);
+        if (announce() && describe())
         {
-          lastReading = millis();
-          readSensors();
+          const unsigned long connectedAt = millis();
+          lastFacts = connectedAt;
+          if (!sampleDue)
+          {
+            lastReading = connectedAt;
+            readSensors();
+          }
+          reportReadings(readInputs());
         }
-        reportReadings(states);
       }
     }
-    delay(50);
+    delay(20);
     return;
   }
 
   // This source has no outputs. Drain the Kernel's welcome frame.
-  while (client.available() > 0) client.read();
+  while (client.connected() && client.available() > 0) client.read();
 
   if (sampleDue || states != lastSentInputs) reportReadings(states);
-  if (now - lastFacts >= FACTS_INTERVAL)
+  if (client.connected() && now - lastFacts >= FACTS_INTERVAL)
   {
     lastFacts = now;
     describe();
   }
 
-  delay(50);
+  delay(20);
 }

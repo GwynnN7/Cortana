@@ -27,4 +27,15 @@ internal data class PhoneChargerSettings(
             else -> null
         }
     }
+
+    /** Why the charger was switched, for the notification */
+    fun reason(desired: DesiredState, percent: Int?, stopped: Boolean): String {
+        val level = percent?.takeIf { it in 0..100 }
+        return when {
+            desired == DesiredState.On -> if (level != null) "Battery is at $level%, below $onBelow%" else "Battery is below $onBelow%"
+            level != null && offAt != null && level >= offAt -> "Battery reached $level%"
+            stopped && offWhenStopped -> "The phone was unplugged"
+            else -> "A charger rule applied"
+        }
+    }
 }

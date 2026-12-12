@@ -5,20 +5,21 @@ set -euo pipefail
 
 services=(cortana-kernel cortana-telegram cortana-discord cortana-web)
 repo="${CORTANA_REPO:-$HOME/Cortana}"
+env_file="$repo/.env"
 
 usage() {
 	cat <<'USAGE'
-cortana git                  fast-forward the repository
-cortana start                start the Kernel and Web
-cortana stop                 stop Cortana
-cortana restart              restart Cortana
-cortana update [service]      pull, reload unit definitions and restart
-cortana status               status of every service
-cortana log                  recent logs from every service
-cortana install              install and enable the systemd user units
-cortana uninstall            remove the systemd user units
-cortana flash station [port] compile and upload the sensor firmware
-cortana flash outputs <port> compile and upload the relay firmware
+cortana git                          fast-forward the repository
+cortana start                        start the Kernel and Web
+cortana stop                         stop Cortana
+cortana restart                      restart Cortana
+cortana update [service]             pull, reload unit definitions and restart
+cortana status                       status of every service
+cortana log                          recent logs from every service
+cortana install                      install and enable the systemd user units
+cortana uninstall                    remove the systemd user units
+cortana flash station [port|ota|ip]  compile and upload the sensor firmware (USB or Wi-Fi)
+cortana flash outputs <port|ota|ip>  compile and upload the relay firmware (USB or Wi-Fi)
 
 cortana start|stop|restart|status <service>    one service (kernel, telegram, discord, web)
 cortana log <service>                          recent logs of one service
@@ -59,8 +60,83 @@ ensure_libraries() {
 	done
 }
 
+find_espota() {
+	if [ -n "${CORTANA_ESPOTA:-}" ] && [ -f "$CORTANA_ESPOTA" ]; then
+		printf '%s' "$CORTANA_ESPOTA"
+		return 0
+	fi
+
+	local data_dir found
+	data_dir="$(arduino-cli config get directories.data 2>/dev/null || true)"
+	data_dir="${data_dir:-$HOME/.arduino15}"
+	found="$(find "$data_dir/packages/esp32/hardware/esp32" -name espota.py -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+	[ -n "$found" ] || return 1
+	printf '%s' "$found"
+}
+
+resolve_ota_host() {
+	local default_host="$1" explicit="${2:-}"
+	local candidate ip="" lease
+
+	if [ -n "$explicit" ]; then
+		printf '%s' "$explicit"
+		return 0
+	fi
+
+	for candidate in "${default_host}.local" "$default_host"; do
+		ip="$(getent ahostsv4 "$candidate" 2>/dev/null | awk 'NR==1 { print $1 }' || true)"
+		if [ -n "$ip" ]; then
+			printf '%s' "$ip"
+			return 0
+		fi
+	done
+
+	for lease in /var/lib/NetworkManager/dnsmasq-*.leases /var/lib/misc/dnsmasq.leases; do
+		[ -r "$lease" ] || continue
+		ip="$(awk -v h="$default_host" 'tolower($4) == tolower(h) { ip=$3 } END { if (ip != "") print ip }' "$lease" || true)"
+		if [ -n "$ip" ]; then
+			printf '%s' "$ip"
+			return 0
+		fi
+	done
+
+	return 1
+}
+
+read_ota_password() {
+	[ -r "$env_file" ] || return 1
+
+	local line value=""
+	while IFS= read -r line || [ -n "$line" ]; do
+		line="${line%$'\r'}"
+		[[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+		[[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?CORTANA_OTA_PASSWORD[[:space:]]*=(.*)$ ]] || continue
+
+		value="${BASH_REMATCH[2]}"
+		value="${value#"${value%%[![:space:]]*}"}"
+		value="${value%"${value##*[![:space:]]}"}"
+		if [[ ${#value} -ge 2 && ( ( "${value:0:1}" == '"' && "${value: -1}" == '"' ) || ( "${value:0:1}" == "'" && "${value: -1}" == "'" ) ) ]]; then
+			value="${value:1:${#value}-2}"
+		fi
+	done < "$env_file"
+
+	[ -n "$value" ] || return 1
+	printf '%s' "$value"
+}
+
+write_ota_header() {
+	local password="$1" header="$2" escaped
+	escaped="${password//\\/\\\\}"
+	escaped="${escaped//\"/\\\"}"
+	(
+		umask 077
+		printf '#define CORTANA_OTA_PASSWORD "%s"\n' "$escaped" > "$header"
+	)
+}
+
 flash() (
-	local target sketch source port fqbn stage
+	local target sketch source fqbn stage mode dest
+	local port host default_host ota_host_override ota_port ota_password espota bin ota_header
 	local libraries=()
 
 	case "${1:-}" in
@@ -69,40 +145,94 @@ flash() (
 		""|/dev/*) target=station ;;
 		*) echo "Unknown flash target '$1'. Choose station or outputs." >&2; return 2 ;;
 	esac
-	if [ "$#" -gt 1 ]; then
-		echo "Choose one serial port per flash command." >&2
+
+	if [ "${1:-}" = "ota" ]; then
+		mode=ota
+		shift
+		dest="${1:-}"
+		if [ "$#" -gt 1 ]; then
+			echo "Choose one OTA host per flash command." >&2
+			return 2
+		fi
+	elif [ "$#" -gt 1 ]; then
+		echo "Choose one serial port or OTA host per flash command." >&2
 		return 2
+	elif [ -z "${1:-}" ] || [[ "$1" == /dev/* ]]; then
+		mode=serial
+		dest="${1:-}"
+	else
+		mode=ota
+		dest="$1"
 	fi
 
 	case "$target" in
 		station)
 			sketch=ESP32Station
-			port="${1:-${CORTANA_ESP32_PORT:-/dev/ttyUSB0}}"
+			port="${dest:-${CORTANA_ESP32_PORT:-/dev/ttyUSB0}}"
 			fqbn="${CORTANA_ESP32_FQBN:-esp32:esp32:esp32-poe-iso}"
+			default_host="station"
+			ota_host_override="${CORTANA_ESP32_OTA_HOST:-}"
 			libraries=("$arduino_json" "${station_libraries[@]}")
 			;;
 		outputs)
 			sketch=ESP32Outputs
-			port="${1:-${CORTANA_ESP32_OUTPUTS_PORT:-}}"
+			port="${dest:-${CORTANA_ESP32_OUTPUTS_PORT:-}}"
 			fqbn="${CORTANA_ESP32_OUTPUTS_FQBN:-esp32:esp32:esp32}"
+			default_host="esp32-outputs"
+			ota_host_override="${CORTANA_ESP32_OUTPUTS_OTA_HOST:-}"
 			libraries=("$arduino_json")
-			if [ -z "$port" ]; then
-				echo "Select the relay board's serial port with cortana flash outputs <port> or CORTANA_ESP32_OUTPUTS_PORT." >&2
+			if [ "$mode" = "serial" ] && [ -z "$port" ]; then
+				echo "Select the relay board's serial port or use OTA: cortana flash outputs <port|ota|ip>" >&2
 				return 2
 			fi
 			;;
 	esac
 
-	command -v arduino-cli >/dev/null 2>&1 || { echo "arduino-cli is not installed"; return 1; }
+	command -v arduino-cli >/dev/null 2>&1 || { echo "arduino-cli is not installed" >&2; return 1; }
 	source="$repo/CortanaEmbedded/$sketch"
-	[ -f "$source/$sketch.ino" ] || { echo "No $target sketch at $source"; return 1; }
+	[ -f "$source/$sketch.ino" ] || { echo "No $target sketch at $source" >&2; return 1; }
+
+	ota_password="$(read_ota_password)" || {
+		echo "Missing CORTANA_OTA_PASSWORD in $env_file." >&2
+		return 1
+	}
+
+	if [ "$mode" = "ota" ]; then
+		command -v python3 >/dev/null 2>&1 || { echo "python3 is required for OTA uploads" >&2; return 1; }
+		espota="$(find_espota)" || { echo "espota.py not found under arduino-cli's esp32 core" >&2; return 1; }
+		host="$(resolve_ota_host "$default_host" "${dest:-$ota_host_override}")" || {
+			echo "Could not resolve '$default_host'. Pass its IP explicitly: cortana flash $target <ip>" >&2
+			return 1
+		}
+		ota_port="${CORTANA_OTA_PORT:-3232}"
+		if [ "$target" = "outputs" ]; then
+			echo "Note: $default_host will reboot and reset relays to Off after OTA."
+		fi
+	fi
+
 	stage="$(mktemp -d)"
 	trap 'rm -rf -- "$stage"' EXIT
+	ota_header="$stage/ota_secret.h"
+	write_ota_header "$ota_password" "$ota_header"
 
 	ensure_libraries "${libraries[@]}"
 
-	echo "Compiling $sketch for $fqbn and uploading to $port"
-	arduino-cli compile --upload --port "$port" --fqbn "$fqbn" --build-path "$stage/build" "$source"
+	if [ "$mode" = "serial" ]; then
+		echo "Compiling $sketch for $fqbn and uploading to $port"
+		arduino-cli compile --upload --port "$port" --fqbn "$fqbn" \
+			--build-property "compiler.cpp.extra_flags=-include $ota_header" \
+			--build-path "$stage/build" "$source"
+	else
+		echo "Compiling $sketch for $fqbn"
+		arduino-cli compile --fqbn "$fqbn" \
+			--build-property "compiler.cpp.extra_flags=-include $ota_header" \
+			--build-path "$stage/build" "$source"
+		bin="$stage/build/$sketch.ino.bin"
+		[ -f "$bin" ] || { echo "Compiled binary not found at $bin" >&2; return 1; }
+		echo "Uploading $sketch via OTA to $host:$ota_port"
+		python3 "$espota" -i "$host" -p "$ota_port" -a "$ota_password" -r -f "$bin"
+	fi
+
 	echo "Flashed $sketch."
 )
 

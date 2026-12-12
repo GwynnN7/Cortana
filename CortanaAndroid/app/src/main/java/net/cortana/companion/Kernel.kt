@@ -173,6 +173,12 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
         return JSONObject(request("ai", body.toString(), responseTimeout = 120000)).getString("reply")
     }
 
+    /** Posts a Messages-level update through the Kernel, which decides where it is delivered. */
+    fun publish(type: String, message: String) {
+        val body = JSONObject().put("type", type).put("message", message).put("level", "Messages")
+        request("notifications/incoming", body.toString())
+    }
+
     fun routes(): Map<String, Boolean> {
         val settings = org.json.JSONArray(request("settings"))
         return (0 until settings.length()).map(settings::getJSONObject)

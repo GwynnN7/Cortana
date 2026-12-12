@@ -46,4 +46,12 @@ class PhoneChargerSettingsTest {
         assertEquals(DesiredState.Off, charger.copy(offWhenStopped = true).desiredAt(50, stopped = true))
         assertEquals(DesiredState.On, charger.copy(offWhenStopped = true).desiredAt(10, stopped = true))
     }
+
+    @Test
+    fun notificationReasonNamesTheRuleThatSwitchedTheCharger() {
+        val unplug = charger.copy(offWhenStopped = true)
+        assertEquals("Battery is at 15%, below 20%", charger.reason(DesiredState.On, 15, false))
+        assertEquals("Battery reached 82%", charger.reason(DesiredState.Off, 82, false))
+        assertEquals("The phone was unplugged", unplug.reason(DesiredState.Off, 50, true))
+    }
 }

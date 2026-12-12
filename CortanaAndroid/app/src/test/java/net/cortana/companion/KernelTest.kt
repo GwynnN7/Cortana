@@ -31,6 +31,12 @@ class KernelTest {
     }
 
     @Test
+    fun chargerMessagesArePublishedThroughTheKernel() = withKernel { kernel, requests ->
+        kernel.publish("phone-charger", "Charger turned on")
+        assertEquals(listOf("POST /api/notifications/incoming"), requests.toList())
+    }
+
+    @Test
     fun lampAndSleepShortcutsUseStableIdsAndExplicitDesiredState() = withKernel { kernel, requests ->
         assertEquals("Updated", kernel.apply(ShortcutAction("lamp", DesiredState.On)))
         assertEquals("Updated", kernel.apply(ShortcutAction(null, DesiredState.Off)))
@@ -219,6 +225,7 @@ class KernelTest {
                           {"id":"air","version":"v3","source":"Warnings","timestamp":"2026-12-02T18:02:00+01:00","level":"Warning","message":"Open a window"}
                         ]}
                     """.trimIndent())
+                    "/api/notifications/incoming" -> exchange.reply(200, """{"message":"Sent"}""")
                     "/api/notifications/inbox/request/v2" -> exchange.reply(200, """{"message":"Dismissed"}""")
                     "/api/notifications/inbox/request/v2/chat" -> exchange.reply(200, """
                         {"conversation":"seeded","turns":[{"mine":false,"text":"The tests need your approval."}]}

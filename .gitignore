@@ -2,7 +2,6 @@
 .log
 .env
 secrets.h
-/CortanaEmbedded/ESP32Outputs/outputs.h
 
 bin
 obj
