@@ -1,6 +1,6 @@
 # Cortana requirements
 
-These requirements describe the intended architecture. The [developer guide](CortanaLib/Storage/docs/DEV.md) describes the current implementation and its verification workflow.
+These requirements describe the intended architecture. The [architecture guide](docs/architecture.md) describes the current implementation and its verification workflow.
 
 ## Shared library and Kernel boundary
 
@@ -43,4 +43,4 @@ These requirements describe the intended architecture. The [developer guide](Cor
 ## Stored state
 
 - Preserve existing configuration, user-edited rules, stable IDs, and retained history through upgrades. Seed missing defaults additively and use explicit migrations for legacy formats. Persist changes atomically where a partial write could corrupt saved state.
-- Keep daily summaries in History and out of personal recall. Preserve timestamp offsets and handle ambiguous legacy intervals and missing observations when calculating durations. [Storage and compatibility behavior](CortanaLib/Storage/docs/DEV.md#state-that-matters)
+- Keep daily summaries in History and out of personal recall. Preserve timestamp offsets and handle ambiguous legacy intervals and missing observations when calculating durations. [Storage and compatibility behavior](docs/architecture.md#behavior-to-preserve)

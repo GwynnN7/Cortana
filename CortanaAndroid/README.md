@@ -37,7 +37,7 @@ The phone stores the device selection and monitors its own battery in the backgr
 
 ## Build
 
-Use the Android Studio JDK and Android SDK already installed on the workstation. The project compiles with API 37 and targets API 36. Java 25.0.4.1 and Gradle 9.9.1 were used for the debug build. [Android build setup](../CortanaLib/Storage/docs/review.md#android-build-setup)
+Use the Android Studio JDK and Android SDK already installed on the workstation. The project compiles with API 37 and targets API 36. Java 25.0.4.1 and Gradle 9.9.1 were used for the debug build. Environment variables and the offline command: [Android setup](../docs/development.md#android).
 
 ```bash
 ./gradlew --version
