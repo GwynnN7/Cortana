@@ -31,7 +31,7 @@ The **Computer** tile requests Wake-on-LAN or an OS shutdown through the Kernel�
 
 ### Phone charger
 
-Under **Settings → Phone charger**, choose the Cortana device powering your charger. Enable **Turn on below**, **Turn off at or above**, or both and set their battery percentages. Save, then switch on **Phone charger**. The app checks the current battery level when monitoring starts, applies each action once per visit to its range, and retries failed requests while the battery stays there.
+Under **Settings → Phone charger**, choose the Cortana device powering your charger. Enable **Turn on below**, **Turn off at or above**, **Turn off when unplugged**, or any mix, and set the battery percentages. **Turn off when unplugged** switches the device off once the phone is unplugged, unless the battery is below the turn-on level. A phone's own charge limit does not trigger it, because the phone stays on cable power. Save, then switch on **Phone charger**. The app checks the current battery level when monitoring starts, applies each action once per visit to its range, and retries failed requests while the battery stays there.
 
 The phone stores the device selection and monitors its own battery in the background. The charger picker uses the same device choices and switch commands as Quick Settings.
 

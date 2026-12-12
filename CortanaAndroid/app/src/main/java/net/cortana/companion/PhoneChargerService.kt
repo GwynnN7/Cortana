@@ -32,6 +32,8 @@ class PhoneChargerService : Service() {
     private val notices by lazy { getSystemService(NotificationManager::class.java) }
     private val settings = MutableStateFlow(PhoneChargerSettings())
     private val battery = MutableStateFlow<Int?>(null)
+    private val stopped = MutableStateFlow(false)
+    private var wasPlugged: Boolean? = null
     private var listening = false
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = readBattery(intent)
@@ -62,7 +64,7 @@ class PhoneChargerService : Service() {
                 return@launch
             }
             val kernel = Kernel(pairing, commandTimeout = true)
-            combine(settings, battery) { config, percent -> config to config.desiredAt(percent) }
+            combine(settings, battery, stopped) { config, percent, ended -> config to config.desiredAt(percent, ended) }
                 .distinctUntilChanged().collectLatest { (config, desired) ->
                     val device = config.deviceId
                     if (device == null || desired == null) {
@@ -98,6 +100,10 @@ class PhoneChargerService : Service() {
         if (intent.action != Intent.ACTION_BATTERY_CHANGED) return
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
+        // A charge limit keeps the phone on cable power, so only unplugging counts as charging having stopped
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        if (plugged) stopped.value = false else if (wasPlugged == true) stopped.value = true
+        wasPlugged = plugged
         battery.value = if (scale > 0 && level in 0..scale) (100L * level / scale).toInt() else null
     }
 

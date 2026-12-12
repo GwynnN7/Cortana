@@ -63,6 +63,7 @@ internal fun PhoneChargerSection(
             Text(selected?.label ?: config.deviceName)
             config.onBelow?.let { Text("Turn on below $it%", color = CompanionPalette.Muted) }
             config.offAt?.let { Text("Turn off at $it% or higher", color = CompanionPalette.Muted) }
+            if (config.offWhenStopped) Text("Turn off when unplugged", color = CompanionPalette.Muted)
             if (unavailable == null && selected == null) Text("The selected device is unavailable.", color = CompanionPalette.Muted)
         } else if (unavailable == null) {
             Text("Choose a charger device and set battery thresholds.", color = CompanionPalette.Muted)
@@ -90,13 +91,14 @@ private fun ChargerEditor(
     var choosing by remember { mutableStateOf(false) }
     var turnOn by rememberSaveable { mutableStateOf(config.onBelow != null) }
     var turnOff by rememberSaveable { mutableStateOf(config.offAt != null) }
+    var whenStopped by rememberSaveable { mutableStateOf(config.offWhenStopped) }
     var below by rememberSaveable { mutableStateOf((config.onBelow ?: 20).toString()) }
     var cutoff by rememberSaveable { mutableStateOf((config.offAt ?: 80).toString()) }
     val device = choices.firstOrNull { it.deviceId == deviceId }
     val onBelow = below.toIntOrNull()?.takeIf { turnOn && it in 1..100 }
     val offAt = cutoff.toIntOrNull()?.takeIf { turnOff && it in 0..100 }
     val updated = config.copy(deviceId = deviceId, deviceName = device?.label ?: config.deviceName,
-        onBelow = onBelow, offAt = offAt)
+        onBelow = onBelow, offAt = offAt, offWhenStopped = whenStopped)
 
     AlertDialog(
         onDismissRequest = close,
@@ -119,7 +121,14 @@ private fun ChargerEditor(
                 unavailable?.let { Text(it) }
                 ChargerThreshold("Turn on below", turnOn, { turnOn = it }, below, { below = it }, "1–100", onBelow == null)
                 ChargerThreshold("Turn off at or above", turnOff, { turnOff = it }, cutoff, { cutoff = it }, "0–100", offAt == null)
-                if (!turnOn && !turnOff) Text("Enable at least one threshold.", color = MaterialTheme.colorScheme.error)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Turn off when unplugged", Modifier.weight(1f))
+                    Switch(whenStopped, { whenStopped = it },
+                        modifier = Modifier.semantics { contentDescription = "Turn off when unplugged" })
+                }
+                if (whenStopped) Text("Turn off when the phone is unplugged. A charge limit keeps the charger on.",
+                    color = CompanionPalette.Muted)
+                if (!turnOn && !turnOff && !whenStopped) Text("Enable at least one rule.", color = MaterialTheme.colorScheme.error)
                 if (onBelow != null && offAt != null && onBelow > offAt)
                     Text("The turn-on threshold must be at or below the turn-off threshold.", color = MaterialTheme.colorScheme.error)
             }

@@ -258,6 +258,7 @@ a:hover:not(.pill-link) { color: var(--accent-strong); }
 .card.is-partial { border-color: rgba(216, 164, 92, 0.5); box-shadow: 0 0 0 1px rgba(216, 164, 92, 0.14); }
 .card.is-partial .device-state { color: #d8a45c; }
 .card.is-off .device-state { color: var(--text-dim); }
+.device-offline { opacity: 0.4; filter: grayscale(0.5); }
 
 .note { font-size: 0.76rem; color: var(--text-dim); }
 

@@ -1,19 +1,19 @@
 @inject CortanaState State
 
-<article class="card device-card @(View.Partial ? "is-partial" : View.State == PowerState.On ? "is-on" : "is-off")">
+<article class="card device-card @(View.Offline ? "device-offline" : "") @(View.Partial ? "is-partial" : View.State == PowerState.On ? "is-on" : "is-off")">
     <header>
         <span class="device-icon" aria-hidden="true">@View.Icon</span>
         <div>
             <h3>@View.Name</h3>
-            <p class="device-state">@(View.StatusDetail ?? (View.Uncertain ? "Output state uncertain" : View.Partial ? "Partly on" : View.State.ToString()))</p>
+            <p class="device-state">@(View.StatusDetail ?? (View.Uncertain && !View.Offline ? "Output state uncertain" : View.Partial ? "Partly on" : View.State.ToString()))</p>
         </div>
     </header>
 
     <div class="btn-row">
-        <button class="btn btn-on" disabled="@(_busy || UnknownPulse || View.PulsePending)" @onclick="() => Switch(SwitchAction.On)">On</button>
-        <button class="btn btn-off" disabled="@(_busy || UnknownPulse || View.PulsePending)" @onclick="() => Switch(SwitchAction.Off)">Off</button>
+        <button class="btn btn-on" disabled="@(_busy || View.Offline || UnknownPulse || View.PulsePending)" @onclick="() => Switch(SwitchAction.On)">On</button>
+        <button class="btn btn-off" disabled="@(_busy || View.Offline || UnknownPulse || View.PulsePending)" @onclick="() => Switch(SwitchAction.Off)">Off</button>
     </div>
-    <button class="btn btn-block" disabled="@(_busy || View.PulsePending)" @onclick="() => Switch(SwitchAction.Toggle)">@(View.Pulse ? "Press" : "Toggle")</button>
+    <button class="btn btn-block" disabled="@(_busy || View.Offline || View.PulsePending)" @onclick="() => Switch(SwitchAction.Toggle)">@(View.Pulse ? "Press" : "Toggle")</button>
 </article>
 
 @code {

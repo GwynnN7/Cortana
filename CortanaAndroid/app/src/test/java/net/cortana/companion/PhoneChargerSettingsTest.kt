@@ -35,4 +35,15 @@ class PhoneChargerSettingsTest {
         assertNull(charger.desiredAt(-1))
         assertNull(charger.desiredAt(101))
     }
+
+    @Test
+    fun unpluggingTurnsOffOnlyWhenEnabledAndNotLow() {
+        val stopOnly = charger.copy(onBelow = null, offAt = null, offWhenStopped = true)
+        assertEquals(DesiredState.Off, stopOnly.desiredAt(50, stopped = true))
+        assertEquals(DesiredState.Off, stopOnly.desiredAt(null, stopped = true))
+        assertNull(stopOnly.desiredAt(50))
+        assertNull(charger.copy(offWhenStopped = false).desiredAt(50, stopped = true))
+        assertEquals(DesiredState.Off, charger.copy(offWhenStopped = true).desiredAt(50, stopped = true))
+        assertEquals(DesiredState.On, charger.copy(offWhenStopped = true).desiredAt(10, stopped = true))
+    }
 }

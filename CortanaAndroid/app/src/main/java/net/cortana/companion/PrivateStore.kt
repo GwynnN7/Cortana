@@ -83,12 +83,14 @@ internal class PrivateStore(context: Context) {
             deviceName = saved.optString("name"),
             onBelow = saved.optInt("onBelow", -1).takeIf { it in 1..100 },
             offAt = saved.optInt("offAt", saved.optInt("offAbove", -1)).takeIf { it in 0..100 },
+            offWhenStopped = saved.optBoolean("offWhenStopped"),
         )
     }
 
     fun setPhoneCharger(settings: PhoneChargerSettings) {
         val saved = JSONObject().put("enabled", settings.enabled).put("device", settings.deviceId)
             .put("name", settings.deviceName).put("onBelow", settings.onBelow).put("offAt", settings.offAt)
+            .put("offWhenStopped", settings.offWhenStopped)
         preferences.edit().putString("phone-charger", saved.toString()).apply()
     }
 

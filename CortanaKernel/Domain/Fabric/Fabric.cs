@@ -577,6 +577,18 @@ public sealed class Fabric
 					&& source.Kind == SourceKind.Station && !_seen.ContainsKey(source.Id)), null);
 	}
 
+	/// True when an output board is disconnected but its last known state is still held, so a client can show it dimmed
+	private bool ShowsLastKnown(VirtualDevice device)
+	{
+		if (device.StatusSensor is not null) return false;
+		if (!device.Channels.Any(channel => _sources.TryGetValue(channel.Source, out SourceDescriptor? source)
+			&& source.Kind == SourceKind.Station && !_seen.ContainsKey(source.Id))) return false;
+
+		return device.Pulse
+			? _states.ContainsKey(PulseKey(device.Id)) || _pulsingEstimates.ContainsKey(PulseKey(device.Id))
+			: Keys(device.Id).All(_states.ContainsKey);
+	}
+
 	private static string PulseKey(string id) => $"pulse/{id}";
 	private static string ReleaseKey(string output) => $"pulse-release/{output}";
 
@@ -755,7 +767,7 @@ public sealed class Fabric
 					return new DeviceView(device.Id, device.Name,
 						state == PowerState.On || device.IconOff.Length == 0 ? device.IconOn : device.IconOff,
 						device.Channels[0].Source, state, null, !device.Pulse && Divided(device.Id),
-						uncertain, !device.Pulse, device.Pulse, detail);
+						uncertain, !device.Pulse, device.Pulse, detail, Offline: ShowsLastKnown(device));
 				})
 			];
 		}
