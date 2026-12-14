@@ -207,9 +207,12 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
         receive: (Alert) -> Unit,
         receiveStatus: ((StatusNotification) -> Unit)? = null,
         connected: () -> Unit = {},
+        onAbortHandle: (((() -> Unit)?)) -> Unit = {},
     ) {
-        val route = "events/notifications?channel=Android" + if (receiveStatus == null) "" else "&status=true"
+        val route = "events/notifications?channel=Android" +
+            if (receiveStatus == null) "" else "&status=true&heartbeat=$SSE_HEARTBEAT_SECONDS"
         val connection = connect(route, "text/event-stream")
+        onAbortHandle { runCatching { connection.disconnect() } }
         try {
             ensureSuccess(connection)
             connected()
@@ -236,6 +239,7 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
                 }
             }
         } finally {
+            onAbortHandle(null)
             connection.disconnect()
         }
     }
@@ -245,6 +249,7 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
         maxBytes: Int = 1024 * 1024, responseTimeout: Int? = null,
     ): String {
         val connection = connect(path, "application/json", responseTimeout)
+        var disconnect = true
         try {
             connection.requestMethod = method
             if (payload != null) {
@@ -255,9 +260,12 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
                 connection.outputStream.use { it.write(bytes) }
             }
             ensureSuccess(connection)
-            return connection.inputStream.use { it.readBounded(maxBytes) }
+            // Closing the drained stream without disconnect() lets Android reuse the TCP/TLS connection.
+            val body = connection.inputStream.use { it.readBounded(maxBytes) }
+            disconnect = false
+            return body
         } finally {
-            connection.disconnect()
+            if (disconnect) connection.disconnect()
         }
     }
 
@@ -266,7 +274,7 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
             instanceFollowRedirects = false
             connectTimeout = if (commandTimeout) 1500 else 5000
             readTimeout = responseTimeout ?: when {
-                accept == "text/event-stream" -> 25000
+                accept == "text/event-stream" -> SSE_READ_TIMEOUT_MILLIS
                 commandTimeout -> 3000
                 else -> 7000
             }
@@ -275,6 +283,11 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
             setRequestProperty("X-Api-Key", config.key)
             setRequestProperty("X-Cortana-Surface", "Android")
         }
+
+    companion object {
+        const val SSE_HEARTBEAT_SECONDS = 90
+        const val SSE_READ_TIMEOUT_MILLIS = 105_000
+    }
 
     private fun ensureSuccess(connection: HttpURLConnection) {
         val code = connection.responseCode

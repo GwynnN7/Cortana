@@ -63,10 +63,7 @@ abstract class ControlTile internal constructor(private val slot: TileSlot) : Ti
                 if (target == null) throw KernelFailure("Choose an action in Cortana")
                 if (toggle && target != displayed) return@launch
                 if (toggle) Controls.toggle(this@ControlTile, target)
-                val result = withContext(Dispatchers.IO) {
-                    val config = store.pairing() ?: throw KernelFailure("Pair the companion first")
-                    Controls.state(Kernel(config).status(), target)
-                }
+                val result = Controls.state(Controls.status(this@ControlTile, fresh = toggle), target)
                 if (listening) qsTile?.apply {
                     icon = Icon.createWithResource(this@ControlTile, target.icon)
                     label = result.first

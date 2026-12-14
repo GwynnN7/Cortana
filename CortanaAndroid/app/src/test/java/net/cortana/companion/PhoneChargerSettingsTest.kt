@@ -54,4 +54,23 @@ class PhoneChargerSettingsTest {
         assertEquals("Battery reached 82%", charger.reason(DesiredState.Off, 82, false))
         assertEquals("The phone was unplugged", unplug.reason(DesiredState.Off, 50, true))
     }
+
+    @Test
+    fun batteryLevelBroadcastsAreOnlyNeededWhenThresholdsRequireThem() {
+        val cutoffOnly = charger.copy(onBelow = null, offAt = 80, offWhenStopped = false)
+        val unplugOnly = charger.copy(onBelow = null, offAt = null, offWhenStopped = true)
+
+        assertEquals(true, charger.needsBatteryLevel(plugged = false))
+        assertEquals(true, charger.needsBatteryLevel(plugged = true))
+
+        assertEquals(false, cutoffOnly.needsBatteryLevel(plugged = false))
+        assertEquals(true, cutoffOnly.needsBatteryLevel(plugged = true))
+        assertEquals(true, cutoffOnly.needsBatteryLevel(plugged = null))
+
+        assertEquals(false, unplugOnly.needsBatteryLevel(plugged = false))
+        assertEquals(false, unplugOnly.needsBatteryLevel(plugged = true))
+        assertEquals(false, unplugOnly.needsBatteryLevel(plugged = null))
+
+        assertEquals(false, charger.copy(enabled = false).needsBatteryLevel(plugged = true))
+    }
 }

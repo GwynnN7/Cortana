@@ -18,12 +18,22 @@ internal class PrivateStore(context: Context) {
 
     fun pairing(): Pairing? {
         val encoded = preferences.getString("pairing", null) ?: return null
+        synchronized(pairingCacheLock) {
+            if (encoded == cachedPairingEncoded) return cachedPairing
+        }
         val bytes = Base64.decode(encoded, Base64.NO_WRAP)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
         val data = JSONObject(cipher.doFinal(bytes, 12, bytes.size - 12).toString(Charsets.UTF_8))
-        return Pairing.parse(data.getString("url"), data.getString("key"))
+        val parsed = Pairing.parse(data.getString("url"), data.getString("key"))
+        synchronized(pairingCacheLock) {
+            cachedPairingEncoded = encoded
+            cachedPairing = parsed
+        }
+        return parsed
     }
+
+    fun hasPairing(): Boolean = preferences.contains("pairing")
 
     fun save(pairing: Pairing) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -31,6 +41,17 @@ internal class PrivateStore(context: Context) {
         val content = JSONObject().put("url", pairing.base).put("key", pairing.key).toString()
         val encoded = Base64.encodeToString(cipher.iv + cipher.doFinal(content.toByteArray()), Base64.NO_WRAP)
         check(preferences.edit().putString("pairing", encoded).commit()) { "Could not save pairing." }
+        synchronized(pairingCacheLock) {
+            cachedPairingEncoded = encoded
+            cachedPairing = pairing
+        }
+    }
+
+    fun statusAlertsEnabled(): Boolean = preferences.getBoolean(STATUS_ALERTS_ENABLED, false)
+
+    fun setStatusAlertsEnabled(enabled: Boolean) {
+        if (preferences.contains(STATUS_ALERTS_ENABLED) && preferences.getBoolean(STATUS_ALERTS_ENABLED, false) == enabled) return
+        preferences.edit().putBoolean(STATUS_ALERTS_ENABLED, enabled).apply()
     }
 
     fun dashboard(): String? = preferences.getString("dashboard", null)
@@ -145,6 +166,10 @@ internal class PrivateStore(context: Context) {
 
     fun forget() {
         // Clearing the app's configuration also makes existing launcher shortcuts inert.
+        synchronized(pairingCacheLock) {
+            cachedPairingEncoded = null
+            cachedPairing = null
+        }
         preferences.edit().clear().apply()
     }
 
@@ -172,6 +197,10 @@ internal class PrivateStore(context: Context) {
     private companion object {
         const val ALERT_PLACEMENT = "alert-placement"
         const val NOTIFICATION_ACTIONS = "notification-actions"
+        const val STATUS_ALERTS_ENABLED = "status-alerts-enabled"
+        val pairingCacheLock = Any()
+        var cachedPairingEncoded: String? = null
+        var cachedPairing: Pairing? = null
     }
 }
 

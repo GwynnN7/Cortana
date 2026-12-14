@@ -115,7 +115,7 @@ class KernelTest {
         val events = mutableListOf<String>()
         kernel.alerts({ true }, { events.add(it.message) }, { events.add(it.line) })
         assertEquals(listOf("Coding · 🖥💡♪ · 💠 21°C", "Temperature warning"), events)
-        assertEquals(listOf("GET /api/events/notifications?channel=Android&status=true"), requests.toList())
+        assertEquals(listOf("GET /api/events/notifications?channel=Android&status=true&heartbeat=${Kernel.SSE_HEARTBEAT_SECONDS}"), requests.toList())
     }
 
     @Test

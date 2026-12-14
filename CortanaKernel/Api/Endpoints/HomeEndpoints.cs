@@ -12,6 +12,7 @@ public sealed record KernelStatus(string Status, IReadOnlyList<ModuleStatus> Mod
 public static class HomeEndpoints
 {
 	private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(20);
+	private static readonly TimeSpan MaxAndroidHeartbeat = TimeSpan.FromSeconds(105);
 	private static readonly TimeSpan Coalesce = TimeSpan.FromMilliseconds(120);
 
 	public static void MapHomeEndpoints(this IEndpointRouteBuilder app)
@@ -66,13 +67,13 @@ public static class HomeEndpoints
 	}
 
 	private static async Task StreamNotifications(HttpContext context, StateBroadcaster broadcaster, Lazy<PushService> statusService,
-		KernelModules modules, string? channel, bool? status, CancellationToken token)
+		KernelModules modules, string? channel, bool? status, int? heartbeat, CancellationToken token)
 	{
 		if (!Enum.TryParse(channel, true, out NotificationChannel target)) target = NotificationChannel.Web;
 
 		if (target == NotificationChannel.Android && status == true)
 		{
-			await StreamAndroid(context, broadcaster, statusService.Value.ReadAndroidStatus, token);
+			await StreamAndroid(context, broadcaster, statusService.Value.ReadAndroidStatus, token, AndroidHeartbeat(heartbeat));
 			return;
 		}
 
@@ -94,9 +95,9 @@ public static class HomeEndpoints
 			NotificationEnvelope envelope;
 			try
 			{
-				using var heartbeat = CancellationTokenSource.CreateLinkedTokenSource(token);
-				heartbeat.CancelAfter(Heartbeat);
-				envelope = await subscription.Reader.ReadAsync(heartbeat.Token);
+				using var heartbeatTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+				heartbeatTimeout.CancelAfter(Heartbeat);
+				envelope = await subscription.Reader.ReadAsync(heartbeatTimeout.Token);
 			}
 			catch (OperationCanceledException) when (!token.IsCancellationRequested)
 			{
@@ -113,9 +114,14 @@ public static class HomeEndpoints
 		}
 	}
 
+	internal static TimeSpan AndroidHeartbeat(int? seconds) => seconds is { } value
+		? TimeSpan.FromSeconds(Math.Clamp(value, (int)Heartbeat.TotalSeconds, (int)MaxAndroidHeartbeat.TotalSeconds))
+		: Heartbeat;
+
 	internal static async Task StreamAndroid(HttpContext context, StateBroadcaster broadcaster,
-		Func<AndroidStatus> readStatus, CancellationToken token)
+		Func<AndroidStatus> readStatus, CancellationToken token, TimeSpan? heartbeat = null)
 	{
+		TimeSpan interval = heartbeat ?? Heartbeat;
 		Prepare(context);
 		using var changes = broadcaster.SubscribeState();
 		using var alerts = broadcaster.SubscribeNotifications(NotificationChannel.Android, changes.Signal);
@@ -136,7 +142,7 @@ public static class HomeEndpoints
 				displayed = current;
 				lastSent = System.Diagnostics.Stopwatch.GetTimestamp();
 			}
-			else if (System.Diagnostics.Stopwatch.GetElapsedTime(lastSent) >= Heartbeat)
+			else if (System.Diagnostics.Stopwatch.GetElapsedTime(lastSent) >= interval)
 			{
 				await context.Response.WriteAsync(": heartbeat\n\n", token);
 				await context.Response.Body.FlushAsync(token);
@@ -148,7 +154,7 @@ public static class HomeEndpoints
 				await Send(context, "notification", alert, token);
 
 			if (alerts.Reader.TryPeek(out _)) continue;
-			TimeSpan untilHeartbeat = Heartbeat - System.Diagnostics.Stopwatch.GetElapsedTime(lastSent);
+			TimeSpan untilHeartbeat = interval - System.Diagnostics.Stopwatch.GetElapsedTime(lastSent);
 			using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
 			wait.CancelAfter(untilHeartbeat > TimeSpan.Zero ? untilHeartbeat : TimeSpan.Zero);
 			try

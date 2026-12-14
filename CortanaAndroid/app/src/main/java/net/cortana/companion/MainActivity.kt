@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (model.pairing != null && store.phoneCharger().active) PhoneChargerService.sync(this, enabled = true)
+        if (model.pairing != null) StatusService.sync(this, nudge = true)
     }
 
     private fun handleInboxIntent(intent: Intent) {
@@ -129,13 +129,21 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Screen() {
         val pairing = model.pairing
-        LaunchedEffect(pairing) {
+        var section by rememberSaveable { mutableStateOf(Section.Home) }
+        var inboxLevel by rememberSaveable { mutableStateOf<InboxLevel?>(null) }
+        val homeScroll = rememberScrollState()
+
+        LaunchedEffect(pairing, section) {
             if (pairing == null) return@LaunchedEffect
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     while (isActive) {
                         model.refresh()
-                        delay(15000)
+                        delay(when {
+                            section == Section.Settings -> 30_000L
+                            model.status == null -> 15_000L
+                            else -> 60_000L
+                        })
                     }
                 }
             }
@@ -143,15 +151,12 @@ class MainActivity : ComponentActivity() {
 
         LaunchedEffect(pairing, model.status?.androidAlerts) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                if (model.status?.androidAlerts == true && canNotify()) showStatus()
-                else if (pairing == null || model.status?.androidAlerts == false)
-                    stopService(Intent(this@MainActivity, StatusService::class.java))
+                val alerts = model.status?.androidAlerts
+                if (alerts != null) store.setStatusAlertsEnabled(alerts)
+                if (pairing == null || alerts != null) StatusService.sync(this@MainActivity)
             }
         }
 
-        var section by rememberSaveable { mutableStateOf(Section.Home) }
-        var inboxLevel by rememberSaveable { mutableStateOf<InboxLevel?>(null) }
-        val homeScroll = rememberScrollState()
         LaunchedEffect(pairing, inboxIntent) {
             chatModel.connect(pairing)
             val request = inboxIntent
@@ -170,7 +175,7 @@ class MainActivity : ComponentActivity() {
                 launch {
                     while (isActive) {
                         chatModel.refresh()
-                        delay(10000)
+                        delay(if (InboxUpdates.streaming.value && chatModel.current == null) 60_000L else 15_000L)
                     }
                 }
                 launch { InboxUpdates.changedInService.collect { chatModel.refresh() } }
@@ -293,7 +298,7 @@ class MainActivity : ComponentActivity() {
         NotificationActionSettings(store, model.status)
         PhoneChargerSection(store, model.status) { settings ->
             store.setPhoneCharger(settings)
-            PhoneChargerService.sync(this, settings.active)
+            StatusService.sync(this)
         }
         NotificationRouting(chatModel, model::refresh)
         var editLink by rememberSaveable { mutableStateOf(false) }
@@ -344,7 +349,7 @@ class MainActivity : ComponentActivity() {
                 TextButton(onClick = {
                     model.forget()
                     if (model.pairing == null) {
-                        PhoneChargerService.sync(this, enabled = false)
+                        StatusService.sync(this)
                         dashboardOverride = null
                         notices.cancelAll()
                         onForget()
@@ -425,8 +430,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun canNotify(): Boolean = notices.areNotificationsEnabled() &&
-        (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+    private fun canNotify(): Boolean = StatusService.canNotify(this)
 
     private fun requestStatus() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -436,8 +440,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showStatus() {
-        if (model.status?.androidAlerts == true)
-            startForegroundService(Intent(this, StatusService::class.java))
+        if (model.status?.androidAlerts == true) {
+            store.setStatusAlertsEnabled(true)
+            StatusService.sync(this)
+        }
     }
 
 }

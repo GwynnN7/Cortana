@@ -15,6 +15,10 @@ internal data class PhoneChargerSettings(
     val configured: Boolean get() = !deviceId.isNullOrBlank() && validRules
     val active: Boolean get() = enabled && configured
 
+    /** Whether continuous battery-percentage broadcasts are needed right now. */
+    fun needsBatteryLevel(plugged: Boolean?): Boolean =
+        active && (onBelow != null || (offAt != null && plugged != false))
+
     // The phone was unplugged and has not been plugged in again
     /// A battery below the turn-on level still wins, so the charger is not cut off from a phone that needs it.
     fun desiredAt(percent: Int?, stopped: Boolean = false): DesiredState? {

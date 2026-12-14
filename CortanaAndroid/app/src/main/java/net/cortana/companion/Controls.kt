@@ -4,12 +4,14 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal data class ControlTarget(val label: String, val deviceId: String?, val icon: Int, val automation: Boolean = false) {
@@ -67,8 +69,33 @@ internal enum class TileIcon(val label: String, val drawable: Int) {
 }
 
 internal object Controls {
+    private const val STATUS_CACHE_MILLIS = 1_500L
     private val switching = Mutex()
+    private val statusFetch = Mutex()
+    private var cachedStatus: CompanionStatus? = null
+    private var cachedStatusAt = 0L
     val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Coalesces simultaneous Quick Settings tile refreshes into one Kernel snapshot request. */
+    suspend fun status(context: Context, fresh: Boolean = false): CompanionStatus {
+        if (!fresh) {
+            val cached = cachedStatus
+            if (cached != null && SystemClock.elapsedRealtime() - cachedStatusAt < STATUS_CACHE_MILLIS) return cached
+        }
+        return statusFetch.withLock {
+            if (!fresh) {
+                val cached = cachedStatus
+                if (cached != null && SystemClock.elapsedRealtime() - cachedStatusAt < STATUS_CACHE_MILLIS) return cached
+            }
+            withContext(Dispatchers.IO) {
+                val pairing = PrivateStore(context).pairing() ?: throw KernelFailure("Pair the companion first")
+                Kernel(pairing).status()
+            }.also {
+                cachedStatus = it
+                cachedStatusAt = SystemClock.elapsedRealtime()
+            }
+        }
+    }
 
     fun state(current: CompanionStatus, target: ControlTarget): Pair<String, Boolean> {
         if (target.automation) {
@@ -97,6 +124,7 @@ internal object Controls {
                 kernel.apply(ShortcutAction(target.deviceId, if (on) DesiredState.Off else DesiredState.On, target.automation))
             }
         } finally {
+            cachedStatus = null
             switching.unlock()
             changed.tryEmit(Unit)
         }

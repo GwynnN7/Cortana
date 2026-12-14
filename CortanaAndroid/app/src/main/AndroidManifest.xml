@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
@@ -26,11 +27,7 @@
         android:usesCleartextTraffic="true">
         <service android:name=".StatusService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-enabled ongoing home status notification and alerts over a private Kernel connection"/>
-        </service>
-        <service android:name=".PhoneChargerService" android:exported="false" android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-enabled battery monitoring to turn a configured phone charger on and off at battery thresholds"/>
+                android:value="User-enabled ongoing home status notification, alerts, and battery monitoring for phone charger automation over a private Kernel connection"/>
         </service>
         <service android:name=".SleepTile" android:label="Sleep" android:icon="@drawable/ic_control_sleep"
             android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
