@@ -66,7 +66,13 @@
                                 <div class="kiosk-sensor-row">
                                     <span class="kiosk-orb kiosk-sensor-orb @ThermalClass(view)" aria-hidden="true">@view.Icon</span>
                                     <div class="kiosk-sensor-body">
-                                        <strong class="kiosk-sensor-value">@Reading(view)</strong>
+                                        <strong class="kiosk-sensor-value">
+                                            <span>@ReadingValue(view)</span>
+                                            @if (ReadingUnit(view) is { } unit)
+                                            {
+                                                <span class="kiosk-sensor-unit">@unit</span>
+                                            }
+                                        </strong>
                                         <span class="kiosk-sensor-label">@view.Name</span>
                                     </div>
                                 </div>
@@ -881,13 +887,20 @@
         return "";
     }
 
-    private static string Reading(SensorView view)
+    private static string ReadingValue(SensorView view)
     {
         if (!view.Available || view.Value.Length == 0) return "—";
 
         return view.Value is "true" or "false"
             ? view.Value == "true" ? "On" : "Off"
-            : $"{view.Value}{view.Unit}";
+            : view.Value;
+    }
+
+    private static string? ReadingUnit(SensorView view)
+    {
+        if (!view.Available || view.Value.Length == 0 || view.Value is "true" or "false") return null;
+        string unit = view.Unit.Trim();
+        return unit.Length > 0 ? unit : null;
     }
 
     private static double Percent(SensorView view)

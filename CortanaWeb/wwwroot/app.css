@@ -1568,12 +1568,24 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 }
 
 .kiosk-sensor-value {
-    font-size: 1.48rem;
+    display: flex;
+    align-items: baseline;
+    gap: 0.16rem;
+    font-size: 1.52rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
-    line-height: 1.1;
-    overflow-wrap: anywhere;
+    line-height: 1.05;
+    min-width: 0;
+}
+
+.kiosk-sensor-unit {
+    font-size: 0.76rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    letter-spacing: 0;
+    line-height: 1;
+    white-space: nowrap;
 }
 
 .kiosk-sensor-label {
