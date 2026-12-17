@@ -17,7 +17,7 @@ flowchart LR
 |---|---|
 | Use Cortana | Open the dashboard for devices, sensors, hardware setup and chat. `cortana status` shows the whole house, `cortana pc` the desktop. |
 | Ask a question | `cortana ask "Why is the lamp on?"` for one shot, `cortana chat` for a conversation. |
-| Build locally | Install the .NET 10 SDK and run `dotnet build Cortana.slnx`. See [development](docs/development.md). |
+| Build locally | Install the .NET 11 SDK and run `dotnet build Cortana.slnx`. See [development](docs/development.md). |
 | Understand the design | [Requirements](REQUIREMENTS.md) → [architecture](docs/architecture.md) → [source map](docs/source-map.md) |
 | Deploy or roll out | [Operations](docs/operations.md) |
 | Pick work | [Roadmap](docs/roadmap.md) (committed) and [ideas](docs/ideas.md) (speculative) |

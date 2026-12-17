@@ -353,7 +353,7 @@ else
             <legend>Outputs</legend>
             <div class="hardware-fields">
                 <label>Output mode
-                    <select @bind:get="@(_pulse ? "pulse" : "switch")" @bind:set="@((string mode) => _pulse = mode == "pulse")"
+                    <select @bind:get="@(_pulse ? "pulse" : "switch")" @bind:set="@((string? mode) => _pulse = mode == "pulse")"
                             aria-describedby="device-output-help">
                         <option value="switch">Switch</option>
                         <option value="pulse">Pulse</option>

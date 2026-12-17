@@ -40,6 +40,6 @@ Read the matching `SKILL.md` before editing the affected behavior. Read both whe
 
 ## Verification
 
-- Follow `.editorconfig` and the conventions of adjacent code. Build the tracked .NET solution with `dotnet build Cortana.slnx` using the .NET 10 SDK. For Android, use the [Android setup](docs/development.md#android).
+- Follow `.editorconfig` and the conventions of adjacent code. Build the tracked .NET solution with `dotnet build Cortana.slnx` using the .NET 11 SDK. For Android, use the [Android setup](docs/development.md#android).
 - Prefer loopback peers, fake outputs and temporary state for network, persistence and automation checks. The ignored `Cortana.Tests` harness exists only in some checkouts. Run it as described in [development](docs/development.md#run-the-tests).
 - Keep local `.env`, firmware `secrets.h` and live state out of commits and fixtures. The Kernel can restore relay outputs at startup. Run Pi deployment, firmware flashing and live device actions only when the task authorizes them.

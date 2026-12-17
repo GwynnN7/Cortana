@@ -72,7 +72,10 @@
         {
             _deliveryAtLastRender = DeliveryEnabled;
             if (!DeliveryEnabled && State.Online)
-                await Js.InvokeVoidAsync("cortanaPush.clear");
+            {
+                try { await Js.InvokeVoidAsync("cortanaPush.clear"); }
+                catch (JSException) { }
+            }
         }
         if (!firstRender) return;
 
@@ -100,34 +103,38 @@
         StateHasChanged();
     }
 
-    private async Task ToggleVibrate() => await Preference(async () =>
+    private Task ToggleVibrate()
     {
         _vibrate = !_vibrate;
-        await Js.InvokeVoidAsync("cortanaNotify.setVibrate", _vibrate);
-    });
+        return Preference("cortanaNotify.setVibrate", _vibrate);
+    }
 
-    private async Task OnAlertsOnly(ChangeEventArgs args) => await Preference(async () =>
+    private Task OnAlertsOnly(ChangeEventArgs args)
     {
         _alertsOnly = args.Value is true;
-        await Js.InvokeVoidAsync("cortanaNotify.setAlertsOnly", _alertsOnly);
-    });
+        return Preference("cortanaNotify.setAlertsOnly", _alertsOnly);
+    }
 
-    private async Task OnSource(NotificationSource source, ChangeEventArgs args) => await Preference(async () =>
+    private Task OnSource(NotificationSource source, ChangeEventArgs args)
     {
-        if (_sources.Count == 1 && _sources.Contains(source) && args.Value is not true) return;
+        if (_sources.Count == 1 && _sources.Contains(source) && args.Value is not true) return Task.CompletedTask;
         if (args.Value is true) _sources.Add(source);
         else _sources.Remove(source);
 
-        await Js.InvokeVoidAsync("cortanaNotify.setSources", _sources.Select(entry => entry.ToString()).ToArray());
-    });
+        return Preference("cortanaNotify.setSources", _sources.Select(entry => entry.ToString()).ToArray());
+    }
 
-    private async Task Preference(Func<Task> change)
+    private async Task Preference(string identifier, object value)
     {
         _busy = true;
         try
         {
-            await change();
-            await Resubscribe();
+            await Js.InvokeVoidAsync(identifier, value);
+            if (_notify)
+            {
+                var device = await Js.InvokeAsync<PushDeviceRequest?>("cortanaPush.subscribe", (await State.PushKey()).Trim());
+                if (device != null) _message = (await State.PushSubscribe(Describe(device))).Match(result => result, error => error);
+            }
         }
         catch (JSException)
         {
@@ -136,14 +143,6 @@
         {
             _busy = false;
         }
-    }
-
-    private async Task Resubscribe()
-    {
-        if (!_notify) return;
-
-        var device = await Js.InvokeAsync<PushDeviceRequest?>("cortanaPush.subscribe", (await State.PushKey()).Trim());
-        if (device != null) _message = (await State.PushSubscribe(Describe(device))).Match(value => value, error => error);
     }
 
     private PushDeviceRequest Describe(PushDeviceRequest device) => device with

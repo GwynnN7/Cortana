@@ -4,7 +4,7 @@ Build, test and verify a change. Read [architecture](architecture.md) first for 
 
 ## Build
 
-Needs the .NET 10 SDK. After restoring packages:
+Needs the .NET 11 SDK. After restoring packages:
 
 ```bash
 dotnet build Cortana.slnx --no-restore -m:1 -nr:false -p:UseSharedCompilation=false

@@ -8,7 +8,7 @@
     {
         <header class="section-head">
             <h2>Cortana</h2>
-            <button class="btn btn-ghost" disabled="@(_busy || _turns.Count == 0)" @onclick="ClearAsync">New chat</button>
+            <button class="btn btn-ghost" disabled="@(_busy || _turns.Count == 0)" @onclick="OnClear">New chat</button>
         </header>
     }
 
@@ -154,7 +154,6 @@
         finally
         {
             _busy = false;
-            StateHasChanged();
         }
     }
 
@@ -188,6 +187,8 @@
             await Scroll();
         }
     }
+
+    private Task OnClear() => ClearAsync();
 
     /// Called from the dashboard as well as from the header, so it renders itself rather than trusting
     /// whoever asked to. The log is read back instead of just emptied: if the Kernel kept the

@@ -31,9 +31,15 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (_visible == Open) return;
-        _module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./modal.js");
-        _visible = Open;
-        await _module.InvokeVoidAsync("setOpen", _dialog, _visible);
+        try
+        {
+            _module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./modal.js");
+            _visible = Open;
+            await _module.InvokeVoidAsync("setOpen", _dialog, _visible);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
     }
 
     public async ValueTask DisposeAsync()
