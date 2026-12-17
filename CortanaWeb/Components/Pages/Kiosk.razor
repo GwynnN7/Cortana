@@ -112,17 +112,21 @@
             <div class="kiosk-scroll kiosk-devices-scroll">
                 @if (VisibleDevices.Count > 0)
                 {
-                    <div class="kiosk-device-grid @(VisibleDevices.Count <= 2 ? "kiosk-device-grid-few" : "")">
+                    <div class="kiosk-device-grid @DeviceGridClass">
                         @foreach (DeviceView device in VisibleDevices)
                         {
                             <button type="button"
-                                    class="quick kiosk-device @(device.Partial ? "quick-partial" : device.State == PowerState.On ? "quick-active" : "") @(device.Offline ? "device-offline" : "")"
+                                    class="quick kiosk-device @(_prefs.ShowDeviceNames ? "" : "kiosk-device-icon-only") @(device.Partial ? "quick-partial" : device.State == PowerState.On ? "quick-active" : "") @(device.Offline ? "device-offline" : "")"
                                     disabled="@(Busy || !State.Online || device.Offline || device.PulsePending)"
+                                    title="@($"{device.Name}: {DeviceDetail(device)}")"
                                     aria-label="@($"{device.Name}: {DeviceDetail(device)}")"
                                     @key="device.Device"
                                     @onclick="() => RunWithAutoClear(() => State.SwitchDevice(device.Device, SwitchAction.Toggle))">
                                 <span class="kiosk-orb kiosk-device-orb" aria-hidden="true">@device.Icon</span>
-                                <span class="kiosk-device-name">@device.Name</span>
+                                @if (_prefs.ShowDeviceNames)
+                                {
+                                    <span class="kiosk-device-name">@device.Name</span>
+                                }
                                 @if (DeviceBadge(device) is { } detail)
                                 {
                                     <small class="kiosk-device-detail">@detail</small>
@@ -243,15 +247,43 @@
     <ChildContent>
         <div class="kiosk-picker">
             <div>
-                <h3>Devices</h3>
-                <div class="kiosk-picker-grid">
-                    @foreach (DeviceView device in AllDevices)
+                <h3>Devices (order &amp; visibility)</h3>
+                <div class="kiosk-order-list">
+                    @{
+                        IReadOnlyList<DeviceView> selectedDevices = VisibleDevices;
+                        HashSet<string> selectedDeviceSet = [.. selectedDevices.Select(device => device.Device)];
+                    }
+                    @for (int i = 0; i < selectedDevices.Count; i++)
                     {
-                        <label class="kiosk-check" @key="device.Device">
-                            <input type="checkbox" checked="@SelectedDeviceIds.Contains(device.Device)"
-                                   @onchange="args => ToggleDevice(device.Device, args.Value is true)"/>
-                            <span>@device.Icon @device.Name</span>
-                        </label>
+                        DeviceView device = selectedDevices[i];
+                        int index = i;
+                        <div class="kiosk-order-row" @key="device.Device">
+                            <label class="kiosk-order-check">
+                                <input type="checkbox" checked
+                                       @onchange="args => ToggleDevice(device.Device, args.Value is true)"/>
+                                <span>@device.Icon @device.Name</span>
+                            </label>
+                            <div class="kiosk-order-actions">
+                                <button type="button" class="btn btn-ghost kiosk-order-btn"
+                                        disabled="@(index == 0)"
+                                        aria-label="@($"Move {device.Name} up")"
+                                        @onclick="() => MoveDevice(device.Device, -1)">↑</button>
+                                <button type="button" class="btn btn-ghost kiosk-order-btn"
+                                        disabled="@(index == selectedDevices.Count - 1)"
+                                        aria-label="@($"Move {device.Name} down")"
+                                        @onclick="() => MoveDevice(device.Device, 1)">↓</button>
+                            </div>
+                        </div>
+                    }
+                    @foreach (DeviceView device in AllDevices.Where(item => !selectedDeviceSet.Contains(item.Device)))
+                    {
+                        <div class="kiosk-order-row kiosk-order-off" @key="device.Device">
+                            <label class="kiosk-order-check">
+                                <input type="checkbox"
+                                       @onchange="args => ToggleDevice(device.Device, args.Value is true)"/>
+                                <span>@device.Icon @device.Name</span>
+                            </label>
+                        </div>
                     }
                 </div>
                 @if (AllDevices.Count == 0)
@@ -261,15 +293,43 @@
             </div>
 
             <div>
-                <h3>Sensors</h3>
-                <div class="kiosk-picker-grid">
-                    @foreach (SensorView sensor in AllSensors)
+                <h3>Sensors (order &amp; visibility)</h3>
+                <div class="kiosk-order-list">
+                    @{
+                        IReadOnlyList<SensorView> selectedSensors = VisibleSensors;
+                        HashSet<string> selectedSensorSet = [.. selectedSensors.Select(sensor => sensor.Sensor)];
+                    }
+                    @for (int i = 0; i < selectedSensors.Count; i++)
                     {
-                        <label class="kiosk-check" @key="sensor.Sensor">
-                            <input type="checkbox" checked="@SelectedSensorIds.Contains(sensor.Sensor)"
-                                   @onchange="args => ToggleSensor(sensor.Sensor, args.Value is true)"/>
-                            <span>@sensor.Icon @sensor.Name</span>
-                        </label>
+                        SensorView sensor = selectedSensors[i];
+                        int index = i;
+                        <div class="kiosk-order-row" @key="sensor.Sensor">
+                            <label class="kiosk-order-check">
+                                <input type="checkbox" checked
+                                       @onchange="args => ToggleSensor(sensor.Sensor, args.Value is true)"/>
+                                <span>@sensor.Icon @sensor.Name</span>
+                            </label>
+                            <div class="kiosk-order-actions">
+                                <button type="button" class="btn btn-ghost kiosk-order-btn"
+                                        disabled="@(index == 0)"
+                                        aria-label="@($"Move {sensor.Name} up")"
+                                        @onclick="() => MoveSensor(sensor.Sensor, -1)">↑</button>
+                                <button type="button" class="btn btn-ghost kiosk-order-btn"
+                                        disabled="@(index == selectedSensors.Count - 1)"
+                                        aria-label="@($"Move {sensor.Name} down")"
+                                        @onclick="() => MoveSensor(sensor.Sensor, 1)">↓</button>
+                            </div>
+                        </div>
+                    }
+                    @foreach (SensorView sensor in AllSensors.Where(item => !selectedSensorSet.Contains(item.Sensor)))
+                    {
+                        <div class="kiosk-order-row kiosk-order-off" @key="sensor.Sensor">
+                            <label class="kiosk-order-check">
+                                <input type="checkbox"
+                                       @onchange="args => ToggleSensor(sensor.Sensor, args.Value is true)"/>
+                                <span>@sensor.Icon @sensor.Name</span>
+                            </label>
+                        </div>
                     }
                 </div>
                 @if (AllSensors.Count == 0)
@@ -279,6 +339,12 @@
             </div>
 
             <div class="kiosk-picker-options">
+                <label class="kiosk-check kiosk-check-wide">
+                    <input type="checkbox" checked="@_prefs.ShowDeviceNames"
+                           @onchange="args => SetShowDeviceNames(args.Value is true)"/>
+                    <span>Show small names under device icons</span>
+                </label>
+
                 <label class="kiosk-select-row">
                     <span>Incoming notification popups</span>
                     <select value="@_prefs.NotificationPopups" @onchange="args => SetNotificationPopups(args.Value?.ToString())">
@@ -311,7 +377,8 @@
         string[]? Devices = null,
         string[]? Sensors = null,
         bool DimOnSleep = true,
-        string NotificationPopups = "Warning");
+        string NotificationPopups = "Warning",
+        bool ShowDeviceNames = true);
 
     private DashboardLayout _dashboardLayout = new([], []);
     private KioskPrefs _prefs = new();
@@ -338,26 +405,32 @@
     private IReadOnlyList<DeviceView> AllDevices => State.Snapshot?.Devices ?? [];
     private IReadOnlyList<SensorView> AllSensors => State.Snapshot?.Sensors ?? [];
 
-    private HashSet<string> SelectedDeviceIds =>
+    private IReadOnlyList<string> SelectedDeviceOrder =>
         _prefs.Devices is { } custom
-            ? [.. custom]
+            ? custom
             : _dashboardLayout.Devices.Count > 0
-                ? [.. _dashboardLayout.Devices]
+                ? _dashboardLayout.Devices
                 : [.. AllDevices.Select(device => device.Device)];
 
-    private HashSet<string> SelectedSensorIds =>
+    private IReadOnlyList<string> SelectedSensorOrder =>
         _prefs.Sensors is { } custom
-            ? [.. custom]
+            ? custom
             : _dashboardLayout.Sensors.Count > 0
-                ? [.. _dashboardLayout.Sensors]
+                ? _dashboardLayout.Sensors
                 : [.. AllSensors.Select(sensor => sensor.Sensor)];
 
     private IReadOnlyList<DeviceView> VisibleDevices
     {
         get
         {
-            HashSet<string> chosen = SelectedDeviceIds;
-            return [.. AllDevices.Where(device => chosen.Contains(device.Device))];
+            Dictionary<string, DeviceView> byId = new();
+            foreach (DeviceView device in AllDevices) byId.TryAdd(device.Device, device);
+            List<DeviceView> ordered = [];
+            foreach (string id in SelectedDeviceOrder)
+            {
+                if (byId.Remove(id, out DeviceView? device)) ordered.Add(device);
+            }
+            return ordered;
         }
     }
 
@@ -365,10 +438,24 @@
     {
         get
         {
-            HashSet<string> chosen = SelectedSensorIds;
-            return [.. AllSensors.Where(sensor => chosen.Contains(sensor.Sensor))];
+            Dictionary<string, SensorView> byId = new();
+            foreach (SensorView sensor in AllSensors) byId.TryAdd(sensor.Sensor, sensor);
+            List<SensorView> ordered = [];
+            foreach (string id in SelectedSensorOrder)
+            {
+                if (byId.Remove(id, out SensorView? sensor)) ordered.Add(sensor);
+            }
+            return ordered;
         }
     }
+
+    private string DeviceGridClass => VisibleDevices.Count switch
+    {
+        <= 2 => "kiosk-device-grid-few",
+        <= 4 => "kiosk-device-grid-four",
+        <= 6 => "kiosk-device-grid-six",
+        _ => "kiosk-device-grid-many"
+    };
 
     private string UnreadButtonClass => _unreadCount == 0
         ? ""
@@ -599,19 +686,58 @@
         Message = null;
     }
 
-    private async Task ToggleDevice(string id, bool wanted)
+    private Task ToggleDevice(string id, bool wanted)
     {
-        HashSet<string> next = SelectedDeviceIds;
-        if (wanted) next.Add(id); else next.Remove(id);
-        await SavePrefs(_prefs with { Devices = [.. AllDevices.Select(device => device.Device).Where(next.Contains)] });
+        List<string> next = [.. VisibleDevices.Select(device => device.Device)];
+        if (wanted)
+        {
+            if (!next.Contains(id)) next.Add(id);
+        }
+        else
+        {
+            next.Remove(id);
+        }
+        return SavePrefs(_prefs with { Devices = [.. next] });
     }
 
-    private async Task ToggleSensor(string id, bool wanted)
+    private Task MoveDevice(string id, int delta)
     {
-        HashSet<string> next = SelectedSensorIds;
-        if (wanted) next.Add(id); else next.Remove(id);
-        await SavePrefs(_prefs with { Sensors = [.. AllSensors.Select(sensor => sensor.Sensor).Where(next.Contains)] });
+        List<string> next = [.. VisibleDevices.Select(device => device.Device)];
+        if (!MoveItem(next, id, delta)) return Task.CompletedTask;
+        return SavePrefs(_prefs with { Devices = [.. next] });
     }
+
+    private Task ToggleSensor(string id, bool wanted)
+    {
+        List<string> next = [.. VisibleSensors.Select(sensor => sensor.Sensor)];
+        if (wanted)
+        {
+            if (!next.Contains(id)) next.Add(id);
+        }
+        else
+        {
+            next.Remove(id);
+        }
+        return SavePrefs(_prefs with { Sensors = [.. next] });
+    }
+
+    private Task MoveSensor(string id, int delta)
+    {
+        List<string> next = [.. VisibleSensors.Select(sensor => sensor.Sensor)];
+        if (!MoveItem(next, id, delta)) return Task.CompletedTask;
+        return SavePrefs(_prefs with { Sensors = [.. next] });
+    }
+
+    private static bool MoveItem(List<string> list, string id, int delta)
+    {
+        int index = list.IndexOf(id);
+        int target = index + delta;
+        if (index < 0 || target < 0 || target >= list.Count) return false;
+        (list[index], list[target]) = (list[target], list[index]);
+        return true;
+    }
+
+    private Task SetShowDeviceNames(bool show) => SavePrefs(_prefs with { ShowDeviceNames = show });
 
     private Task SetDimOnSleep(bool dim) => SavePrefs(_prefs with { DimOnSleep = dim });
 
