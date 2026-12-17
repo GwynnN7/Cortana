@@ -12,18 +12,16 @@
 <div class="kiosk">
     <header class="kiosk-bar">
         <div class="kiosk-clock">
+            <span class="kiosk-status-dot @(State.Online ? "is-ok" : "is-bad")" title="@OnlineTitle" aria-label="@(State.Online ? "Online" : "Offline")"></span>
             <time datetime="@_now.ToString("yyyy-MM-ddTHH:mm")">@_now.ToString("HH:mm")</time>
             <span>@_now.ToString("ddd d MMM")</span>
         </div>
 
         <div class="kiosk-bar-right">
-            <span class="pill @(State.Online ? "pill-ok" : "pill-bad")" title="@OnlineTitle">
-                <span class="dot"></span>@(State.Online ? "Online" : "Offline")
-            </span>
-
             @if (State.Automation.HoldingUntil is not null)
             {
                 <button type="button" class="btn btn-small kiosk-resume" disabled="@Busy"
+                        title="@AutomationHint"
                         @onclick="() => RunWithAutoClear(State.ReleaseHolds)">
                     Resume
                 </button>
@@ -58,26 +56,20 @@
 
     <main class="kiosk-main">
         <section class="kiosk-pane kiosk-sensors-pane" aria-label="Sensors">
-            <div class="kiosk-pane-head">
-                <h2>Sensors</h2>
-                @if (VisibleSensors.Count == 0 && AllSensors.Count > 0)
-                {
-                    <button type="button" class="btn btn-ghost btn-small" @onclick="() => _customizing = true">Choose</button>
-                }
-            </div>
-
             <div class="kiosk-scroll">
                 @if (VisibleSensors.Count > 0)
                 {
-                    <div class="kiosk-sensor-grid">
+                    <div class="kiosk-sensor-grid @(VisibleSensors.Count <= 4 ? "kiosk-sensor-grid-few" : "")">
                         @foreach (SensorView view in VisibleSensors)
                         {
-                            <div class="kiosk-sensor @(view.Available ? "" : "tile-muted")" @key="view.Sensor">
-                                <div class="kiosk-sensor-top">
-                                    <span class="kiosk-sensor-icon" aria-hidden="true">@view.Icon</span>
-                                    <span class="kiosk-sensor-label">@view.Name</span>
+                            <div class="kiosk-sensor @SensorStateClass(view)" title="@view.Name" @key="view.Sensor">
+                                <div class="kiosk-sensor-row">
+                                    <span class="kiosk-orb kiosk-sensor-orb @ThermalClass(view)" aria-hidden="true">@view.Icon</span>
+                                    <div class="kiosk-sensor-body">
+                                        <strong class="kiosk-sensor-value">@Reading(view)</strong>
+                                        <span class="kiosk-sensor-label">@view.Name</span>
+                                    </div>
                                 </div>
-                                <strong class="kiosk-sensor-value">@Reading(view)</strong>
                                 @if (view is { Min: not null, Max: not null })
                                 {
                                     <div class="kiosk-meter" aria-hidden="true">
@@ -90,13 +82,20 @@
                 }
                 else
                 {
-                    <p class="kiosk-empty">@(State.Snapshot is null ? "Waiting for the Kernel…" : "No sensors selected.")</p>
+                    <div class="kiosk-empty">
+                        <p>@(State.Snapshot is null ? "Waiting for the Kernel…" : "No sensors selected")</p>
+                        @if (AllSensors.Count > 0)
+                        {
+                            <button type="button" class="btn btn-ghost btn-small" @onclick="() => _customizing = true">Choose</button>
+                        }
+                    </div>
                 }
             </div>
 
             @if (State.Activity?.Playing is { } playing)
             {
                 <div class="kiosk-media">
+                    <span class="kiosk-orb kiosk-media-orb" aria-hidden="true">🎵</span>
                     <div class="kiosk-media-text">
                         <strong>@playing.Title</strong>
                         @if (!string.IsNullOrWhiteSpace(playing.Artist))
@@ -110,11 +109,6 @@
         </section>
 
         <section class="kiosk-pane kiosk-controls-pane" aria-label="Controls">
-            <div class="kiosk-pane-head">
-                <h2>Devices</h2>
-                <span class="kiosk-hint">@AutomationHint</span>
-            </div>
-
             <div class="kiosk-scroll kiosk-devices-scroll">
                 @if (VisibleDevices.Count > 0)
                 {
@@ -124,36 +118,47 @@
                             <button type="button"
                                     class="quick kiosk-device @(device.Partial ? "quick-partial" : device.State == PowerState.On ? "quick-active" : "") @(device.Offline ? "device-offline" : "")"
                                     disabled="@(Busy || !State.Online || device.Offline || device.PulsePending)"
+                                    aria-label="@($"{device.Name}: {DeviceDetail(device)}")"
                                     @key="device.Device"
                                     @onclick="() => RunWithAutoClear(() => State.SwitchDevice(device.Device, SwitchAction.Toggle))">
-                                <span class="kiosk-device-icon" aria-hidden="true">@device.Icon</span>
+                                <span class="kiosk-orb kiosk-device-orb" aria-hidden="true">@device.Icon</span>
                                 <span class="kiosk-device-name">@device.Name</span>
-                                <small>@DeviceDetail(device)</small>
+                                @if (DeviceBadge(device) is { } detail)
+                                {
+                                    <small class="kiosk-device-detail">@detail</small>
+                                }
                             </button>
                         }
                     </div>
                 }
                 else
                 {
-                    <p class="kiosk-empty">@(State.Snapshot is null ? "Waiting for the Kernel…" : "No devices selected.")</p>
+                    <div class="kiosk-empty">
+                        <p>@(State.Snapshot is null ? "Waiting for the Kernel…" : "No devices selected")</p>
+                        @if (AllDevices.Count > 0)
+                        {
+                            <button type="button" class="btn btn-ghost btn-small" @onclick="() => _customizing = true">Choose</button>
+                        }
+                    </div>
                 }
             </div>
 
             <div class="kiosk-modes" aria-label="Modes">
                 <button type="button" class="quick kiosk-mode @AutomationClass"
                         disabled="@(Busy || !State.Online)"
+                        title="@AutomationHint"
                         @onclick="() => RunWithAutoClear(() => State.SetAutomation(SwitchAction.Toggle))">
-                    <span class="kiosk-mode-icon" aria-hidden="true">🤖</span>
+                    <span class="kiosk-orb kiosk-mode-orb" aria-hidden="true">🤖</span>
                     <div class="kiosk-mode-copy">
-                        <strong>Automatic</strong>
-                        <small>@AutomationState</small>
+                        <strong>Auto</strong>
+                        <small>@AutomationShortState</small>
                     </div>
                 </button>
 
                 <button type="button" class="quick kiosk-mode @(State.Automation.SleepMode ? "quick-active" : "")"
                         disabled="@(Busy || !State.Online)"
                         @onclick="() => RunWithAutoClear(() => State.SetSleepMode(SwitchAction.Toggle))">
-                    <span class="kiosk-mode-icon" aria-hidden="true">🛌</span>
+                    <span class="kiosk-orb kiosk-mode-orb" aria-hidden="true">🛌</span>
                     <div class="kiosk-mode-copy">
                         <strong>Sleep</strong>
                         <small>@(State.Automation.SleepMode ? "On" : "Off")</small>
@@ -193,7 +198,7 @@
     {
         <button type="button" class="kiosk-dim" aria-label="Wake screen" @onclick="() => _dimmed = false">
             <time datetime="@_now.ToString("yyyy-MM-ddTHH:mm")">@_now.ToString("HH:mm")</time>
-            <span>@(State.Automation.SleepMode ? "Sleep mode · Tap to wake" : "Tap to wake")</span>
+            <span>@(State.Automation.SleepMode ? "Sleep · Tap to wake" : "Tap to wake")</span>
             @if (_unreadCount > 0)
             {
                 <small class="kiosk-dim-unread">@_unreadCount unread @(_unreadCount == 1 ? "notification" : "notifications")</small>
@@ -668,16 +673,31 @@
 
     private static string DeviceDetail(DeviceView device) =>
         device.StatusDetail ??
-        (device.Uncertain && !device.Offline ? "State uncertain"
+        (device.Uncertain && !device.Offline ? "Uncertain"
             : device.Partial ? "Partly on"
             : device.State.ToString());
 
+    /// Keep regular On/Off visual via card glow; only print text when a special state needs explaining
+    private static string? DeviceBadge(DeviceView device) =>
+        device.StatusDetail
+        ?? (device.Offline ? "Offline"
+            : device.Uncertain ? "Uncertain"
+            : device.Partial ? "Partly on"
+            : null);
+
+    private static string SensorStateClass(SensorView view)
+    {
+        if (!view.Available) return "tile-muted";
+        if (view.Value == "true") return "kiosk-sensor-active";
+        return "";
+    }
+
     private static string Reading(SensorView view)
     {
-        if (!view.Available || view.Value.Length == 0) return "-";
+        if (!view.Available || view.Value.Length == 0) return "—";
 
         return view.Value is "true" or "false"
-            ? view.Value == "true" ? "Yes" : "No"
+            ? view.Value == "true" ? "On" : "Off"
             : $"{view.Value}{view.Unit}";
     }
 
@@ -702,11 +722,13 @@
         _ => "quick-active"
     };
 
-    private string AutomationState => State.Automation.Status switch
+    private string AutomationShortState => State.Automation switch
     {
-        AutomationStatus.Holding => "Holding",
-        AutomationStatus.Off => "Off",
-        AutomationStatus.Idle => "Idle",
+        { Status: AutomationStatus.Holding, HoldingUntil: { } until } => $"→ {until:HH:mm}",
+        { Status: AutomationStatus.Holding, DesktopHold: true } => "Fullscreen",
+        { Status: AutomationStatus.Holding } => "Hold",
+        { Status: AutomationStatus.Off } => "Off",
+        { Status: AutomationStatus.Idle } => "Idle",
         _ => "On"
     };
 
