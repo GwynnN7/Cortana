@@ -1514,7 +1514,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
     gap: 0.55rem;
 }
 
-.kiosk-sensor-grid-few {
+.kiosk-sensor-grid-fill {
     height: 100%;
     grid-auto-rows: 1fr;
 }
@@ -1524,8 +1524,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
     flex-direction: column;
     justify-content: center;
     gap: 0.5rem;
-    min-height: 5.4rem;
-    padding: 0.7rem 0.75rem;
+    min-height: 5.5rem;
+    padding: 0.75rem 0.8rem;
     background: linear-gradient(180deg, rgba(21, 38, 58, 0.95), rgba(16, 30, 47, 0.92));
     border: 1px solid rgba(42, 74, 104, 0.55);
     border-radius: 20px;
@@ -1546,14 +1546,14 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 .kiosk-sensor-row {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.65rem;
     min-width: 0;
 }
 
 .kiosk-sensor-orb {
-    width: 2.7rem;
-    height: 2.7rem;
-    font-size: 1.25rem;
+    width: 2.95rem;
+    height: 2.95rem;
+    font-size: 1.38rem;
 }
 
 .kiosk-sensor-orb.metric-warm { background: rgba(216, 164, 92, 0.18); border-color: rgba(216, 164, 92, 0.42); }
@@ -1564,11 +1564,11 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
     display: flex;
     flex-direction: column;
     min-width: 0;
-    gap: 0.1rem;
+    gap: 0.12rem;
 }
 
 .kiosk-sensor-value {
-    font-size: 1.38rem;
+    font-size: 1.48rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
@@ -1577,7 +1577,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 }
 
 .kiosk-sensor-label {
-    font-size: 0.7rem;
+    font-size: 0.74rem;
     color: var(--text-dim);
     white-space: nowrap;
     overflow: hidden;
@@ -1603,44 +1603,130 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 .kiosk-meter-fill.metric-temp { background: #ff7a6b; }
 .kiosk-meter-fill.metric-hot { background: var(--bad); }
 
-.kiosk-media {
+/* ---------- Live PC status & incoming notification dock ---------- */
+
+.kiosk-dock {
     flex: 0 0 auto;
     display: flex;
     align-items: center;
-    gap: 0.55rem;
-    padding: 0.45rem 0.55rem;
-    background: rgba(7, 13, 22, 0.65);
-    border: 1px solid rgba(42, 74, 104, 0.5);
-    border-radius: 18px;
+    gap: 0.5rem;
+    height: 4.1rem;
+    padding: 0 0.55rem;
+    background: linear-gradient(180deg, rgba(21, 38, 58, 0.95), rgba(16, 30, 47, 0.92));
+    border: 1px solid rgba(42, 74, 104, 0.55);
+    border-radius: 20px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    overflow: hidden;
+    transition: border-color 0.2s ease, background 0.2s ease;
 }
 
-.kiosk-media-orb {
-    width: 2.2rem;
-    height: 2.2rem;
-    font-size: 1rem;
-}
-
-.kiosk-media-text {
+.kiosk-dock-main {
     flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+}
+
+.kiosk-dock-static { cursor: default; }
+
+.kiosk-dock-orb {
+    width: 2.55rem;
+    height: 2.55rem;
+    font-size: 1.25rem;
+}
+
+.kiosk-dock-text {
+    flex: 1 1 auto;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    min-width: 0;
+    gap: 0.08rem;
 }
 
-.kiosk-media-text strong, .kiosk-media-text span {
+.kiosk-dock-text strong, .kiosk-dock-text > span {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.kiosk-media-text strong { font-size: 0.82rem; }
-.kiosk-media-text span { font-size: 0.7rem; color: var(--text-dim); }
-.kiosk-media .media-action {
+.kiosk-dock-text strong { font-size: 0.9rem; line-height: 1.2; }
+.kiosk-dock-text > span { font-size: 0.74rem; color: var(--text-dim); line-height: 1.15; }
+
+.kiosk-dock .media-action {
     margin: 0;
+    flex-shrink: 0;
     padding: 0.4rem 0.85rem;
-    min-height: 2.25rem;
+    min-height: 2.3rem;
     border-radius: 999px;
     font-size: 0.8rem;
+}
+
+.kiosk-dock-offline { opacity: 0.65; }
+.kiosk-dock-offline .kiosk-dock-orb,
+.kiosk-dock-locked .kiosk-dock-orb,
+.kiosk-dock-away .kiosk-dock-orb { background: rgba(138, 164, 192, 0.1); border-color: rgba(138, 164, 192, 0.16); }
+
+.kiosk-dock-gaming { border-color: rgba(126, 224, 255, 0.55); }
+.kiosk-dock-gaming .kiosk-dock-orb { background: rgba(126, 224, 255, 0.22); border-color: rgba(126, 224, 255, 0.5); }
+
+.kiosk-dock-coding { border-color: rgba(81, 209, 246, 0.45); }
+.kiosk-dock-coding .kiosk-dock-orb { background: rgba(81, 209, 246, 0.18); border-color: rgba(81, 209, 246, 0.45); }
+
+.kiosk-dock-media { border-color: rgba(216, 164, 92, 0.45); }
+.kiosk-dock-media .kiosk-dock-orb { background: rgba(216, 164, 92, 0.18); border-color: rgba(216, 164, 92, 0.45); }
+
+.kiosk-dock-studying { border-color: rgba(168, 148, 238, 0.5); }
+.kiosk-dock-studying .kiosk-dock-orb { background: rgba(168, 148, 238, 0.18); border-color: rgba(168, 148, 238, 0.48); }
+
+.kiosk-dock-browsing { border-color: rgba(157, 178, 208, 0.4); }
+.kiosk-dock-browsing .kiosk-dock-orb { background: rgba(157, 178, 208, 0.15); border-color: rgba(157, 178, 208, 0.38); }
+
+.kiosk-dock-alert {
+    animation: kiosk-dock-in 0.2s ease-out;
+    background: linear-gradient(180deg, rgba(18, 44, 62, 0.96), rgba(13, 30, 46, 0.96));
+    border-color: rgba(81, 209, 246, 0.65);
+}
+
+.kiosk-dock-alert.kiosk-alert-warning {
+    background: linear-gradient(180deg, rgba(56, 43, 24, 0.96), rgba(38, 30, 18, 0.96));
+    border-color: rgba(216, 164, 92, 0.7);
+}
+
+.kiosk-dock-alert.kiosk-alert-warning .kiosk-dock-orb {
+    background: rgba(216, 164, 92, 0.22);
+    border-color: rgba(216, 164, 92, 0.55);
+}
+
+.kiosk-dock-alert.kiosk-alert-messages {
+    background: linear-gradient(180deg, rgba(64, 24, 32, 0.96), rgba(44, 17, 23, 0.96));
+    border-color: rgba(255, 107, 107, 0.75);
+}
+
+.kiosk-dock-alert.kiosk-alert-messages .kiosk-dock-orb {
+    background: rgba(255, 107, 107, 0.24);
+    border-color: rgba(255, 107, 107, 0.58);
+}
+
+.kiosk-dock-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.68rem;
+    color: var(--text-dim);
+    line-height: 1;
+}
+
+@keyframes kiosk-dock-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
 /* ---------- Devices & modes canvas ---------- */
@@ -1950,58 +2036,6 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
     line-height: 1;
 }
 
-.kiosk-alert {
-    position: fixed;
-    top: 3.9rem;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 140;
-    width: min(36rem, calc(100% - 1.5rem));
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding-right: 0.45rem;
-    background: rgba(13, 23, 37, 0.96);
-    backdrop-filter: blur(12px);
-    border: 1px solid var(--border-strong);
-    border-left: 4px solid var(--accent);
-    border-radius: 20px;
-    box-shadow: var(--shadow);
-    overflow: hidden;
-    animation: kiosk-alert-in 0.18s ease-out;
-}
-
-.kiosk-alert-warning { border-left-color: #d8a45c; }
-.kiosk-alert-messages { border-left-color: var(--bad); }
-
-@keyframes kiosk-alert-in {
-    from { opacity: 0; transform: translate(-50%, -10px); }
-    to { opacity: 1; transform: translate(-50%, 0); }
-}
-
-.kiosk-alert-body {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    padding: 0.65rem 0.4rem 0.65rem 0.85rem;
-    border: 0;
-    background: transparent;
-    color: var(--text);
-    text-align: left;
-    font: inherit;
-    cursor: pointer;
-}
-
-.kiosk-alert-meta {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    font-size: 0.72rem;
-    color: var(--text-dim);
-}
-
 .kiosk-alert-source {
     color: var(--accent);
     text-transform: uppercase;
@@ -2012,13 +2046,10 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 .kiosk-alert-warning .kiosk-alert-source { color: #d8a45c; }
 .kiosk-alert-messages .kiosk-alert-source { color: var(--bad); }
 
-.kiosk-alert-body strong { font-size: 0.94rem; line-height: 1.3; overflow-wrap: anywhere; }
-.kiosk-alert-body small { font-size: 0.78rem; color: var(--text-muted); overflow-wrap: anywhere; }
-
 .kiosk-alert-close {
     flex: 0 0 auto;
-    width: 2.3rem;
-    height: 2.3rem;
+    width: 2.2rem;
+    height: 2.2rem;
     border: 1px solid var(--border);
     border-radius: 50%;
     background: rgba(19, 34, 52, 0.7);

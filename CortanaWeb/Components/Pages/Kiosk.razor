@@ -59,7 +59,7 @@
             <div class="kiosk-scroll">
                 @if (VisibleSensors.Count > 0)
                 {
-                    <div class="kiosk-sensor-grid @(VisibleSensors.Count <= 4 ? "kiosk-sensor-grid-few" : "")">
+                    <div class="kiosk-sensor-grid @(VisibleSensors.Count <= 6 ? "kiosk-sensor-grid-fill" : "")">
                         @foreach (SensorView view in VisibleSensors)
                         {
                             <div class="kiosk-sensor @SensorStateClass(view)" title="@view.Name" @key="view.Sensor">
@@ -92,18 +92,44 @@
                 }
             </div>
 
-            @if (State.Activity?.Playing is { } playing)
+            @if (_banner is { } alert && !_dimmed)
             {
-                <div class="kiosk-media">
-                    <span class="kiosk-orb kiosk-media-orb" aria-hidden="true">🎵</span>
-                    <div class="kiosk-media-text">
-                        <strong>@playing.Title</strong>
-                        @if (!string.IsNullOrWhiteSpace(playing.Artist))
-                        {
-                            <span>@playing.Artist</span>
-                        }
+                <div class="kiosk-dock kiosk-dock-alert kiosk-alert-@alert.Level.ToString().ToLowerInvariant()" role="status" @key="EntryKey(alert)">
+                    <button type="button" class="kiosk-dock-main" @onclick="OpenInbox">
+                        <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@AlertIcon(alert.Level)</span>
+                        <div class="kiosk-dock-text">
+                            <span class="kiosk-dock-meta">
+                                <span class="kiosk-alert-source">@NotificationSettings.Label(alert.Source)</span>
+                                <time>@alert.Timestamp.ToLocalTime().ToString("HH:mm")</time>
+                            </span>
+                            <strong>@alert.Message</strong>
+                        </div>
+                    </button>
+                    <button type="button" class="kiosk-alert-close" aria-label="Dismiss notification" @onclick="DismissBanner">×</button>
+                </div>
+            }
+            else
+            {
+                SourceView? computer = State.Source(SourceIds.Computer);
+                bool pcOnline = computer?.State == SourceState.Online;
+                DesktopActivity? activity = pcOnline ? State.Activity : null;
+                NowPlaying? playing = computer?.Desktop is { Connected: true } ? activity?.Playing : null;
+
+                <div class="kiosk-dock @DockActivityClass(pcOnline, activity)" aria-label="PC status">
+                    <div class="kiosk-dock-main kiosk-dock-static">
+                        <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@ActivityIcon(pcOnline, activity)</span>
+                        <div class="kiosk-dock-text">
+                            <strong>@ActivityTitle(pcOnline, activity)</strong>
+                            @if (ActivitySubtitle(pcOnline, activity, playing) is { } subtitle)
+                            {
+                                <span>@subtitle</span>
+                            }
+                        </div>
                     </div>
-                    <MediaControls Link="State.Source(SourceIds.Computer)?.Desktop" Playing="playing" Disabled="Busy"/>
+                    @if (playing is not null)
+                    {
+                        <MediaControls Link="computer?.Desktop" Playing="playing" Disabled="Busy"/>
+                    }
                 </div>
             }
         </section>
@@ -171,24 +197,6 @@
             </div>
         </section>
     </main>
-
-    @if (_banner is { } alert && !_dimmed)
-    {
-        <div class="kiosk-alert kiosk-alert-@alert.Level.ToString().ToLowerInvariant()" role="status">
-            <button type="button" class="kiosk-alert-body" @onclick="OpenInbox">
-                <span class="kiosk-alert-meta">
-                    <span class="kiosk-alert-source">@NotificationSettings.Label(alert.Source)</span>
-                    <time>@alert.Timestamp.ToLocalTime().ToString("HH:mm")</time>
-                </span>
-                <strong>@alert.Message</strong>
-                @if (!string.IsNullOrWhiteSpace(alert.Reason))
-                {
-                    <small>@alert.Reason</small>
-                }
-            </button>
-            <button type="button" class="kiosk-alert-close" aria-label="Dismiss notification" @onclick="DismissBanner">×</button>
-        </div>
-    }
 
     @if (!string.IsNullOrEmpty(Message))
     {
@@ -786,6 +794,61 @@
 
     private static string EntryKey(NotificationEntry entry) =>
         $"{entry.Id}|{entry.Version}|{entry.Timestamp.UtcTicks}|{entry.Source}|{entry.Message}";
+
+    private static string AlertIcon(NotificationLevel level) => level switch
+    {
+        NotificationLevel.Messages => "💬",
+        NotificationLevel.Warning => "⚠️",
+        _ => "🔔"
+    };
+
+    private static string DockActivityClass(bool online, DesktopActivity? activity) => !online
+        ? "kiosk-dock-offline"
+        : activity switch
+        {
+            null => "",
+            { Locked: true } => "kiosk-dock-locked",
+            _ => $"kiosk-dock-{activity.Category.ToString().ToLowerInvariant()}"
+        };
+
+    private static string ActivityIcon(bool online, DesktopActivity? activity) => !online
+        ? "🖥️"
+        : activity switch
+        {
+            { Locked: true } => "🔒",
+            { Category: ActivityCategory.Gaming } => "🎮",
+            { Category: ActivityCategory.Coding } => "💻",
+            { Category: ActivityCategory.Studying } => "📚",
+            { Category: ActivityCategory.Browsing } => "🌐",
+            { Category: ActivityCategory.Media, Fullscreen: true } => "🎬",
+            { Category: ActivityCategory.Media } => "🎵",
+            { Category: ActivityCategory.Away } => "🌙",
+            _ => "🖥️"
+        };
+
+    private static string ActivityTitle(bool online, DesktopActivity? activity) => !online
+        ? "PC Offline"
+        : activity switch
+        {
+            null => "PC Online",
+            { Locked: true } => "Locked",
+            { Category: ActivityCategory.Media, Fullscreen: true } => "Watching",
+            { Category: ActivityCategory.Idle } => "PC Idle",
+            _ => activity.Category.ToString()
+        };
+
+    private static string? ActivitySubtitle(bool online, DesktopActivity? activity, NowPlaying? playing)
+    {
+        if (!online) return null;
+        if (playing is { Title.Length: > 0 } track)
+        {
+            string icon = track.Paused ? "⏸" : "♪";
+            return track.Artist is { Length: > 0 } artist && activity?.Category is ActivityCategory.Media or ActivityCategory.Idle
+                ? $"{icon} {track.Title} · {artist}"
+                : $"{icon} {track.Title}";
+        }
+        return activity?.Subject is { Length: > 0 } subject ? subject : null;
+    }
 
     private bool IsErrorMessage => Message is not null &&
         (Message.Contains("Offline", StringComparison.OrdinalIgnoreCase) ||
