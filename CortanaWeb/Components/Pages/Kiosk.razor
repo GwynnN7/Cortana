@@ -1,0 +1,722 @@
+@page "/kiosk"
+@layout KioskLayout
+@attribute [Authorize(Policy = WebAuth.Policy)]
+@rendermode InteractiveServer
+@inject CortanaState State
+@inject IJSRuntime Js
+@inherits ActingPage
+@implements IAsyncDisposable
+
+<PageTitle>Cortana Kiosk</PageTitle>
+
+<div class="kiosk">
+    <header class="kiosk-bar">
+        <div class="kiosk-clock">
+            <time datetime="@_now.ToString("yyyy-MM-ddTHH:mm")">@_now.ToString("HH:mm")</time>
+            <span>@_now.ToString("ddd d MMM")</span>
+        </div>
+
+        <div class="kiosk-bar-right">
+            <span class="pill @(State.Online ? "pill-ok" : "pill-bad")" title="@OnlineTitle">
+                <span class="dot"></span>@(State.Online ? "Online" : "Offline")
+            </span>
+
+            @if (State.Automation.HoldingUntil is not null)
+            {
+                <button type="button" class="btn btn-small kiosk-resume" disabled="@Busy"
+                        @onclick="() => RunWithAutoClear(State.ReleaseHolds)">
+                    Resume
+                </button>
+            }
+
+            <button type="button"
+                    class="btn btn-ghost kiosk-icon-btn kiosk-bell-btn @UnreadButtonClass"
+                    title="Notifications" aria-label="Notifications"
+                    @onclick="OpenInbox">
+                <Icon Name="bell" Size="18"/>
+                @if (_unreadCount > 0)
+                {
+                    <span class="kiosk-bell-badge">@(_unreadCount > 9 ? "9+" : _unreadCount.ToString())</span>
+                }
+            </button>
+
+            <button type="button" class="btn btn-ghost kiosk-icon-btn" title="Dim screen" aria-label="Dim screen"
+                    @onclick="() => _dimmed = true">
+                <Icon Name="moon" Size="18"/>
+            </button>
+
+            <button type="button" class="btn btn-ghost kiosk-icon-btn" title="Customize kiosk" aria-label="Customize kiosk"
+                    @onclick="() => _customizing = true">
+                <Icon Name="settings" Size="18"/>
+            </button>
+
+            <a class="btn btn-ghost kiosk-icon-btn" href="/" title="Full dashboard" aria-label="Full dashboard">
+                <Icon Name="dashboard" Size="18"/>
+            </a>
+        </div>
+    </header>
+
+    <main class="kiosk-main">
+        <section class="kiosk-pane kiosk-sensors-pane" aria-label="Sensors">
+            <div class="kiosk-pane-head">
+                <h2>Sensors</h2>
+                @if (VisibleSensors.Count == 0 && AllSensors.Count > 0)
+                {
+                    <button type="button" class="btn btn-ghost btn-small" @onclick="() => _customizing = true">Choose</button>
+                }
+            </div>
+
+            <div class="kiosk-scroll">
+                @if (VisibleSensors.Count > 0)
+                {
+                    <div class="kiosk-sensor-grid">
+                        @foreach (SensorView view in VisibleSensors)
+                        {
+                            <div class="kiosk-sensor @(view.Available ? "" : "tile-muted")" @key="view.Sensor">
+                                <div class="kiosk-sensor-top">
+                                    <span class="kiosk-sensor-icon" aria-hidden="true">@view.Icon</span>
+                                    <span class="kiosk-sensor-label">@view.Name</span>
+                                </div>
+                                <strong class="kiosk-sensor-value">@Reading(view)</strong>
+                                @if (view is { Min: not null, Max: not null })
+                                {
+                                    <div class="kiosk-meter" aria-hidden="true">
+                                        <span class="kiosk-meter-fill @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="kiosk-empty">@(State.Snapshot is null ? "Waiting for the Kernel…" : "No sensors selected.")</p>
+                }
+            </div>
+
+            @if (State.Activity?.Playing is { } playing)
+            {
+                <div class="kiosk-media">
+                    <div class="kiosk-media-text">
+                        <strong>@playing.Title</strong>
+                        @if (!string.IsNullOrWhiteSpace(playing.Artist))
+                        {
+                            <span>@playing.Artist</span>
+                        }
+                    </div>
+                    <MediaControls Link="State.Source(SourceIds.Computer)?.Desktop" Playing="playing" Disabled="Busy"/>
+                </div>
+            }
+        </section>
+
+        <section class="kiosk-pane kiosk-controls-pane" aria-label="Controls">
+            <div class="kiosk-pane-head">
+                <h2>Devices</h2>
+                <span class="kiosk-hint">@AutomationHint</span>
+            </div>
+
+            <div class="kiosk-scroll kiosk-devices-scroll">
+                @if (VisibleDevices.Count > 0)
+                {
+                    <div class="kiosk-device-grid @(VisibleDevices.Count <= 2 ? "kiosk-device-grid-few" : "")">
+                        @foreach (DeviceView device in VisibleDevices)
+                        {
+                            <button type="button"
+                                    class="quick kiosk-device @(device.Partial ? "quick-partial" : device.State == PowerState.On ? "quick-active" : "") @(device.Offline ? "device-offline" : "")"
+                                    disabled="@(Busy || !State.Online || device.Offline || device.PulsePending)"
+                                    @key="device.Device"
+                                    @onclick="() => RunWithAutoClear(() => State.SwitchDevice(device.Device, SwitchAction.Toggle))">
+                                <span class="kiosk-device-icon" aria-hidden="true">@device.Icon</span>
+                                <span class="kiosk-device-name">@device.Name</span>
+                                <small>@DeviceDetail(device)</small>
+                            </button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="kiosk-empty">@(State.Snapshot is null ? "Waiting for the Kernel…" : "No devices selected.")</p>
+                }
+            </div>
+
+            <div class="kiosk-modes" aria-label="Modes">
+                <button type="button" class="quick kiosk-mode @AutomationClass"
+                        disabled="@(Busy || !State.Online)"
+                        @onclick="() => RunWithAutoClear(() => State.SetAutomation(SwitchAction.Toggle))">
+                    <span class="kiosk-mode-icon" aria-hidden="true">🤖</span>
+                    <div class="kiosk-mode-copy">
+                        <strong>Automatic</strong>
+                        <small>@AutomationState</small>
+                    </div>
+                </button>
+
+                <button type="button" class="quick kiosk-mode @(State.Automation.SleepMode ? "quick-active" : "")"
+                        disabled="@(Busy || !State.Online)"
+                        @onclick="() => RunWithAutoClear(() => State.SetSleepMode(SwitchAction.Toggle))">
+                    <span class="kiosk-mode-icon" aria-hidden="true">🛌</span>
+                    <div class="kiosk-mode-copy">
+                        <strong>Sleep</strong>
+                        <small>@(State.Automation.SleepMode ? "On" : "Off")</small>
+                    </div>
+                </button>
+            </div>
+        </section>
+    </main>
+
+    @if (_banner is { } alert && !_dimmed)
+    {
+        <div class="kiosk-alert kiosk-alert-@alert.Level.ToString().ToLowerInvariant()" role="status">
+            <button type="button" class="kiosk-alert-body" @onclick="OpenInbox">
+                <span class="kiosk-alert-meta">
+                    <span class="kiosk-alert-source">@NotificationSettings.Label(alert.Source)</span>
+                    <time>@alert.Timestamp.ToLocalTime().ToString("HH:mm")</time>
+                </span>
+                <strong>@alert.Message</strong>
+                @if (!string.IsNullOrWhiteSpace(alert.Reason))
+                {
+                    <small>@alert.Reason</small>
+                }
+            </button>
+            <button type="button" class="kiosk-alert-close" aria-label="Dismiss notification" @onclick="DismissBanner">×</button>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(Message))
+    {
+        <button type="button" class="kiosk-toast @(IsErrorMessage ? "toast-bad" : "toast-ok")" role="status"
+                @onclick="ClearToast">
+            @Message
+        </button>
+    }
+
+    @if (_dimmed)
+    {
+        <button type="button" class="kiosk-dim" aria-label="Wake screen" @onclick="() => _dimmed = false">
+            <time datetime="@_now.ToString("yyyy-MM-ddTHH:mm")">@_now.ToString("HH:mm")</time>
+            <span>@(State.Automation.SleepMode ? "Sleep mode · Tap to wake" : "Tap to wake")</span>
+            @if (_unreadCount > 0)
+            {
+                <small class="kiosk-dim-unread">@_unreadCount unread @(_unreadCount == 1 ? "notification" : "notifications")</small>
+            }
+        </button>
+    }
+</div>
+
+<Modal Open="@_inboxOpen" Title="Notifications" OnClose="() => _inboxOpen = false">
+    <ChildContent>
+        @if (_notifications.Count == 0)
+        {
+            <p class="section-hint">No notifications in inbox.</p>
+        }
+        else
+        {
+            <ol class="kiosk-inbox">
+                @foreach (NotificationEntry entry in _notifications)
+                {
+                    <li class="kiosk-inbox-item log-@entry.Level.ToString().ToLowerInvariant()" @key="EntryKey(entry)">
+                        <div class="kiosk-inbox-meta">
+                            <span class="log-source">@NotificationSettings.Label(entry.Source)</span>
+                            <time>@entry.Timestamp.ToLocalTime().ToString("dd MMM HH:mm")</time>
+                        </div>
+                        <p class="kiosk-inbox-message">@entry.Message</p>
+                        @if (!string.IsNullOrWhiteSpace(entry.Reason))
+                        {
+                            <p class="kiosk-inbox-reason">@entry.Reason</p>
+                        }
+                    </li>
+                }
+            </ol>
+        }
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn btn-off" disabled="@(_inboxBusy || _notifications.Count == 0)" @onclick="ClearInbox">Clear inbox</button>
+        <button type="button" class="btn" @onclick="() => _inboxOpen = false">Done</button>
+    </Footer>
+</Modal>
+
+<Modal Open="@_customizing" Title="Customize kiosk" OnClose="() => _customizing = false">
+    <ChildContent>
+        <div class="kiosk-picker">
+            <div>
+                <h3>Devices</h3>
+                <div class="kiosk-picker-grid">
+                    @foreach (DeviceView device in AllDevices)
+                    {
+                        <label class="kiosk-check" @key="device.Device">
+                            <input type="checkbox" checked="@SelectedDeviceIds.Contains(device.Device)"
+                                   @onchange="args => ToggleDevice(device.Device, args.Value is true)"/>
+                            <span>@device.Icon @device.Name</span>
+                        </label>
+                    }
+                </div>
+                @if (AllDevices.Count == 0)
+                {
+                    <p class="section-hint">No registered devices yet.</p>
+                }
+            </div>
+
+            <div>
+                <h3>Sensors</h3>
+                <div class="kiosk-picker-grid">
+                    @foreach (SensorView sensor in AllSensors)
+                    {
+                        <label class="kiosk-check" @key="sensor.Sensor">
+                            <input type="checkbox" checked="@SelectedSensorIds.Contains(sensor.Sensor)"
+                                   @onchange="args => ToggleSensor(sensor.Sensor, args.Value is true)"/>
+                            <span>@sensor.Icon @sensor.Name</span>
+                        </label>
+                    }
+                </div>
+                @if (AllSensors.Count == 0)
+                {
+                    <p class="section-hint">No registered sensors yet.</p>
+                }
+            </div>
+
+            <div class="kiosk-picker-options">
+                <label class="kiosk-select-row">
+                    <span>Incoming notification popups</span>
+                    <select value="@_prefs.NotificationPopups" @onchange="args => SetNotificationPopups(args.Value?.ToString())">
+                        <option value="Off">Off (badge only)</option>
+                        <option value="Messages">Messages only</option>
+                        <option value="Warning">Warnings &amp; Messages</option>
+                        <option value="Info">All notifications</option>
+                    </select>
+                </label>
+
+                <label class="kiosk-check kiosk-check-wide">
+                    <input type="checkbox" checked="@_prefs.DimOnSleep"
+                           @onchange="args => SetDimOnSleep(args.Value is true)"/>
+                    <span>Dim screen automatically when Sleep mode turns on</span>
+                </label>
+            </div>
+        </div>
+    </ChildContent>
+    <Footer>
+        @if (_prefs.Devices is not null || _prefs.Sensors is not null)
+        {
+            <button type="button" class="btn btn-ghost" @onclick="ResetToDashboard">Follow dashboard</button>
+        }
+        <button type="button" class="btn" @onclick="() => _customizing = false">Done</button>
+    </Footer>
+</Modal>
+
+@code {
+    private sealed record KioskPrefs(
+        string[]? Devices = null,
+        string[]? Sensors = null,
+        bool DimOnSleep = true,
+        string NotificationPopups = "Warning");
+
+    private DashboardLayout _dashboardLayout = new([], []);
+    private KioskPrefs _prefs = new();
+    private bool _customizing;
+    private bool _inboxOpen;
+    private bool _inboxBusy;
+    private bool _dimmed;
+    private bool _lastSleepMode;
+    private DateTimeOffset _now = DateTimeOffset.Now;
+    private IDisposable? _subscription;
+    private IJSObjectReference? _module;
+    private CancellationTokenSource? _clockCts;
+    private CancellationTokenSource? _toastCts;
+    private CancellationTokenSource? _bannerCts;
+
+    private int _inboxRequest;
+    private bool _notificationsPrimed;
+    private readonly HashSet<string> _seenNotifications = [];
+    private IReadOnlyList<NotificationEntry> _notifications = [];
+    private NotificationEntry? _banner;
+    private int _unreadCount;
+    private NotificationLevel _unreadHighest = NotificationLevel.Info;
+
+    private IReadOnlyList<DeviceView> AllDevices => State.Snapshot?.Devices ?? [];
+    private IReadOnlyList<SensorView> AllSensors => State.Snapshot?.Sensors ?? [];
+
+    private HashSet<string> SelectedDeviceIds =>
+        _prefs.Devices is { } custom
+            ? [.. custom]
+            : _dashboardLayout.Devices.Count > 0
+                ? [.. _dashboardLayout.Devices]
+                : [.. AllDevices.Select(device => device.Device)];
+
+    private HashSet<string> SelectedSensorIds =>
+        _prefs.Sensors is { } custom
+            ? [.. custom]
+            : _dashboardLayout.Sensors.Count > 0
+                ? [.. _dashboardLayout.Sensors]
+                : [.. AllSensors.Select(sensor => sensor.Sensor)];
+
+    private IReadOnlyList<DeviceView> VisibleDevices
+    {
+        get
+        {
+            HashSet<string> chosen = SelectedDeviceIds;
+            return [.. AllDevices.Where(device => chosen.Contains(device.Device))];
+        }
+    }
+
+    private IReadOnlyList<SensorView> VisibleSensors
+    {
+        get
+        {
+            HashSet<string> chosen = SelectedSensorIds;
+            return [.. AllSensors.Where(sensor => chosen.Contains(sensor.Sensor))];
+        }
+    }
+
+    private string UnreadButtonClass => _unreadCount == 0
+        ? ""
+        : _unreadHighest switch
+        {
+            NotificationLevel.Messages => "kiosk-bell-messages",
+            NotificationLevel.Warning => "kiosk-bell-warning",
+            _ => "kiosk-bell-info"
+        };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _lastSleepMode = State.Automation.SleepMode;
+        _subscription = State.Subscribe(() => InvokeAsync(OnStateChanged));
+        StartClock();
+
+        Result<DashboardLayout> layout = await State.Layout();
+        if (layout.IsOk) _dashboardLayout = layout.Value;
+
+        await ReloadNotificationsAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _module = await Js.InvokeAsync<IJSObjectReference>("import", "./kiosk.js");
+            string? raw = await _module.InvokeAsync<string?>("load");
+            if (!string.IsNullOrWhiteSpace(raw) &&
+                System.Text.Json.JsonSerializer.Deserialize<KioskPrefs>(raw) is { } loaded)
+            {
+                _prefs = loaded with
+                {
+                    NotificationPopups = string.IsNullOrWhiteSpace(loaded.NotificationPopups)
+                        ? "Warning"
+                        : loaded.NotificationPopups
+                };
+                StateHasChanged();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+    }
+
+    private async Task OnStateChanged()
+    {
+        bool sleeping = State.Automation.SleepMode;
+        if (sleeping != _lastSleepMode)
+        {
+            _lastSleepMode = sleeping;
+            if (_prefs.DimOnSleep) _dimmed = sleeping;
+        }
+        await ReloadNotificationsAsync();
+        StateHasChanged();
+    }
+
+    private async Task ReloadNotificationsAsync()
+    {
+        int request = ++_inboxRequest;
+        IReadOnlyList<NotificationEntry> entries = await State.Notifications(25);
+        if (request != _inboxRequest) return;
+
+        _notifications = entries;
+
+        if (!_notificationsPrimed)
+        {
+            _notificationsPrimed = true;
+            foreach (NotificationEntry entry in entries) _seenNotifications.Add(EntryKey(entry));
+            return;
+        }
+
+        List<NotificationEntry> fresh = [];
+        foreach (NotificationEntry entry in entries)
+        {
+            if (_seenNotifications.Add(EntryKey(entry))) fresh.Add(entry);
+        }
+
+        if (fresh.Count == 0) return;
+
+        if (_inboxOpen)
+        {
+            _unreadCount = 0;
+            _unreadHighest = NotificationLevel.Info;
+            return;
+        }
+
+        _unreadCount += fresh.Count;
+        foreach (NotificationEntry entry in fresh)
+        {
+            if (entry.Level > _unreadHighest) _unreadHighest = entry.Level;
+        }
+
+        NotificationEntry? toShow = fresh.FirstOrDefault(ShouldPopup);
+        if (toShow is not null) ShowBanner(toShow);
+    }
+
+    private bool ShouldPopup(NotificationEntry entry) => _prefs.NotificationPopups switch
+    {
+        "Off" => false,
+        "Messages" => entry.Level >= NotificationLevel.Messages,
+        "Info" => true,
+        _ => entry.Level >= NotificationLevel.Warning
+    };
+
+    private void ShowBanner(NotificationEntry entry)
+    {
+        _banner = entry;
+        _bannerCts?.Cancel();
+        _bannerCts?.Dispose();
+        _bannerCts = new CancellationTokenSource();
+        CancellationToken token = _bannerCts.Token;
+        TimeSpan duration = entry.Level == NotificationLevel.Messages
+            ? TimeSpan.FromSeconds(12)
+            : TimeSpan.FromSeconds(8);
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(duration, token);
+                await InvokeAsync(() =>
+                {
+                    if (ReferenceEquals(_banner, entry))
+                    {
+                        _banner = null;
+                        StateHasChanged();
+                    }
+                });
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, token);
+    }
+
+    private void DismissBanner()
+    {
+        _bannerCts?.Cancel();
+        _banner = null;
+    }
+
+    private async Task OpenInbox()
+    {
+        DismissBanner();
+        _unreadCount = 0;
+        _unreadHighest = NotificationLevel.Info;
+        _inboxOpen = true;
+        await ReloadNotificationsAsync();
+    }
+
+    private async Task ClearInbox()
+    {
+        if (_inboxBusy) return;
+        _inboxBusy = true;
+        try
+        {
+            Message = await State.ClearNotifications();
+            ScheduleToastClear();
+            _unreadCount = 0;
+            _unreadHighest = NotificationLevel.Info;
+            _seenNotifications.Clear();
+            await ReloadNotificationsAsync();
+        }
+        finally
+        {
+            _inboxBusy = false;
+        }
+    }
+
+    private void StartClock()
+    {
+        _clockCts = new CancellationTokenSource();
+        CancellationToken token = _clockCts.Token;
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(token))
+                {
+                    _now = DateTimeOffset.Now;
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, token);
+    }
+
+    private async Task RunWithAutoClear(Func<Task<string>> action)
+    {
+        await Run(action);
+        ScheduleToastClear();
+    }
+
+    private void ScheduleToastClear()
+    {
+        _toastCts?.Cancel();
+        _toastCts?.Dispose();
+        _toastCts = new CancellationTokenSource();
+        CancellationToken token = _toastCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3.5), token);
+                await InvokeAsync(() =>
+                {
+                    Message = null;
+                    StateHasChanged();
+                });
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, token);
+    }
+
+    private void ClearToast()
+    {
+        _toastCts?.Cancel();
+        Message = null;
+    }
+
+    private async Task ToggleDevice(string id, bool wanted)
+    {
+        HashSet<string> next = SelectedDeviceIds;
+        if (wanted) next.Add(id); else next.Remove(id);
+        await SavePrefs(_prefs with { Devices = [.. AllDevices.Select(device => device.Device).Where(next.Contains)] });
+    }
+
+    private async Task ToggleSensor(string id, bool wanted)
+    {
+        HashSet<string> next = SelectedSensorIds;
+        if (wanted) next.Add(id); else next.Remove(id);
+        await SavePrefs(_prefs with { Sensors = [.. AllSensors.Select(sensor => sensor.Sensor).Where(next.Contains)] });
+    }
+
+    private Task SetDimOnSleep(bool dim) => SavePrefs(_prefs with { DimOnSleep = dim });
+
+    private Task SetNotificationPopups(string? mode) =>
+        SavePrefs(_prefs with { NotificationPopups = string.IsNullOrWhiteSpace(mode) ? "Warning" : mode });
+
+    private Task ResetToDashboard() => SavePrefs(_prefs with { Devices = null, Sensors = null });
+
+    private async Task SavePrefs(KioskPrefs next)
+    {
+        _prefs = next;
+        if (_module is null) return;
+        try
+        {
+            await _module.InvokeVoidAsync("save", System.Text.Json.JsonSerializer.Serialize(next));
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _subscription?.Dispose();
+        if (_clockCts is not null)
+        {
+            await _clockCts.CancelAsync();
+            _clockCts.Dispose();
+        }
+        if (_toastCts is not null)
+        {
+            await _toastCts.CancelAsync();
+            _toastCts.Dispose();
+        }
+        if (_bannerCts is not null)
+        {
+            await _bannerCts.CancelAsync();
+            _bannerCts.Dispose();
+        }
+        if (_module is not null)
+        {
+            try { await _module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+    }
+
+    private static string EntryKey(NotificationEntry entry) =>
+        $"{entry.Id}|{entry.Version}|{entry.Timestamp.UtcTicks}|{entry.Source}|{entry.Message}";
+
+    private bool IsErrorMessage => Message is not null &&
+        (Message.Contains("Offline", StringComparison.OrdinalIgnoreCase) ||
+         Message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+         Message.Contains("Failed", StringComparison.OrdinalIgnoreCase) ||
+         Message.Contains("Error", StringComparison.OrdinalIgnoreCase));
+
+    private string OnlineTitle => State.LastUpdate is { } updated
+        ? $"Last Kernel update {updated:HH:mm:ss}"
+        : "Waiting for a Kernel update";
+
+    private static string DeviceDetail(DeviceView device) =>
+        device.StatusDetail ??
+        (device.Uncertain && !device.Offline ? "State uncertain"
+            : device.Partial ? "Partly on"
+            : device.State.ToString());
+
+    private static string Reading(SensorView view)
+    {
+        if (!view.Available || view.Value.Length == 0) return "-";
+
+        return view.Value is "true" or "false"
+            ? view.Value == "true" ? "Yes" : "No"
+            : $"{view.Value}{view.Unit}";
+    }
+
+    private static double Percent(SensorView view)
+    {
+        if (view.Reading is not { } value || view.Min is not { } min || view.Max is not { } max || max <= min) return 0;
+
+        return Math.Clamp((value - min) / (max - min) * 100, 0, 100);
+    }
+
+    private static string ThermalClass(SensorView view)
+    {
+        if (!view.Unit.Contains("°C")) return "";
+        double pct = Percent(view);
+        return pct >= 85 ? "metric-hot" : pct >= 70 ? "metric-temp" : pct >= 55 ? "metric-warm" : "";
+    }
+
+    private string AutomationClass => State.Automation.Status switch
+    {
+        AutomationStatus.Holding => "quick-hold",
+        AutomationStatus.Off => "",
+        _ => "quick-active"
+    };
+
+    private string AutomationState => State.Automation.Status switch
+    {
+        AutomationStatus.Holding => "Holding",
+        AutomationStatus.Off => "Off",
+        AutomationStatus.Idle => "Idle",
+        _ => "On"
+    };
+
+    private string AutomationHint => State.Automation switch
+    {
+        { Status: AutomationStatus.Off } => "Manual only",
+        { Status: AutomationStatus.Holding, HoldingUntil: { } until } => $"Holding until {until:HH:mm}",
+        { Status: AutomationStatus.Holding, DesktopHold: true } => "Fullscreen hold",
+        { Status: AutomationStatus.Idle } => "Idle",
+        { SleepMode: true } => "Sleep active",
+        _ => "Active"
+    };
+}
