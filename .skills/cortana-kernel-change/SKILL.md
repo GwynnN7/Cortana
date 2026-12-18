@@ -17,7 +17,7 @@ Follow it from `CortanaKernel/Api/Endpoints` or `Application/CapabilityRegistry.
 ## 2. Optional features: find every entry point
 
 - List everything that can start work: API routes, AI tools, background services, subscriptions, timers and indirect callers.
-- Check the [module lifecycle requirements](../../REQUIREMENTS.md#optional-module-lifecycle). Core status and module controls stay available during transitions.
+- Check the [module lifecycle requirements](../../docs/requirements.md#optional-module-lifecycle). Core status and module controls stay available during transitions.
 - `PluginService.cs` reports feature switches backed by settings. `Program.cs` wires services and workers at startup.
 
 ## 3. Compose in `CortanaKernel/Program.cs`

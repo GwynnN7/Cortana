@@ -1,6 +1,6 @@
 # Working on Cortana
 
-Read [REQUIREMENTS.md](REQUIREMENTS.md) before changing architecture or cross-component behavior. Docs live in [docs/](docs):
+Read [requirements.md](docs/requirements.md) before changing architecture or cross-component behavior. Docs live in [docs/](docs):
 
 | Need | Read |
 |---|---|
@@ -35,8 +35,8 @@ Read the matching `SKILL.md` before editing the affected behavior. Read both whe
 
 | Work | Skill |
 |---|---|
-| Kernel feature, module lifecycle, HTTP/SSE contract, AI capability, or client integration that changes shared behavior | [cortana-kernel-change](skills/cortana-kernel-change/SKILL.md) |
-| Desktop or ESP32 protocol, source availability, hardware registration, channel binding, or physical outputs | [cortana-hardware-protocol](skills/cortana-hardware-protocol/SKILL.md) |
+| Kernel feature, module lifecycle, HTTP/SSE contract, AI capability, or client integration that changes shared behavior | [cortana-kernel-change](./skills/cortana-kernel-change/SKILL.md) |
+| Desktop or ESP32 protocol, source availability, hardware registration, channel binding, or physical outputs | [cortana-hardware-protocol](./skills/cortana-hardware-protocol/SKILL.md) |
 
 ## Verification
 

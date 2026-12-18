@@ -26,7 +26,7 @@ flowchart LR
 - Keep bounded newline-delimited desktop framing and the legacy adjacent-object parsing for stations. Check newer and older peers when changing handshake fields or typed desktop facts. The shipped sensor sketch announces zero outputs. [Transport behavior](../../docs/architecture.md#contracts)
 - Process readings, replies and disconnect cleanup against the source's **current** connection. Correlate desktop replies to the request and its owning connection.
 - Power commands and plain notifications acknowledge transport. Media and reminders return a correlated outcome. A successful socket write confirms transport only.
-- Read the [hardware requirements](../../REQUIREMENTS.md#hardware-peers-and-bindings) before changing disconnect handling, bindings or PC power.
+- Read the [hardware requirements](../../docs/requirements.md#hardware-peers-and-bindings) before changing disconnect handling, bindings or PC power.
 - For relay writes, reconcile partial success, represent unconfirmed outputs as uncertain, and wait for both edges before reporting pulse completion. [Output rules](../../docs/architecture.md#behavior-to-preserve)
 
 ## 3. Verify without hardware first
