@@ -15,10 +15,11 @@ public sealed partial class ModelCatalogue
 	private static readonly TimeSpan BriefCooldown = TimeSpan.FromSeconds(10);
 	private static readonly TimeSpan RefreshTimeout = TimeSpan.FromSeconds(20);
 	private static readonly TimeZoneInfo Pacific = TimeZoneInfo.FindSystemTimeZoneById("America/Los_Angeles");
-	private static readonly string[] Excluded = ["tts", "image", "embedding", "omni", "vision", "live", "native-audio", "latest"];
+	private static readonly string[] Excluded = ["tts", "image", "embedding", "omni", "vision", "live", "native-audio", "latest", "decision", "transcribe"];
 
 	private static readonly IReadOnlyDictionary<LlmFamily, string[]> Fallback = new Dictionary<LlmFamily, string[]>
 	{
+		[LlmFamily.Helium] = ["gemini-helium"],
 		[LlmFamily.Hydrogen] = ["gemini-4-hydrogen"],
 		[LlmFamily.Flash] = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3-flash-preview"],
 		[LlmFamily.FlashLite] = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"],
@@ -101,6 +102,8 @@ public sealed partial class ModelCatalogue
 
 			var rebuilt = new Dictionary<LlmFamily, string[]>
 			{
+				[LlmFamily.Helium] = Order(usable.Where(name => name.StartsWith("gemini-", StringComparison.Ordinal)
+					&& name.Contains("-helium", StringComparison.Ordinal)), bySize: false),
 				[LlmFamily.Hydrogen] = Order(usable.Where(name => name.StartsWith("gemini-", StringComparison.Ordinal)
 					&& name.Contains("-hydrogen", StringComparison.Ordinal)), bySize: false),
 				[LlmFamily.Gemma] = Order(usable.Where(name => name.StartsWith("gemma", StringComparison.Ordinal)), bySize: true),

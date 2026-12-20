@@ -91,6 +91,7 @@ builder.Services.AddSingleton<IComputerEndpoint>(provider => provider.GetRequire
 builder.Services.AddSingleton<StationSource>();
 builder.Services.AddSingleton<ModelCatalogue>();
 builder.Services.AddSingleton<AiPromptStore>();
+builder.Services.AddSingleton<IDecisionClient, GeminiDecisionClient>();
 builder.Services.AddSingleton<IAiProvider, GeminiProvider>();
 builder.Services.AddSingleton<PushService>();
 builder.Services.AddSingleton(provider => new Lazy<PushService>(provider.GetRequiredService<PushService>));

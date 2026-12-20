@@ -33,7 +33,8 @@ public enum LlmFamily
 	Flash,
 	FlashLite,
 	Gemma,
-	Hydrogen
+	Hydrogen,
+	Helium
 }
 
 public sealed record ModelView(
@@ -51,7 +52,7 @@ internal sealed class ModelFamilyJsonConverter : JsonConverter<LlmFamily>
 	public override void Write(Utf8JsonWriter writer, LlmFamily value, JsonSerializerOptions options)
 	{
 		// Deployed clients accept new numeric enum values while names must be recognized.
-		if (value == LlmFamily.Hydrogen) writer.WriteNumberValue((int)value);
+		if (value is LlmFamily.Hydrogen or LlmFamily.Helium) writer.WriteNumberValue((int)value);
 		else Names.Write(writer, value, options);
 	}
 }

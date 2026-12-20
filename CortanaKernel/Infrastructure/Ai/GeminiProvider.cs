@@ -9,10 +9,11 @@ namespace CortanaKernel.Infrastructure.Ai;
 public sealed class GeminiProvider : IAiProvider
 {
 	private const int MaxToolRounds = 6;
-	private static readonly LlmFamily[] ChatFamilies = [LlmFamily.Hydrogen, LlmFamily.Flash, LlmFamily.FlashLite, LlmFamily.Gemma];
+	private static readonly LlmFamily[] ChatFamilies = [LlmFamily.Helium, LlmFamily.Hydrogen, LlmFamily.Flash, LlmFamily.FlashLite, LlmFamily.Gemma];
 
 	private static readonly IReadOnlyDictionary<LlmFamily, string> DisplayNames = new Dictionary<LlmFamily, string>
 	{
+		[LlmFamily.Helium] = "Helium",
 		[LlmFamily.Hydrogen] = "Hydrogen",
 		[LlmFamily.Flash] = "Flash",
 		[LlmFamily.FlashLite] = "Flash Lite",
@@ -36,7 +37,7 @@ public sealed class GeminiProvider : IAiProvider
 	public bool IsConfigured => !string.IsNullOrWhiteSpace(CortanaEnvironment.Read("CORTANA_GEMINI_KEY"));
 
 	private LlmFamily Family => Enum.TryParse(_settings.Model, true, out LlmFamily family) && DisplayNames.ContainsKey(family)
-		? family : LlmFamily.Hydrogen;
+		? family : LlmFamily.Helium;
 
 	public string ModelName => DisplayNames[Family];
 
@@ -67,8 +68,11 @@ public sealed class GeminiProvider : IAiProvider
 		string? key = CortanaEnvironment.Read("CORTANA_GEMINI_KEY");
 		if (string.IsNullOrWhiteSpace(key)) return Result.Fail<string>("CORTANA_GEMINI_KEY is not configured");
 
-		LlmFamily preferred = request.Model ?? Family;
-		string[] models = _catalogue.Candidates(request.Model.HasValue ? [preferred] : ChatFamilies.SkipWhile(option => option != preferred));
+		string[] models = _catalogue.Candidates(request.Families is { Count: > 0 } families
+			? families
+			: request.Model is { } explicitModel
+				? [explicitModel]
+				: ChatFamilies.SkipWhile(option => option != Family));
 		var modelIndex = 0;
 		var toolTurns = new List<(int ContentIndex, int ModelIndex)>();
 

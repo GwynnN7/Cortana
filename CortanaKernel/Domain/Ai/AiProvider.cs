@@ -24,14 +24,16 @@ public interface IConversationRepository
 }
 
 /// What the AI domain hands to a provider
-/// Model restricts generation to one family. Chat uses the configured family and its fallback chain.
+/// Model restricts generation to one family; Families restricts generation to an ordered fallback chain.
+/// Chat uses the configured family and its fallback chain when neither is set.
 public sealed record AiRequest(
 	string SystemPrompt,
 	IReadOnlyList<ChatMessage> History,
 	string Message,
 	IReadOnlyList<AiToolDescriptor> Tools,
 	double Temperature,
-	LlmFamily? Model = null);
+	LlmFamily? Model = null,
+	IReadOnlyList<LlmFamily>? Families = null);
 
 public sealed record AiToolDescriptor(string Name, string Description, IReadOnlyList<AiToolParameter> Parameters);
 
