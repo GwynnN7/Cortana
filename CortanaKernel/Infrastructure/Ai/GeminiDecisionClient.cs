@@ -127,27 +127,47 @@ public sealed class GeminiDecisionClient : IDecisionClient
 
 	private static DecisionResult? Parse(string payload)
 	{
-		if (JsonNode.Parse(payload)?["answers"] is not JsonObject answersNode) return null;
+		JsonNode? root = JsonNode.Parse(payload);
+		if (root?["prompt_feedback"]?["block_reason"]?.GetValue<string>() is { Length: > 0 } blocked)
+		{
+			Log.Error("Ai", $"Decision model blocked input ({blocked})");
+			return null;
+		}
+
+		if (root?["answers"] is not JsonObject answersNode)
+		{
+			Log.Error("Ai", $"Decision model returned unexpected payload: {Snippet(payload)}");
+			return null;
+		}
 
 		var answers = new Dictionary<string, DecisionAnswer>(StringComparer.Ordinal);
 		foreach ((string key, JsonNode? value) in answersNode)
 		{
 			if (value is not JsonObject entry) continue;
-			string? type = entry["type"]?.GetValue<string>();
 			double confidence = entry["confidence"]?.GetValue<double>() ?? 0;
 
-			if (type == "noul" && entry["noul"] is { } noulNode)
+			if (entry["noul"] is { } noulNode)
 			{
-				answers[key] = new DecisionAnswer(noulNode.GetValue<double>(), confidence);
+				double probability = noulNode.GetValue<double>();
+				answers[key] = new DecisionAnswer(probability, confidence > 0 ? confidence : Math.Max(probability, 1 - probability));
 			}
-			else if (type == "choice" && entry["choice"]?.GetValue<string>() is { Length: > 0 } choice)
+			else if (entry["choice"]?.GetValue<string>() is { Length: > 0 } choice)
 			{
 				answers[key] = new DecisionAnswer(confidence, confidence, choice);
 			}
 		}
 
-		return answers.Count == 0 ? null : new DecisionResult(answers);
+		if (answers.Count == 0)
+		{
+			Log.Error("Ai", $"Decision model returned no parseable answers: {Snippet(payload)}");
+			return null;
+		}
+
+		return new DecisionResult(answers);
 	}
+
+	private static string Snippet(string payload) =>
+		payload.Length <= 240 ? payload : payload[..240] + "…";
 
 	private static string Detail(string payload)
 	{

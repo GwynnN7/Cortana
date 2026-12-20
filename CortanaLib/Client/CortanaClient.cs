@@ -12,8 +12,10 @@ namespace CortanaLib.Client;
 public sealed class CortanaClient
 {
 	private const string Offline = "Cortana is offline";
+	private const string TimedOut = "Cortana timed out waiting for a reply";
 
 	private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(40);
+	private static readonly TimeSpan AiRequestTimeout = TimeSpan.FromSeconds(90);
 	private static readonly Lazy<CortanaClient> Shared = new(() => new CortanaClient(CortanaEnvironment.Require("CORTANA_API")));
 
 	private readonly HttpClient _http;
@@ -122,7 +124,7 @@ public sealed class CortanaClient
 	// ---------- ai ----------
 
 	public Task<Result<string>> Ask(string message, string conversation, string author = "", bool remember = true, bool trusted = true) =>
-		PostText("ai", new AskRequest(message, conversation, author, remember, trusted));
+		SendText(HttpMethod.Post, "ai", new AskRequest(message, conversation, author, remember, trusted), default, AiRequestTimeout);
 
 	public Task<Result<string>> ResetConversation(string conversation) => DeleteText($"ai/{conversation}");
 
@@ -304,13 +306,13 @@ public sealed class CortanaClient
 		return request;
 	}
 
-	private async Task<Result<string>> SendText(HttpMethod method, string route, object? body, CancellationToken token)
+	private async Task<Result<string>> SendText(HttpMethod method, string route, object? body, CancellationToken token, TimeSpan? limit = null)
 	{
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+		timeout.CancelAfter(limit ?? RequestTimeout);
+
 		try
 		{
-			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-			timeout.CancelAfter(RequestTimeout);
-
 			using HttpRequestMessage request = Build(method, route, "text/plain", body);
 			using HttpResponseMessage response = await _http.SendAsync(request, timeout.Token);
 
@@ -318,6 +320,11 @@ public sealed class CortanaClient
 			if (response.IsSuccessStatusCode) return Result.Ok(content);
 
 			return Result.Fail<string>(content.Length > 0 ? content : $"Error {(int)response.StatusCode}");
+		}
+		catch (OperationCanceledException) when (timeout.IsCancellationRequested && !token.IsCancellationRequested)
+		{
+			Log.Write("Client", $"{method} {route} timed out");
+			return Result.Fail<string>(TimedOut);
 		}
 		catch (Exception ex)
 		{

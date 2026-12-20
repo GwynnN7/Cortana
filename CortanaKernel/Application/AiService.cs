@@ -270,12 +270,24 @@ public sealed class AiService(
 					? devices.Value.All()
 					: [];
 
-				if (AiDecisionPolicy.Build(history, message, tools, availableDevices, checkUserState: memory is not null) is { } probe)
+				if (AiDecisionPolicy.Build(history, request.Message, tools, availableDevices, checkUserState: memory is not null) is { } probe)
 				{
 					DecisionResult? decided = await decisions.Decide(probe.Request, requestToken);
 					AiRoutePlan plan = AiDecisionPolicy.Plan(decided, probe, tools, conversation?.Notification is not null);
 					fastCall = plan.FastCall;
 					selectedTools = plan.Tools;
+
+					if (fastCall is not null)
+					{
+						string fastArgs = fastCall.Arguments.Count == 0
+							? ""
+							: $"({string.Join(", ", fastCall.Arguments.Select(entry => $"{entry.Key}={entry.Value}"))})";
+						Log.Write("Ai", $"Decision fast-path: {fastCall.Name}{fastArgs} [{AiDecisionPolicy.Summarize(decided)}]");
+					}
+					else
+					{
+						Log.Write("Ai", $"Decision complex ({selectedTools.Count}/{tools.Count} tools): {AiDecisionPolicy.Summarize(decided)}");
+					}
 				}
 			}
 

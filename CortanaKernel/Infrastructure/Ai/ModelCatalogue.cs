@@ -19,7 +19,7 @@ public sealed partial class ModelCatalogue
 
 	private static readonly IReadOnlyDictionary<LlmFamily, string[]> Fallback = new Dictionary<LlmFamily, string[]>
 	{
-		[LlmFamily.Helium] = ["gemini-helium"],
+		[LlmFamily.Helium] = ["gemini-4-helium"],
 		[LlmFamily.Hydrogen] = ["gemini-4-hydrogen"],
 		[LlmFamily.Flash] = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3-flash-preview"],
 		[LlmFamily.FlashLite] = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"],

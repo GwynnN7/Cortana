@@ -300,13 +300,14 @@ public static class AiDecisionPolicy
 				for (var i = 0; i < devices.Count; i++)
 				{
 					DeviceView view = devices[i];
-					string key = UniqueKey(view.Device, i, deviceCriteria);
+					string label = string.IsNullOrWhiteSpace(view.Name) ? view.Device : view.Name;
+					string key = UniqueKey(label, i, deviceCriteria);
 					deviceKeys[key] = view.Device;
-					deviceCriteria[key] = $"{view.Name} (currently {view.State})";
+					deviceCriteria[key] = $"{label} (currently {view.State})";
 				}
 
 				questions[DeviceKey] = new ChoiceDecisionQuestion(
-					"If the latest message asks to switch a registered device (including pronoun follow-ups like 'spegnila' or 'turn it on'), which device is targeted? Otherwise pick 'none'.",
+					"If the latest message asks to switch a registered device (matching any language, synonyms like 'luce'/'light' for Lamp or 'pc' for Computer, and pronoun follow-ups like 'spegnila' or 'turn it on'), which device is targeted? Otherwise pick 'none'.",
 					deviceCriteria);
 			}
 
@@ -505,6 +506,21 @@ public static class AiDecisionPolicy
 
 	private static string? GroupOf(string toolName) => ToolGroups.GetValueOrDefault(toolName);
 
+	public static string Summarize(DecisionResult? result)
+	{
+		if (result is null) return "unavailable";
+
+		var parts = new List<string>();
+		if (result.Choice(RouteKey) is { } route) parts.Add($"route={route.Option}({route.Confidence:0.00})");
+		if (result.Noul(SingleIntentKey) is { } single) parts.Add($"single={single:0.00}");
+		if (result.Noul(UserStateKey) is { } state) parts.Add($"state={state:0.00}");
+		if (result.Choice(FastTargetKey) is { } target) parts.Add($"target={target.Option}({target.Confidence:0.00})");
+		if (result.Choice(DeviceKey) is { } device) parts.Add($"device={device.Option}({device.Confidence:0.00})");
+		if (result.Choice(SwitchActionKey) is { } action) parts.Add($"action={action.Option}({action.Confidence:0.00})");
+		if (result.Choice(ComputerCommandKey) is { } command) parts.Add($"pc={command.Option}({command.Confidence:0.00})");
+		return parts.Count == 0 ? "empty" : string.Join(" ", parts);
+	}
+
 	internal static string FormatInput(IReadOnlyList<ChatMessage> history, string message)
 	{
 		var text = new StringBuilder();
@@ -512,7 +528,12 @@ public static class AiDecisionPolicy
 		{
 			text.AppendLine("Conversation history (oldest to newest, for resolving references only):");
 			foreach (ChatMessage turn in history)
-				text.Append(turn.Role == ChatRole.User ? "User: " : "Assistant: ").AppendLine(turn.Text);
+			{
+				string spoken = turn.Author.Length > 0 && turn.Text.StartsWith($"{turn.Author}: ", StringComparison.Ordinal)
+					? turn.Text[(turn.Author.Length + 2)..]
+					: turn.Text;
+				text.Append(turn.Role == ChatRole.User ? "User: " : "Assistant: ").AppendLine(spoken);
+			}
 			text.AppendLine();
 		}
 
