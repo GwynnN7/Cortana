@@ -1,0 +1,201 @@
+@inject CortanaState State
+
+<Modal Open="@(Sensor is not null)" Title="@ModalTitle" OnClose="OnClose">
+    <ChildContent>
+        @if (Sensor is not null)
+        {
+            <div class="kiosk-history">
+                <div class="kiosk-history-bar">
+                    <div class="kiosk-seg" role="group" aria-label="Period">
+                        @foreach ((int hours, string label) in Periods)
+                        {
+                            <button type="button"
+                                    class="kiosk-seg-btn @(_hours == hours ? "is-active" : "")"
+                                    disabled="@_loading"
+                                    @onclick="() => SelectHours(hours)">
+                                @label
+                            </button>
+                        }
+                    </div>
+
+                    @if (HasSensorBounds)
+                    {
+                        <button type="button"
+                                class="btn btn-ghost btn-small kiosk-scale-btn"
+                                disabled="@_loading"
+                                @onclick="ToggleScale">
+                            @(_useRange ? "Range" : "Fit")
+                        </button>
+                    }
+                </div>
+
+                <div class="kiosk-history-nav">
+                    <button type="button" class="btn btn-small kiosk-step-btn"
+                            disabled="@(_loading || _offset >= MaxOffset)"
+                            aria-label="Earlier"
+                            @onclick="Earlier">‹</button>
+
+                    <div class="kiosk-history-scrubber">
+                        <span class="kiosk-history-window">@Window</span>
+                        <input type="range" min="0" max="@MaxOffset" step="1"
+                               value="@(MaxOffset - _offset)"
+                               aria-label="Move through history"
+                               @onchange="Move"/>
+                    </div>
+
+                    <button type="button" class="btn btn-small kiosk-step-btn"
+                            disabled="@(_loading || _offset == 0)"
+                            aria-label="Later"
+                            @onclick="Later">›</button>
+
+                    <button type="button" class="btn btn-ghost btn-small"
+                            disabled="@(_loading || _offset == 0)"
+                            @onclick="Reset">Now</button>
+                </div>
+
+                @if (_loading)
+                {
+                    <p class="chart-empty" role="status">Loading…</p>
+                }
+                else if (_error is { } error)
+                {
+                    <p class="chart-empty" role="alert">
+                        @error
+                        <button type="button" class="btn btn-small" @onclick="Load">Retry</button>
+                    </p>
+                }
+                else if (_series is not null)
+                {
+                    var (low, high) = Bounds();
+                    <HistoryChart Series="_series" Min="low" Max="high" Binary="IsBinary"/>
+                }
+            </div>
+        }
+    </ChildContent>
+</Modal>
+
+@code {
+    [Parameter] public SensorView? Sensor { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private static readonly (int Hours, string Label)[] Periods =
+    [
+        (6, "6h"),
+        (12, "12h"),
+        (24, "24h"),
+        (72, "3d"),
+        (168, "7d"),
+        (720, "30d")
+    ];
+
+    private string? _loadedSensorId;
+    private int _hours = 12;
+    private int _offset;
+    private int _retentionDays = 180;
+    private bool _retentionLoaded;
+    private bool _useRange;
+    private bool _loading;
+    private int _loadVersion;
+    private string? _error;
+    private HistorySeries? _series;
+    private DateTimeOffset _anchor = DateTimeOffset.Now;
+
+    private string ModalTitle => Sensor is { } s ? $"{s.Icon} {s.Name}" : "History";
+    private int MaxOffset => Math.Max(1, (_retentionDays * 24 - 1) / _hours);
+    private DateTimeOffset? Until => _offset == 0 ? null : _anchor.AddHours(-(double)_hours * _offset);
+    private bool IsBinary => Sensor?.Kind == ReadingKind.Boolean;
+    private bool HasSensorBounds => !IsBinary && Sensor is { Min: { } low, Max: { } high } && low < high;
+
+    private string Window
+    {
+        get
+        {
+            if (_series is not { } series) return "";
+            if (_offset == 0) return $"{series.From.ToLocalTime():dd MMM HH:mm} → now";
+            DateTimeOffset from = series.From.ToLocalTime();
+            DateTimeOffset to = series.To.ToLocalTime();
+            string end = from.Date == to.Date ? $"{to:HH:mm}" : $"{to:dd MMM HH:mm}";
+            return $"{from:dd MMM HH:mm} → {end}";
+        }
+    }
+
+    private (double? Low, double? High) Bounds()
+    {
+        if (IsBinary) return (0, 1);
+        return _useRange && HasSensorBounds ? (Sensor?.Min, Sensor?.Max) : (null, null);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Sensor is null)
+        {
+            _loadedSensorId = null;
+            _series = null;
+            _error = null;
+            return;
+        }
+
+        if (!_retentionLoaded)
+        {
+            _retentionLoaded = true;
+            Result<HistoryInfoResponse> info = await State.HistoryInfo();
+            if (info.IsOk) _retentionDays = Math.Clamp(info.Value.RetentionDays, 1, 3650);
+        }
+
+        if (string.Equals(_loadedSensorId, Sensor.Sensor, StringComparison.OrdinalIgnoreCase)) return;
+
+        _loadedSensorId = Sensor.Sensor;
+        _offset = 0;
+        _useRange = false;
+        await Load();
+    }
+
+    private Task SelectHours(int hours)
+    {
+        if (_hours == hours) return Task.CompletedTask;
+        _hours = hours;
+        _offset = 0;
+        return Load();
+    }
+
+    private void ToggleScale() => _useRange = !_useRange;
+
+    private Task Earlier() => Navigate(_offset + 1);
+    private Task Later() => Navigate(_offset - 1);
+
+    private Task Move(ChangeEventArgs args) =>
+        int.TryParse(args.Value?.ToString(), out int position) ? Navigate(MaxOffset - position) : Task.CompletedTask;
+
+    private Task Navigate(int offset)
+    {
+        if (_offset == 0) _anchor = DateTimeOffset.Now;
+        _offset = Math.Clamp(offset, 0, MaxOffset);
+        return Load();
+    }
+
+    private Task Reset()
+    {
+        _offset = 0;
+        return Load();
+    }
+
+    private async Task Load()
+    {
+        if (Sensor is not { } sensor) return;
+        int version = ++_loadVersion;
+        _series = null;
+        _error = null;
+        _loading = true;
+        try
+        {
+            Result<HistorySeries> result = await State.History(sensor.Sensor, _hours, Until);
+            if (version != _loadVersion) return;
+            if (result.IsOk) _series = result.Value;
+            else _error = result.Error;
+        }
+        finally
+        {
+            if (version == _loadVersion) _loading = false;
+        }
+    }
+}
