@@ -1,34 +1,38 @@
 @inject CortanaState State
 
 <Modal Open="@(Sensor is not null)" Title="@ModalTitle" OnClose="OnClose">
-    <ChildContent>
+    <HeaderContent>
         @if (Sensor is not null)
         {
-            <div class="kiosk-history">
-                <div class="kiosk-history-bar">
-                    <div class="kiosk-seg" role="group" aria-label="Period">
-                        @foreach ((int hours, string label) in Periods)
-                        {
-                            <button type="button"
-                                    class="kiosk-seg-btn @(_hours == hours ? "is-active" : "")"
-                                    disabled="@_loading"
-                                    @onclick="() => SelectHours(hours)">
-                                @label
-                            </button>
-                        }
-                    </div>
-
-                    @if (HasSensorBounds)
+            <div class="kiosk-history-header-controls">
+                <div class="kiosk-seg" role="group" aria-label="Period">
+                    @foreach ((int hours, string label) in Periods)
                     {
                         <button type="button"
-                                class="btn btn-ghost btn-small kiosk-scale-btn"
+                                class="kiosk-seg-btn @(_hours == hours ? "is-active" : "")"
                                 disabled="@_loading"
-                                @onclick="ToggleScale">
-                            @(_useRange ? "Range" : "Fit")
+                                @onclick="() => SelectHours(hours)">
+                            @label
                         </button>
                     }
                 </div>
 
+                @if (HasSensorBounds)
+                {
+                    <button type="button"
+                            class="btn btn-ghost btn-small kiosk-scale-btn"
+                            disabled="@_loading"
+                            @onclick="ToggleScale">
+                        @(_useRange ? "Range" : "Fit")
+                    </button>
+                }
+            </div>
+        }
+    </HeaderContent>
+    <ChildContent>
+        @if (Sensor is not null)
+        {
+            <div class="kiosk-history">
                 <div class="kiosk-history-nav">
                     <button type="button" class="btn btn-small kiosk-step-btn"
                             disabled="@(_loading || _offset >= MaxOffset)"

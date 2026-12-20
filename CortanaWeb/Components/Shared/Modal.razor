@@ -6,6 +6,10 @@
     {
         <header class="modal-head">
             <h2 id="@_heading">@Title</h2>
+            @if (HeaderContent is not null)
+            {
+                <div class="modal-head-center">@HeaderContent</div>
+            }
             <button type="button" class="btn btn-ghost btn-small" data-dialog-close autofocus @onclick="OnClose">Close</button>
         </header>
         <div class="modal-body">@ChildContent</div>
@@ -19,6 +23,7 @@
 @code {
     [Parameter] public bool Open { get; set; }
     [Parameter] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? HeaderContent { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment? Footer { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }

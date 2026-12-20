@@ -62,7 +62,7 @@
             </button>
 
             <button type="button" class="btn btn-ghost kiosk-icon-btn" title="Customize kiosk" aria-label="Customize kiosk"
-                    @onclick="() => _customizing = true">
+                    @onclick="OpenCustomize">
                 <Icon Name="settings" Size="18"/>
             </button>
 
@@ -98,30 +98,7 @@
                         <div class="kiosk-sensor-grid @(VisibleSensors.Count <= 6 ? "kiosk-sensor-grid-fill" : "")">
                             @foreach (SensorView view in VisibleSensors)
                             {
-                                <button type="button" class="kiosk-sensor @SensorStateClass(view)"
-                                        title="@($"{view.Name} · Tap for history")"
-                                        @key="view.Sensor"
-                                        @onclick="() => OpenHistory(view)">
-                                    <div class="kiosk-sensor-row">
-                                        <span class="kiosk-orb kiosk-sensor-orb @ThermalClass(view)" aria-hidden="true">@view.Icon</span>
-                                        <div class="kiosk-sensor-body">
-                                            <strong class="kiosk-sensor-value">
-                                                <span>@ReadingValue(view)</span>
-                                                @if (ReadingUnit(view) is { } unit)
-                                                {
-                                                    <span class="kiosk-sensor-unit">@unit</span>
-                                                }
-                                            </strong>
-                                            <span class="kiosk-sensor-label">@view.Name</span>
-                                        </div>
-                                    </div>
-                                    @if (view is { Min: not null, Max: not null })
-                                    {
-                                        <div class="kiosk-meter" aria-hidden="true">
-                                            <span class="kiosk-meter-fill @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
-                                        </div>
-                                    }
-                                </button>
+                                @RenderSensorTile(view)
                             }
                         </div>
                     }
@@ -131,7 +108,7 @@
                             <p>@(State.Snapshot is null ? "Waiting for the Kernel…" : "No sensors selected")</p>
                             @if (AllSensors.Count > 0)
                             {
-                                <button type="button" class="btn btn-ghost btn-small" @onclick="() => _customizing = true">Choose</button>
+                                <button type="button" class="btn btn-ghost btn-small" @onclick="OpenCustomize">Choose</button>
                             }
                         </div>
                     }
@@ -144,7 +121,7 @@
                 <div class="kiosk-scroll kiosk-devices-scroll">
                     @if (VisibleDevices.Count > 0)
                     {
-                        <div class="kiosk-device-grid @DeviceGridClass">
+                        <div class="kiosk-device-grid @GridClassFor(VisibleDevices.Count)">
                             @foreach (DeviceView device in VisibleDevices)
                             {
                                 <button type="button"
@@ -173,7 +150,7 @@
                             <p>@(State.Snapshot is null ? "Waiting for the Kernel…" : "No devices selected")</p>
                             @if (AllDevices.Count > 0)
                             {
-                                <button type="button" class="btn btn-ghost btn-small" @onclick="() => _customizing = true">Choose</button>
+                                <button type="button" class="btn btn-ghost btn-small" @onclick="OpenCustomize">Choose</button>
                             }
                         </div>
                     }
@@ -206,7 +183,8 @@
         else if (_view == KioskView.Pc)
         {
             SourceView? computer = State.Source(SourceIds.Computer);
-            IReadOnlyList<SensorView> pcSensors = MachineSensors(SourceIds.Computer);
+            IReadOnlyList<SensorView> pcSensors = VisiblePcSensors;
+            IReadOnlyList<PcCommandTile> pcCommands = VisiblePcCommands;
             IReadOnlyList<(string Label, string Value)> pcFacts = SystemFacts(computer);
             DesktopLinkView? desktop = computer?.Desktop;
 
@@ -214,33 +192,10 @@
                 <div class="kiosk-scroll">
                     @if (pcSensors.Count > 0)
                     {
-                        <div class="kiosk-sensor-grid @(pcSensors.Count <= 4 && pcFacts.Count == 0 ? "kiosk-sensor-grid-fill" : "")">
+                        <div class="kiosk-sensor-grid @(pcSensors.Count <= 6 && pcFacts.Count == 0 ? "kiosk-sensor-grid-fill" : "")">
                             @foreach (SensorView view in pcSensors)
                             {
-                                <button type="button" class="kiosk-sensor @SensorStateClass(view)"
-                                        title="@($"{view.Name} · Tap for history")"
-                                        @key="view.Sensor"
-                                        @onclick="() => OpenHistory(view)">
-                                    <div class="kiosk-sensor-row">
-                                        <span class="kiosk-orb kiosk-sensor-orb @ThermalClass(view)" aria-hidden="true">@view.Icon</span>
-                                        <div class="kiosk-sensor-body">
-                                            <strong class="kiosk-sensor-value">
-                                                <span>@ReadingValue(view)</span>
-                                                @if (ReadingUnit(view) is { } unit)
-                                                {
-                                                    <span class="kiosk-sensor-unit">@unit</span>
-                                                }
-                                            </strong>
-                                            <span class="kiosk-sensor-label">@view.Name</span>
-                                        </div>
-                                    </div>
-                                    @if (view is { Min: not null, Max: not null })
-                                    {
-                                        <div class="kiosk-meter" aria-hidden="true">
-                                            <span class="kiosk-meter-fill @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
-                                        </div>
-                                    }
-                                </button>
+                                @RenderSensorTile(view)
                             }
                         </div>
                     }
@@ -260,7 +215,13 @@
 
                     @if (pcSensors.Count == 0 && pcFacts.Count == 0)
                     {
-                        <div class="kiosk-empty"><p>No PC readings yet</p></div>
+                        <div class="kiosk-empty">
+                            <p>@(AllPcSensors.Count == 0 ? "No PC readings yet" : "No PC sensors selected")</p>
+                            @if (AllPcSensors.Count > 0)
+                            {
+                                <button type="button" class="btn btn-ghost btn-small" @onclick="OpenCustomize">Choose</button>
+                            }
+                        </div>
                     }
                 </div>
 
@@ -269,66 +230,54 @@
 
             <section class="kiosk-pane kiosk-controls-pane" aria-label="PC commands">
                 <div class="kiosk-scroll">
-                    <div class="kiosk-device-grid kiosk-device-grid-six">
-                        @foreach (PcCommandTile tile in PcCommands)
-                        {
-                            bool supported = SupportsPc(desktop, tile);
-                            <button type="button"
-                                    class="quick kiosk-device @(tile.Danger ? "kiosk-device-danger" : "")"
-                                    disabled="@(Busy || !State.Online || desktop?.Connected != true || !supported)"
-                                    title="@tile.Label"
-                                    aria-label="@tile.Label"
-                                    @key="tile.Id"
-                                    @onclick="() => TriggerPcCommand(tile)">
-                                <span class="kiosk-orb kiosk-device-orb" aria-hidden="true">@tile.Icon</span>
-                                <span class="kiosk-device-name">@tile.Label</span>
-                                @if (desktop?.Connected == true && !supported)
-                                {
-                                    <small class="kiosk-device-detail">Unsupported</small>
-                                }
-                            </button>
-                        }
-                    </div>
+                    @if (pcCommands.Count > 0)
+                    {
+                        <div class="kiosk-device-grid @GridClassFor(pcCommands.Count)">
+                            @foreach (PcCommandTile tile in pcCommands)
+                            {
+                                bool supported = SupportsPc(desktop, tile);
+                                <button type="button"
+                                        class="quick kiosk-device @(tile.Danger ? "kiosk-device-danger" : "")"
+                                        disabled="@(Busy || !State.Online || desktop?.Connected != true || !supported)"
+                                        title="@tile.Label"
+                                        aria-label="@tile.Label"
+                                        @key="tile.Id"
+                                        @onclick="() => TriggerPcCommand(tile)">
+                                    <span class="kiosk-orb kiosk-device-orb" aria-hidden="true">@tile.Icon</span>
+                                    <span class="kiosk-device-name">@tile.Label</span>
+                                    @if (desktop?.Connected == true && !supported)
+                                    {
+                                        <small class="kiosk-device-detail">Unsupported</small>
+                                    }
+                                </button>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="kiosk-empty">
+                            <p>No PC commands selected</p>
+                            <button type="button" class="btn btn-ghost btn-small" @onclick="OpenCustomize">Choose</button>
+                        </div>
+                    }
                 </div>
             </section>
         }
         else
         {
             SourceView? raspberry = State.Source(SourceIds.Raspberry);
-            IReadOnlyList<SensorView> piSensors = MachineSensors(SourceIds.Raspberry);
+            IReadOnlyList<SensorView> piSensors = VisibleCoreSensors;
+            IReadOnlyList<ServiceId> services = VisibleCoreServices;
             IReadOnlyList<(string Label, string Value)> piFacts = RaspberryFacts(raspberry);
 
             <section class="kiosk-pane kiosk-sensors-pane" aria-label="Raspberry Pi sensors and info">
                 <div class="kiosk-scroll">
                     @if (piSensors.Count > 0)
                     {
-                        <div class="kiosk-sensor-grid @(piSensors.Count <= 4 && piFacts.Count == 0 ? "kiosk-sensor-grid-fill" : "")">
+                        <div class="kiosk-sensor-grid @(piSensors.Count <= 6 && piFacts.Count == 0 ? "kiosk-sensor-grid-fill" : "")">
                             @foreach (SensorView view in piSensors)
                             {
-                                <button type="button" class="kiosk-sensor @SensorStateClass(view)"
-                                        title="@($"{view.Name} · Tap for history")"
-                                        @key="view.Sensor"
-                                        @onclick="() => OpenHistory(view)">
-                                    <div class="kiosk-sensor-row">
-                                        <span class="kiosk-orb kiosk-sensor-orb @ThermalClass(view)" aria-hidden="true">@view.Icon</span>
-                                        <div class="kiosk-sensor-body">
-                                            <strong class="kiosk-sensor-value">
-                                                <span>@ReadingValue(view)</span>
-                                                @if (ReadingUnit(view) is { } unit)
-                                                {
-                                                    <span class="kiosk-sensor-unit">@unit</span>
-                                                }
-                                            </strong>
-                                            <span class="kiosk-sensor-label">@view.Name</span>
-                                        </div>
-                                    </div>
-                                    @if (view is { Min: not null, Max: not null })
-                                    {
-                                        <div class="kiosk-meter" aria-hidden="true">
-                                            <span class="kiosk-meter-fill @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
-                                        </div>
-                                    }
-                                </button>
+                                @RenderSensorTile(view)
                             }
                         </div>
                     }
@@ -348,7 +297,13 @@
 
                     @if (piSensors.Count == 0 && piFacts.Count == 0)
                     {
-                        <div class="kiosk-empty"><p>No Raspberry readings yet</p></div>
+                        <div class="kiosk-empty">
+                            <p>@(AllCoreSensors.Count == 0 ? "No Raspberry readings yet" : "No Raspberry sensors selected")</p>
+                            @if (AllCoreSensors.Count > 0)
+                            {
+                                <button type="button" class="btn btn-ghost btn-small" @onclick="OpenCustomize">Choose</button>
+                            }
+                        </div>
                     }
                 </div>
 
@@ -358,93 +313,45 @@
                 }
             </section>
 
-            <section class="kiosk-pane kiosk-controls-pane" aria-label="Core subfunctions and services">
-                <div class="kiosk-core-head">
-                    <div class="kiosk-seg" role="tablist" aria-label="Core sections">
-                        <button type="button" role="tab" aria-selected="@(_coreTab == CoreTab.Modules)"
-                                class="kiosk-seg-btn @(_coreTab == CoreTab.Modules ? "is-active" : "")"
-                                @onclick="() => _coreTab = CoreTab.Modules">Modules</button>
-                        <button type="button" role="tab" aria-selected="@(_coreTab == CoreTab.Services)"
-                                class="kiosk-seg-btn @(_coreTab == CoreTab.Services ? "is-active" : "")"
-                                @onclick="() => _coreTab = CoreTab.Services">Services</button>
-                    </div>
-                    @if (_coreTab == CoreTab.Modules)
-                    {
-                        <button type="button" class="btn btn-ghost btn-small kiosk-refresh-btn"
-                                disabled="@_loadingModules"
-                                @onclick="LoadModulesAsync">Refresh</button>
-                    }
-                </div>
-
+            <section class="kiosk-pane kiosk-controls-pane" aria-label="Core services">
                 <div class="kiosk-scroll">
-                    @if (_coreTab == CoreTab.Modules)
+                    @if (services.Count > 0)
                     {
-                        @if (_moduleError is not null)
-                        {
-                            <p class="kiosk-empty" role="alert">@_moduleError</p>
-                        }
-                        else if (_modules.Count == 0)
-                        {
-                            <p class="kiosk-empty" role="status">@(_loadingModules ? "Loading…" : "No modules")</p>
-                        }
-                        else
-                        {
-                            <div class="kiosk-core-list">
-                                @foreach (ModuleStatus module in _modules)
-                                {
-                                    bool moving = module.State is ModuleState.Starting or ModuleState.Stopping;
-                                    <div class="kiosk-core-row" @key="module.Id">
-                                        <div class="kiosk-core-info">
-                                            <strong>@module.Name</strong>
-                                            <small class="@(module.State == ModuleState.Failed ? "is-bad" : module.State == ModuleState.Enabled ? "is-ok" : "")">
-                                                @ModuleLabel(module.State)
-                                            </small>
-                                        </div>
-                                        <div class="kiosk-core-actions">
-                                            @if (module.State == ModuleState.Failed)
-                                            {
-                                                <button type="button" class="btn btn-small" disabled="@Busy"
-                                                        @onclick="() => ToggleModule(module, SwitchAction.On)">Retry</button>
-                                            }
-                                            <button type="button"
-                                                    class="switch @(module.ConfiguredEnabled ? "switch-on" : "")"
-                                                    role="switch"
-                                                    aria-checked="@(module.ConfiguredEnabled ? "true" : "false")"
-                                                    aria-label="@module.Name"
-                                                    disabled="@(Busy || moving)"
-                                                    @onclick="() => ToggleModule(module, module.ConfiguredEnabled ? SwitchAction.Off : SwitchAction.On)">
-                                                <span class="knob"></span>
-                                            </button>
+                        <div class="kiosk-service-grid @(services.Count <= 4 ? "kiosk-service-grid-fill" : "")">
+                            @foreach (ServiceId service in services)
+                            {
+                                bool running = State.ServiceRunning(service);
+                                <article class="kiosk-service-card @(running ? "is-running" : "")" @key="service">
+                                    <div class="kiosk-service-top">
+                                        <span class="kiosk-orb kiosk-service-orb" aria-hidden="true">@ServiceIcon(service)</span>
+                                        <div class="kiosk-service-title">
+                                            <strong>@service</strong>
+                                            <small>@(running ? "Running" : "Stopped")</small>
                                         </div>
                                     </div>
-                                }
-                            </div>
-                        }
+                                    <div class="kiosk-service-grid-actions">
+                                        <button type="button" class="btn btn-on kiosk-svc-btn"
+                                                disabled="@(Busy || !State.Online)"
+                                                @onclick="() => RunService(service, ServiceAction.Start)">Start</button>
+                                        <button type="button" class="btn kiosk-svc-btn"
+                                                disabled="@(Busy || !State.Online)"
+                                                @onclick="() => RunService(service, ServiceAction.Restart)">Restart</button>
+                                        <button type="button" class="btn kiosk-svc-btn"
+                                                disabled="@(Busy || !State.Online)"
+                                                @onclick="() => RunService(service, ServiceAction.Update)">Update</button>
+                                        <button type="button" class="btn btn-off kiosk-svc-btn"
+                                                disabled="@(Busy || !State.Online)"
+                                                @onclick="() => RunService(service, ServiceAction.Stop)">Stop</button>
+                                    </div>
+                                </article>
+                            }
+                        </div>
                     }
                     else
                     {
-                        <div class="kiosk-core-list">
-                            @foreach (ServiceId service in Enum.GetValues<ServiceId>())
-                            {
-                                bool running = State.ServiceRunning(service);
-                                <div class="kiosk-service-row" @key="service">
-                                    <div class="kiosk-service-head">
-                                        <span class="kiosk-status-dot @(running ? "is-ok" : "is-bad")"></span>
-                                        <strong>@service</strong>
-                                        <small>@(running ? "Running" : "Stopped")</small>
-                                    </div>
-                                    <div class="kiosk-service-actions">
-                                        <button type="button" class="btn btn-on btn-small" disabled="@(Busy || !State.Online)"
-                                                @onclick="() => RunService(service, ServiceAction.Start)">Start</button>
-                                        <button type="button" class="btn btn-small" disabled="@(Busy || !State.Online)"
-                                                @onclick="() => RunService(service, ServiceAction.Restart)">Restart</button>
-                                        <button type="button" class="btn btn-small" disabled="@(Busy || !State.Online)"
-                                                @onclick="() => RunService(service, ServiceAction.Update)">Update</button>
-                                        <button type="button" class="btn btn-off btn-small" disabled="@(Busy || !State.Online)"
-                                                @onclick="() => RunService(service, ServiceAction.Stop)">Stop</button>
-                                    </div>
-                                </div>
-                            }
+                        <div class="kiosk-empty">
+                            <p>No services selected</p>
+                            <button type="button" class="btn btn-ghost btn-small" @onclick="OpenCustomize">Choose</button>
                         </div>
                     }
                 </div>
@@ -524,130 +431,108 @@
     </Footer>
 </Modal>
 
-<Modal Open="@_customizing" Title="Customize kiosk" OnClose="() => _customizing = false">
+<Modal Open="@_customizing" Title="Customize" OnClose="() => _customizing = false">
+    <HeaderContent>
+        <div class="kiosk-seg" role="tablist" aria-label="Customize tab">
+            <button type="button" role="tab" aria-selected="@(_customTab == KioskView.Home)"
+                    class="kiosk-seg-btn @(_customTab == KioskView.Home ? "is-active" : "")"
+                    @onclick="() => _customTab = KioskView.Home">Home</button>
+            <button type="button" role="tab" aria-selected="@(_customTab == KioskView.Pc)"
+                    class="kiosk-seg-btn @(_customTab == KioskView.Pc ? "is-active" : "")"
+                    @onclick="() => _customTab = KioskView.Pc">PC</button>
+            <button type="button" role="tab" aria-selected="@(_customTab == KioskView.Core)"
+                    class="kiosk-seg-btn @(_customTab == KioskView.Core ? "is-active" : "")"
+                    @onclick="() => _customTab = KioskView.Core">Core</button>
+        </div>
+    </HeaderContent>
     <ChildContent>
         <div class="kiosk-picker">
-            <div>
-                <h3>Devices (order &amp; visibility)</h3>
-                <div class="kiosk-order-list">
-                    @{
-                        IReadOnlyList<DeviceView> selectedDevices = VisibleDevices;
-                        HashSet<string> selectedDeviceSet = [.. selectedDevices.Select(device => device.Device)];
-                    }
-                    @for (int i = 0; i < selectedDevices.Count; i++)
-                    {
-                        DeviceView device = selectedDevices[i];
-                        int index = i;
-                        <div class="kiosk-order-row" @key="device.Device">
-                            <label class="kiosk-order-check">
-                                <input type="checkbox" checked
-                                       @onchange="args => ToggleDevice(device.Device, args.Value is true)"/>
-                                <span>@device.Icon @device.Name</span>
-                            </label>
-                            <div class="kiosk-order-actions">
-                                <button type="button" class="btn btn-ghost kiosk-order-btn"
-                                        disabled="@(index == 0)"
-                                        aria-label="@($"Move {device.Name} up")"
-                                        @onclick="() => MoveDevice(device.Device, -1)">↑</button>
-                                <button type="button" class="btn btn-ghost kiosk-order-btn"
-                                        disabled="@(index == selectedDevices.Count - 1)"
-                                        aria-label="@($"Move {device.Name} down")"
-                                        @onclick="() => MoveDevice(device.Device, 1)">↓</button>
-                            </div>
-                        </div>
-                    }
-                    @foreach (DeviceView device in AllDevices.Where(item => !selectedDeviceSet.Contains(item.Device)))
-                    {
-                        <div class="kiosk-order-row kiosk-order-off" @key="device.Device">
-                            <label class="kiosk-order-check">
-                                <input type="checkbox"
-                                       @onchange="args => ToggleDevice(device.Device, args.Value is true)"/>
-                                <span>@device.Icon @device.Name</span>
-                            </label>
-                        </div>
-                    }
+            @if (_customTab == KioskView.Home)
+            {
+                @RenderOrderPicker("Devices",
+                    [.. VisibleDevices.Select(d => new PickerItem(d.Device, $"{d.Icon} {d.Name}"))],
+                    [.. AllDevices.Select(d => new PickerItem(d.Device, $"{d.Icon} {d.Name}"))],
+                    "No registered devices yet.",
+                    ToggleDevice,
+                    MoveDevice)
+
+                @RenderOrderPicker("Sensors",
+                    [.. VisibleSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
+                    [.. AllSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
+                    "No registered sensors yet.",
+                    ToggleSensor,
+                    MoveSensor)
+
+                <div class="kiosk-picker-options">
+                    <label class="kiosk-check kiosk-check-wide">
+                        <input type="checkbox" checked="@_prefs.ShowDeviceNames"
+                               @onchange="args => SetShowDeviceNames(args.Value is true)"/>
+                        <span>Show small names under device icons</span>
+                    </label>
+
+                    <label class="kiosk-select-row">
+                        <span>Incoming notification popups</span>
+                        <select value="@_prefs.NotificationPopups" @onchange="args => SetNotificationPopups(args.Value?.ToString())">
+                            <option value="Off">Off (badge only)</option>
+                            <option value="Messages">Messages only</option>
+                            <option value="Warning">Warnings &amp; Messages</option>
+                            <option value="Info">All notifications</option>
+                        </select>
+                    </label>
+
+                    <label class="kiosk-check kiosk-check-wide">
+                        <input type="checkbox" checked="@_prefs.DimOnSleep"
+                               @onchange="args => SetDimOnSleep(args.Value is true)"/>
+                        <span>Dim screen automatically when Sleep mode turns on</span>
+                    </label>
                 </div>
-                @if (AllDevices.Count == 0)
-                {
-                    <p class="section-hint">No registered devices yet.</p>
-                }
-            </div>
+            }
+            else if (_customTab == KioskView.Pc)
+            {
+                @RenderOrderPicker("PC commands",
+                    [.. VisiblePcCommands.Select(c => new PickerItem(c.Id, $"{c.Icon} {c.Label}"))],
+                    [.. AllPcCommands.Select(c => new PickerItem(c.Id, $"{c.Icon} {c.Label}"))],
+                    "No PC commands.",
+                    TogglePcCommand,
+                    MovePcCommand)
 
-            <div>
-                <h3>Sensors (order &amp; visibility)</h3>
-                <div class="kiosk-order-list">
-                    @{
-                        IReadOnlyList<SensorView> selectedSensors = VisibleSensors;
-                        HashSet<string> selectedSensorSet = [.. selectedSensors.Select(sensor => sensor.Sensor)];
-                    }
-                    @for (int i = 0; i < selectedSensors.Count; i++)
-                    {
-                        SensorView sensor = selectedSensors[i];
-                        int index = i;
-                        <div class="kiosk-order-row" @key="sensor.Sensor">
-                            <label class="kiosk-order-check">
-                                <input type="checkbox" checked
-                                       @onchange="args => ToggleSensor(sensor.Sensor, args.Value is true)"/>
-                                <span>@sensor.Icon @sensor.Name</span>
-                            </label>
-                            <div class="kiosk-order-actions">
-                                <button type="button" class="btn btn-ghost kiosk-order-btn"
-                                        disabled="@(index == 0)"
-                                        aria-label="@($"Move {sensor.Name} up")"
-                                        @onclick="() => MoveSensor(sensor.Sensor, -1)">↑</button>
-                                <button type="button" class="btn btn-ghost kiosk-order-btn"
-                                        disabled="@(index == selectedSensors.Count - 1)"
-                                        aria-label="@($"Move {sensor.Name} down")"
-                                        @onclick="() => MoveSensor(sensor.Sensor, 1)">↓</button>
-                            </div>
-                        </div>
-                    }
-                    @foreach (SensorView sensor in AllSensors.Where(item => !selectedSensorSet.Contains(item.Sensor)))
-                    {
-                        <div class="kiosk-order-row kiosk-order-off" @key="sensor.Sensor">
-                            <label class="kiosk-order-check">
-                                <input type="checkbox"
-                                       @onchange="args => ToggleSensor(sensor.Sensor, args.Value is true)"/>
-                                <span>@sensor.Icon @sensor.Name</span>
-                            </label>
-                        </div>
-                    }
-                </div>
-                @if (AllSensors.Count == 0)
-                {
-                    <p class="section-hint">No registered sensors yet.</p>
-                }
-            </div>
+                @RenderOrderPicker("PC sensors",
+                    [.. VisiblePcSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
+                    [.. AllPcSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
+                    "No registered PC sensors yet.",
+                    TogglePcSensor,
+                    MovePcSensor)
+            }
+            else
+            {
+                @RenderOrderPicker("Services",
+                    [.. VisibleCoreServices.Select(s => new PickerItem(s.ToString(), $"{ServiceIcon(s)} {s}"))],
+                    [.. AllCoreServices.Select(s => new PickerItem(s.ToString(), $"{ServiceIcon(s)} {s}"))],
+                    "No services.",
+                    ToggleCoreService,
+                    MoveCoreService)
 
-            <div class="kiosk-picker-options">
-                <label class="kiosk-check kiosk-check-wide">
-                    <input type="checkbox" checked="@_prefs.ShowDeviceNames"
-                           @onchange="args => SetShowDeviceNames(args.Value is true)"/>
-                    <span>Show small names under device icons</span>
-                </label>
-
-                <label class="kiosk-select-row">
-                    <span>Incoming notification popups</span>
-                    <select value="@_prefs.NotificationPopups" @onchange="args => SetNotificationPopups(args.Value?.ToString())">
-                        <option value="Off">Off (badge only)</option>
-                        <option value="Messages">Messages only</option>
-                        <option value="Warning">Warnings &amp; Messages</option>
-                        <option value="Info">All notifications</option>
-                    </select>
-                </label>
-
-                <label class="kiosk-check kiosk-check-wide">
-                    <input type="checkbox" checked="@_prefs.DimOnSleep"
-                           @onchange="args => SetDimOnSleep(args.Value is true)"/>
-                    <span>Dim screen automatically when Sleep mode turns on</span>
-                </label>
-            </div>
+                @RenderOrderPicker("Raspberry sensors",
+                    [.. VisibleCoreSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
+                    [.. AllCoreSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
+                    "No registered Raspberry sensors yet.",
+                    ToggleCoreSensor,
+                    MoveCoreSensor)
+            }
         </div>
     </ChildContent>
     <Footer>
-        @if (_prefs.Devices is not null || _prefs.Sensors is not null)
+        @if (_customTab == KioskView.Home && (_prefs.Devices is not null || _prefs.Sensors is not null))
         {
-            <button type="button" class="btn btn-ghost" @onclick="ResetToDashboard">Follow dashboard</button>
+            <button type="button" class="btn btn-ghost" @onclick="ResetHome">Follow dashboard</button>
+        }
+        else if (_customTab == KioskView.Pc && (_prefs.PcSensors is not null || _prefs.PcCommands is not null))
+        {
+            <button type="button" class="btn btn-ghost" @onclick="ResetPc">Reset PC</button>
+        }
+        else if (_customTab == KioskView.Core && (_prefs.CoreSensors is not null || _prefs.CoreServices is not null))
+        {
+            <button type="button" class="btn btn-ghost" @onclick="ResetCore">Reset Core</button>
         }
         <button type="button" class="btn" @onclick="() => _customizing = false">Done</button>
     </Footer>
@@ -655,21 +540,26 @@
 
 @code {
     private enum KioskView { Home, Pc, Core }
-    private enum CoreTab { Modules, Services }
 
     private sealed record KioskPrefs(
         string[]? Devices = null,
         string[]? Sensors = null,
         bool DimOnSleep = true,
         string NotificationPopups = "Warning",
-        bool ShowDeviceNames = true);
+        bool ShowDeviceNames = true,
+        string[]? PcSensors = null,
+        string[]? PcCommands = null,
+        string[]? CoreSensors = null,
+        string[]? CoreServices = null);
 
     private sealed record PcCommandTile(string Id, string Label, string Icon, ComputerCommand Command,
         string Argument = "", bool RequiresCapability = false, bool Danger = false, string? Confirmation = null);
 
+    private sealed record PickerItem(string Id, string Label);
+
     private sealed record ConfirmAction(string Title, string Prompt, string ConfirmLabel, bool Danger, Func<Task<string>> Action);
 
-    private static readonly PcCommandTile[] PcCommands =
+    private static readonly PcCommandTile[] AllPcCommands =
     [
         new("suspend", "Suspend", "🌙", ComputerCommand.Suspend, Danger: true, Confirmation: "Suspend the PC now?"),
         new("keep-awake", "Keep awake", "☀️", ComputerCommand.KeepAwake, Argument: "On", RequiresCapability: true),
@@ -679,13 +569,15 @@
         new("shutdown", "Shutdown", "🛑", ComputerCommand.Shutdown, Danger: true, Confirmation: "Shut down the PC now?")
     ];
 
+    private static readonly ServiceId[] AllCoreServices = Enum.GetValues<ServiceId>();
+
     private static readonly (string Key, string Label)[] SystemFields =
         [("os", "OS"), ("uptime", "Uptime"), ("memory", "Memory"), ("disk", "Disk")];
 
     private const string DiskPrefix = "disk:";
 
     private KioskView _view = KioskView.Home;
-    private CoreTab _coreTab = CoreTab.Modules;
+    private KioskView _customTab = KioskView.Home;
     private DashboardLayout _dashboardLayout = new([], []);
     private KioskPrefs _prefs = new();
     private bool _customizing;
@@ -710,13 +602,10 @@
     private int _unreadCount;
     private NotificationLevel _unreadHighest = NotificationLevel.Info;
 
-    private IReadOnlyList<ModuleStatus> _modules = [];
-    private bool _loadingModules;
-    private string? _moduleError;
-    private string? _moduleStamp;
-
     private IReadOnlyList<DeviceView> AllDevices => State.Snapshot?.Devices ?? [];
     private IReadOnlyList<SensorView> AllSensors => State.Snapshot?.Sensors ?? [];
+    private IReadOnlyList<SensorView> AllPcSensors => MachineSensors(SourceIds.Computer);
+    private IReadOnlyList<SensorView> AllCoreSensors => MachineSensors(SourceIds.Raspberry);
 
     private bool PcConnected =>
         State.Source(SourceIds.Computer) is { State: SourceState.Online } computer
@@ -740,40 +629,48 @@
                 ? _dashboardLayout.Sensors
                 : [.. AllSensors.Select(sensor => sensor.Sensor)];
 
-    private IReadOnlyList<DeviceView> VisibleDevices
-    {
-        get
-        {
-            Dictionary<string, DeviceView> byId = new();
-            foreach (DeviceView device in AllDevices) byId.TryAdd(device.Device, device);
-            List<DeviceView> ordered = [];
-            foreach (string id in SelectedDeviceOrder)
-            {
-                if (byId.Remove(id, out DeviceView? device)) ordered.Add(device);
-            }
-            return ordered;
-        }
-    }
+    private IReadOnlyList<DeviceView> VisibleDevices =>
+        OrderByIds(AllDevices, SelectedDeviceOrder, device => device.Device);
 
-    private IReadOnlyList<SensorView> VisibleSensors
+    private IReadOnlyList<SensorView> VisibleSensors =>
+        OrderByIds(AllSensors, SelectedSensorOrder, sensor => sensor.Sensor);
+
+    private IReadOnlyList<SensorView> VisiblePcSensors =>
+        _prefs.PcSensors is { } custom
+            ? OrderByIds(AllPcSensors, custom, sensor => sensor.Sensor)
+            : AllPcSensors;
+
+    private IReadOnlyList<PcCommandTile> VisiblePcCommands =>
+        _prefs.PcCommands is { } custom
+            ? OrderByIds(AllPcCommands, custom, cmd => cmd.Id)
+            : AllPcCommands;
+
+    private IReadOnlyList<SensorView> VisibleCoreSensors =>
+        _prefs.CoreSensors is { } custom
+            ? OrderByIds(AllCoreSensors, custom, sensor => sensor.Sensor)
+            : AllCoreSensors;
+
+    private IReadOnlyList<ServiceId> VisibleCoreServices =>
+        _prefs.CoreServices is { } custom
+            ? OrderByIds(AllCoreServices, custom, service => service.ToString())
+            : AllCoreServices;
+
+    private static IReadOnlyList<T> OrderByIds<T>(IReadOnlyList<T> all, IReadOnlyList<string> order, Func<T, string> keyOf)
     {
-        get
+        Dictionary<string, T> byId = new(StringComparer.OrdinalIgnoreCase);
+        foreach (T item in all) byId.TryAdd(keyOf(item), item);
+        List<T> ordered = [];
+        foreach (string id in order)
         {
-            Dictionary<string, SensorView> byId = new();
-            foreach (SensorView sensor in AllSensors) byId.TryAdd(sensor.Sensor, sensor);
-            List<SensorView> ordered = [];
-            foreach (string id in SelectedSensorOrder)
-            {
-                if (byId.Remove(id, out SensorView? sensor)) ordered.Add(sensor);
-            }
-            return ordered;
+            if (byId.Remove(id, out T? item)) ordered.Add(item);
         }
+        return ordered;
     }
 
     private IReadOnlyList<SensorView> MachineSensors(string source) =>
         [.. AllSensors.Where(view => view.Source.Equals(source, StringComparison.OrdinalIgnoreCase))];
 
-    private string DeviceGridClass => VisibleDevices.Count switch
+    private static string GridClassFor(int count) => count switch
     {
         <= 2 => "kiosk-device-grid-few",
         <= 4 => "kiosk-device-grid-four",
@@ -789,6 +686,86 @@
             NotificationLevel.Warning => "kiosk-bell-warning",
             _ => "kiosk-bell-info"
         };
+
+    private RenderFragment RenderSensorTile(SensorView view) => __builder =>
+    {
+        <button type="button" class="kiosk-sensor @SensorStateClass(view)"
+                title="@($"{view.Name} · Tap for history")"
+                @key="view.Sensor"
+                @onclick="() => OpenHistory(view)">
+            <div class="kiosk-sensor-row">
+                <span class="kiosk-orb kiosk-sensor-orb @ThermalClass(view)" aria-hidden="true">@view.Icon</span>
+                <div class="kiosk-sensor-body">
+                    <strong class="kiosk-sensor-value">
+                        <span>@ReadingValue(view)</span>
+                        @if (ReadingUnit(view) is { } unit)
+                        {
+                            <span class="kiosk-sensor-unit">@unit</span>
+                        }
+                    </strong>
+                    <span class="kiosk-sensor-label">@view.Name</span>
+                </div>
+            </div>
+            @if (view is { Min: not null, Max: not null })
+            {
+                <div class="kiosk-meter" aria-hidden="true">
+                    <span class="kiosk-meter-fill @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                </div>
+            }
+        </button>
+    };
+
+    private RenderFragment RenderOrderPicker(
+        string heading,
+        IReadOnlyList<PickerItem> selected,
+        IReadOnlyList<PickerItem> all,
+        string emptyText,
+        Func<string, bool, Task> onToggle,
+        Func<string, int, Task> onMove) => __builder =>
+    {
+        HashSet<string> selectedSet = [.. selected.Select(item => item.Id)];
+        <div>
+            <h3>@heading</h3>
+            <div class="kiosk-order-list">
+                @for (int i = 0; i < selected.Count; i++)
+                {
+                    PickerItem item = selected[i];
+                    int index = i;
+                    <div class="kiosk-order-row" @key="item.Id">
+                        <label class="kiosk-order-check">
+                            <input type="checkbox" checked
+                                   @onchange="args => onToggle(item.Id, args.Value is true)"/>
+                            <span>@item.Label</span>
+                        </label>
+                        <div class="kiosk-order-actions">
+                            <button type="button" class="btn btn-ghost kiosk-order-btn"
+                                    disabled="@(index == 0)"
+                                    aria-label="@($"Move {item.Label} up")"
+                                    @onclick="() => onMove(item.Id, -1)">↑</button>
+                            <button type="button" class="btn btn-ghost kiosk-order-btn"
+                                    disabled="@(index == selected.Count - 1)"
+                                    aria-label="@($"Move {item.Label} down")"
+                                    @onclick="() => onMove(item.Id, 1)">↓</button>
+                        </div>
+                    </div>
+                }
+                @foreach (PickerItem item in all.Where(entry => !selectedSet.Contains(entry.Id)))
+                {
+                    <div class="kiosk-order-row kiosk-order-off" @key="item.Id">
+                        <label class="kiosk-order-check">
+                            <input type="checkbox"
+                                   @onchange="args => onToggle(item.Id, args.Value is true)"/>
+                            <span>@item.Label</span>
+                        </label>
+                    </div>
+                }
+            </div>
+            @if (all.Count == 0)
+            {
+                <p class="section-hint">@emptyText</p>
+            }
+        </div>
+    };
 
     private RenderFragment RenderStatusDock() => __builder =>
     {
@@ -889,21 +866,11 @@
 
         if (_view == KioskView.Pc && !PcConnected) _view = KioskView.Home;
 
-        if (_view == KioskView.Core)
-        {
-            string stamp = string.Join('|', (State.Snapshot?.Plugins ?? []).Select(module => $"{module.Id}:{module.Active}:{module.Detail}"));
-            if (stamp != _moduleStamp)
-            {
-                _moduleStamp = stamp;
-                if (!Busy) await LoadModulesAsync();
-            }
-        }
-
         await ReloadNotificationsAsync();
         StateHasChanged();
     }
 
-    private async Task StepView(int delta)
+    private void StepView(int delta)
     {
         IReadOnlyList<KioskView> views = AvailableViews;
         int current = 0;
@@ -913,39 +880,15 @@
         }
         int next = (current + delta + views.Count) % views.Count;
         _view = views[next];
-        if (_view == KioskView.Core && _modules.Count == 0) await LoadModulesAsync();
+    }
+
+    private void OpenCustomize()
+    {
+        _customTab = _view;
+        _customizing = true;
     }
 
     private void OpenHistory(SensorView sensor) => _historySensor = sensor;
-
-    private async Task LoadModulesAsync()
-    {
-        if (_loadingModules) return;
-        _loadingModules = true;
-        try
-        {
-            Result<IReadOnlyList<ModuleStatus>> result = await State.Modules();
-            if (result.IsOk)
-            {
-                _modules = result.Value;
-                _moduleError = null;
-            }
-            else
-            {
-                _moduleError = result.Error;
-            }
-        }
-        finally
-        {
-            _loadingModules = false;
-        }
-    }
-
-    private async Task ToggleModule(ModuleStatus module, SwitchAction action)
-    {
-        await RunWithAutoClear(() => State.SwitchModule(module.Id, action));
-        await LoadModulesAsync();
-    }
 
     private Task RunService(ServiceId service, ServiceAction action)
     {
@@ -1171,55 +1114,74 @@
         Message = null;
     }
 
-    private Task ToggleDevice(string id, bool wanted)
+    private Task ToggleDevice(string id, bool wanted) =>
+        SavePrefs(_prefs with { Devices = ToggleIn([.. VisibleDevices.Select(d => d.Device)], id, wanted) });
+
+    private Task MoveDevice(string id, int delta) =>
+        MoveIn([.. VisibleDevices.Select(d => d.Device)], id, delta) is { } next
+            ? SavePrefs(_prefs with { Devices = next })
+            : Task.CompletedTask;
+
+    private Task ToggleSensor(string id, bool wanted) =>
+        SavePrefs(_prefs with { Sensors = ToggleIn([.. VisibleSensors.Select(s => s.Sensor)], id, wanted) });
+
+    private Task MoveSensor(string id, int delta) =>
+        MoveIn([.. VisibleSensors.Select(s => s.Sensor)], id, delta) is { } next
+            ? SavePrefs(_prefs with { Sensors = next })
+            : Task.CompletedTask;
+
+    private Task TogglePcSensor(string id, bool wanted) =>
+        SavePrefs(_prefs with { PcSensors = ToggleIn([.. VisiblePcSensors.Select(s => s.Sensor)], id, wanted) });
+
+    private Task MovePcSensor(string id, int delta) =>
+        MoveIn([.. VisiblePcSensors.Select(s => s.Sensor)], id, delta) is { } next
+            ? SavePrefs(_prefs with { PcSensors = next })
+            : Task.CompletedTask;
+
+    private Task TogglePcCommand(string id, bool wanted) =>
+        SavePrefs(_prefs with { PcCommands = ToggleIn([.. VisiblePcCommands.Select(c => c.Id)], id, wanted) });
+
+    private Task MovePcCommand(string id, int delta) =>
+        MoveIn([.. VisiblePcCommands.Select(c => c.Id)], id, delta) is { } next
+            ? SavePrefs(_prefs with { PcCommands = next })
+            : Task.CompletedTask;
+
+    private Task ToggleCoreSensor(string id, bool wanted) =>
+        SavePrefs(_prefs with { CoreSensors = ToggleIn([.. VisibleCoreSensors.Select(s => s.Sensor)], id, wanted) });
+
+    private Task MoveCoreSensor(string id, int delta) =>
+        MoveIn([.. VisibleCoreSensors.Select(s => s.Sensor)], id, delta) is { } next
+            ? SavePrefs(_prefs with { CoreSensors = next })
+            : Task.CompletedTask;
+
+    private Task ToggleCoreService(string id, bool wanted) =>
+        SavePrefs(_prefs with { CoreServices = ToggleIn([.. VisibleCoreServices.Select(s => s.ToString())], id, wanted) });
+
+    private Task MoveCoreService(string id, int delta) =>
+        MoveIn([.. VisibleCoreServices.Select(s => s.ToString())], id, delta) is { } next
+            ? SavePrefs(_prefs with { CoreServices = next })
+            : Task.CompletedTask;
+
+    private static string[] ToggleIn(List<string> list, string id, bool wanted)
     {
-        List<string> next = [.. VisibleDevices.Select(device => device.Device)];
         if (wanted)
         {
-            if (!next.Contains(id)) next.Add(id);
+            if (!list.Contains(id)) list.Add(id);
         }
         else
         {
-            next.Remove(id);
+            list.Remove(id);
         }
-        return SavePrefs(_prefs with { Devices = [.. next] });
+        return [.. list];
     }
 
-    private Task MoveDevice(string id, int delta)
-    {
-        List<string> next = [.. VisibleDevices.Select(device => device.Device)];
-        if (!MoveItem(next, id, delta)) return Task.CompletedTask;
-        return SavePrefs(_prefs with { Devices = [.. next] });
-    }
-
-    private Task ToggleSensor(string id, bool wanted)
-    {
-        List<string> next = [.. VisibleSensors.Select(sensor => sensor.Sensor)];
-        if (wanted)
-        {
-            if (!next.Contains(id)) next.Add(id);
-        }
-        else
-        {
-            next.Remove(id);
-        }
-        return SavePrefs(_prefs with { Sensors = [.. next] });
-    }
-
-    private Task MoveSensor(string id, int delta)
-    {
-        List<string> next = [.. VisibleSensors.Select(sensor => sensor.Sensor)];
-        if (!MoveItem(next, id, delta)) return Task.CompletedTask;
-        return SavePrefs(_prefs with { Sensors = [.. next] });
-    }
-
-    private static bool MoveItem(List<string> list, string id, int delta)
+    private static string[]? MoveIn(List<string> list, string id, int delta)
     {
         int index = list.IndexOf(id);
         int target = index + delta;
-        if (index < 0 || target < 0 || target >= list.Count) return false;
+        if (index < 0 || target < 0 || target >= list.Count) return null;
         (list[index], list[target]) = (list[target], list[index]);
-        return true;
+        return [.. list];
     }
 
     private Task SetShowDeviceNames(bool show) => SavePrefs(_prefs with { ShowDeviceNames = show });
@@ -1229,7 +1191,9 @@
     private Task SetNotificationPopups(string? mode) =>
         SavePrefs(_prefs with { NotificationPopups = string.IsNullOrWhiteSpace(mode) ? "Warning" : mode });
 
-    private Task ResetToDashboard() => SavePrefs(_prefs with { Devices = null, Sensors = null });
+    private Task ResetHome() => SavePrefs(_prefs with { Devices = null, Sensors = null });
+    private Task ResetPc() => SavePrefs(_prefs with { PcSensors = null, PcCommands = null });
+    private Task ResetCore() => SavePrefs(_prefs with { CoreSensors = null, CoreServices = null });
 
     private async Task SavePrefs(KioskPrefs next)
     {
@@ -1276,11 +1240,13 @@
         _ => "Home"
     };
 
-    private static string ModuleLabel(ModuleState state) => state switch
+    private static string ServiceIcon(ServiceId service) => service switch
     {
-        ModuleState.Enabled => "On",
-        ModuleState.Disabled => "Off",
-        _ => state.ToString()
+        ServiceId.Kernel => "🧠",
+        ServiceId.Telegram => "✈️",
+        ServiceId.Discord => "💬",
+        ServiceId.Web => "🌐",
+        _ => "⚙️"
     };
 
     private static IReadOnlyList<(string Label, string Value)> SystemFacts(SourceView? source)

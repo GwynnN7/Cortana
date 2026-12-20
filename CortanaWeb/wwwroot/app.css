@@ -464,13 +464,22 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.9rem;
-    padding: 1rem 1.1rem;
+    gap: 0.75rem;
+    padding: 0.8rem 1.05rem;
     border-bottom: 1px solid var(--border);
 }
 
-.modal-head h2 { margin: 0; font-size: 1.05rem; }
-.modal-body { padding: 1.1rem; overflow-y: auto; }
+.modal-head:has(.modal-head-center) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+}
+
+.modal-head:has(.modal-head-center) > button[data-dialog-close] { justify-self: end; }
+.modal-head-center { display: flex; align-items: center; justify-content: center; }
+
+.modal-head h2 { margin: 0; font-size: 1.02rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.modal-body { padding: 1rem 1.05rem; overflow-y: auto; }
 .modal-body .field-row:last-child { margin-bottom: 0; }
 
 .modal-foot {
@@ -2206,32 +2215,24 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
     text-overflow: ellipsis;
 }
 
-.kiosk-core-head {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-}
-
 .kiosk-seg {
     display: inline-flex;
     align-items: center;
-    gap: 0.2rem;
-    padding: 0.2rem;
+    gap: 0.15rem;
+    padding: 0.18rem;
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 999px;
 }
 
 .kiosk-seg-btn {
-    padding: 0.35rem 0.75rem;
+    padding: 0.3rem 0.65rem;
     border: 0;
     border-radius: 999px;
     background: transparent;
     color: var(--text-muted);
     font: inherit;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     font-weight: 600;
     cursor: pointer;
 }
@@ -2241,90 +2242,107 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
     color: var(--accent-strong);
 }
 
-.kiosk-refresh-btn { border-radius: 999px; }
+/* ---------- Core dashboard-style service cards ---------- */
 
-.kiosk-core-list {
+.kiosk-service-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+}
+
+.kiosk-service-grid-fill {
+    height: 100%;
+    grid-auto-rows: 1fr;
+}
+
+.kiosk-service-card {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
-}
-
-.kiosk-core-row {
-    display: flex;
-    align-items: center;
     justify-content: space-between;
-    gap: 0.6rem;
-    padding: 0.55rem 0.75rem;
+    gap: 0.65rem;
+    padding: 0.75rem;
     background: var(--bg-raised);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: 20px;
 }
 
-.kiosk-core-info {
+.kiosk-service-card.is-running {
+    background: #102a38;
+    border-color: var(--ok);
+}
+
+.kiosk-service-top {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+}
+
+.kiosk-service-orb {
+    width: 2.65rem;
+    height: 2.65rem;
+    font-size: 1.3rem;
+    background: rgba(138, 164, 192, 0.12);
+}
+
+.kiosk-service-card.is-running .kiosk-service-orb {
+    background: rgba(79, 214, 232, 0.22);
+}
+
+.kiosk-service-title {
     display: flex;
     flex-direction: column;
     min-width: 0;
 }
 
-.kiosk-core-info strong { font-size: 0.88rem; line-height: 1.2; }
-.kiosk-core-info small { font-size: 0.72rem; color: var(--text-dim); }
-.kiosk-core-info small.is-ok { color: var(--ok); }
-.kiosk-core-info small.is-bad { color: var(--bad); }
-
-.kiosk-core-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    flex-shrink: 0;
+.kiosk-service-title strong {
+    font-size: 0.94rem;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-.kiosk-service-row {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.65rem 0.75rem;
-    background: var(--bg-raised);
-    border: 1px solid var(--border);
-    border-radius: 16px;
+.kiosk-service-title small {
+    font-size: 0.72rem;
+    color: var(--text-dim);
 }
 
-.kiosk-service-head {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-}
+.kiosk-service-card.is-running .kiosk-service-title small { color: var(--ok); }
 
-.kiosk-service-head strong { font-size: 0.9rem; }
-.kiosk-service-head small { margin-left: auto; font-size: 0.74rem; color: var(--text-dim); }
-
-.kiosk-service-actions {
+.kiosk-service-grid-actions {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.35rem;
 }
 
-.kiosk-service-actions .btn {
-    padding: 0.4rem 0.3rem;
-    min-height: 2.2rem;
+.kiosk-svc-btn {
+    padding: 0.4rem 0.35rem;
+    min-height: 2.25rem;
     border-radius: 12px;
+    background: var(--bg);
     font-size: 0.76rem;
+    font-weight: 500;
+}
+
+.kiosk-history-header-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
 }
 
 .kiosk-history {
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
-}
-
-.kiosk-history-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     gap: 0.5rem;
-    flex-wrap: wrap;
 }
 
-.kiosk-scale-btn { border-radius: 999px; }
+.kiosk-history .chart,
+.kiosk-history .chart-y { height: 150px; }
+
+.kiosk-history .chart-legend { margin-top: 0.4rem; }
+
+.kiosk-scale-btn { border-radius: 999px; padding: 0.3rem 0.65rem; }
 
 .kiosk-history-nav {
     display: flex;
