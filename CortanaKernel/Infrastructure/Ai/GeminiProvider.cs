@@ -9,6 +9,8 @@ namespace CortanaKernel.Infrastructure.Ai;
 public sealed class GeminiProvider : IAiProvider
 {
 	private const int MaxToolRounds = 6;
+	private static readonly TimeSpan DefaultAttemptTimeout = TimeSpan.FromSeconds(25);
+	private static readonly TimeSpan TimeoutCooldown = TimeSpan.FromSeconds(30);
 	private static readonly LlmFamily[] ChatFamilies = [LlmFamily.Helium, LlmFamily.Hydrogen, LlmFamily.Flash, LlmFamily.FlashLite, LlmFamily.Gemma];
 
 	private static readonly IReadOnlyDictionary<LlmFamily, string> DisplayNames = new Dictionary<LlmFamily, string>
@@ -23,15 +25,17 @@ public sealed class GeminiProvider : IAiProvider
 	private readonly ModelCatalogue _catalogue;
 	private readonly AiSettingsStore _settings;
 	private readonly HttpClient _http;
+	private readonly TimeSpan _attemptTimeout;
 
 	public GeminiProvider(ModelCatalogue catalogue, AiSettingsStore settings)
-		: this(catalogue, settings, new HttpClient { Timeout = TimeSpan.FromSeconds(90) }) { }
+		: this(catalogue, settings, new HttpClient { Timeout = TimeSpan.FromSeconds(90) }, DefaultAttemptTimeout) { }
 
-	internal GeminiProvider(ModelCatalogue catalogue, AiSettingsStore settings, HttpClient http)
+	internal GeminiProvider(ModelCatalogue catalogue, AiSettingsStore settings, HttpClient http, TimeSpan? attemptTimeout = null)
 	{
 		_catalogue = catalogue;
 		_settings = settings;
 		_http = http;
+		_attemptTimeout = attemptTimeout ?? DefaultAttemptTimeout;
 	}
 
 	public bool IsConfigured => !string.IsNullOrWhiteSpace(CortanaEnvironment.Read("CORTANA_GEMINI_KEY"));
@@ -172,15 +176,31 @@ public sealed class GeminiProvider : IAiProvider
 				}
 			}
 
-			using HttpResponseMessage response = await _http.PostAsJsonAsync(
-				$"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}", modelBody, token);
+			using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+			attempt.CancelAfter(_attemptTimeout);
 
-			string payload = await response.Content.ReadAsStringAsync(token);
+			HttpResponseMessage response;
+			string payload;
+			try
+			{
+				response = await _http.PostAsJsonAsync(
+					$"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}", modelBody, attempt.Token);
+				using (response)
+					payload = await response.Content.ReadAsStringAsync(attempt.Token);
+			}
+			catch (OperationCanceledException) when (attempt.IsCancellationRequested && !token.IsCancellationRequested)
+			{
+				Log.Write("Ai", $"{model} timed out after {_attemptTimeout.TotalSeconds:0}s, trying next model");
+				_catalogue.Penalise(model, "", TimeoutCooldown);
+				continue;
+			}
+
 			if (response.IsSuccessStatusCode) return (payload, 200, index);
 
 			var status = (int)response.StatusCode;
 			if (status is not (404 or 408 or 429 or 500 or 502 or 503 or 504)) return (payload, status, index);
 
+			Log.Write("Ai", $"{model} returned {status}: {Detail(payload)}");
 			var retry = response.Headers.RetryAfter;
 			_catalogue.Penalise(model, payload, retry?.Delta ?? retry?.Date - DateTimeOffset.UtcNow);
 		}
