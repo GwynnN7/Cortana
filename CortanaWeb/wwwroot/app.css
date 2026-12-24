@@ -2048,6 +2048,13 @@ html.kiosk-touch * { cursor: none !important; }
     color: rgba(230, 241, 255, 0.18);
 }
 
+.kiosk-wake-shield {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    background: transparent;
+}
+
 .kiosk-picker { display: flex; flex-direction: column; gap: 1rem; }
 .kiosk-picker h3 { font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin-bottom: 0.5rem; }
 
