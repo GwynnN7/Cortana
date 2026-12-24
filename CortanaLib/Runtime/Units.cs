@@ -6,7 +6,12 @@ namespace CortanaLib.Runtime;
 /// One place that decides how a reading is spelled, so every client renders it the same way
 public static class Units
 {
-	public static string For(RaspberryInfo info) => info == RaspberryInfo.Temperature ? "°C" : "";
+	public static string For(RaspberryInfo info) => info switch
+	{
+		RaspberryInfo.Temperature => "°C",
+		RaspberryInfo.Brightness => "%",
+		_ => ""
+	};
 
 	public static string For(SettingKey setting) => setting switch
 	{

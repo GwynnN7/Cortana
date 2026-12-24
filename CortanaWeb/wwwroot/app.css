@@ -1385,6 +1385,9 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 
 /* ---------- Kiosk (5" 800x480 flat touch) ---------- */
 
+html.kiosk-touch,
+html.kiosk-touch * { cursor: none !important; }
+
 .kiosk {
     position: relative;
     height: 100dvh;
@@ -1524,11 +1527,46 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
     border-color: var(--border);
 }
 
-.kiosk-pi-reboot { color: #d8a45c; border-color: rgba(216, 164, 92, 0.35); }
-.kiosk-pi-reboot:hover:not(:disabled) { border-color: #d8a45c; background: rgba(216, 164, 92, 0.14); color: #d8a45c; }
+.kiosk-bright-btn {
+    font-size: 1.15rem;
+    font-weight: 600;
+    line-height: 1;
+}
 
-.kiosk-pi-shutdown { color: var(--bad); border-color: rgba(255, 107, 107, 0.35); }
-.kiosk-pi-shutdown:hover:not(:disabled) { border-color: var(--bad); background: var(--bad-dim); color: var(--bad); }
+.kiosk-pi-power {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+}
+
+.quick.kiosk-pi-reboot-card {
+    border-color: rgba(216, 164, 92, 0.45);
+}
+
+.quick.kiosk-pi-reboot-card .kiosk-mode-orb {
+    background: rgba(216, 164, 92, 0.18);
+    color: #d8a45c;
+}
+
+.quick.kiosk-pi-reboot-card:hover:not(:disabled) {
+    border-color: #d8a45c;
+    background: #2b2316;
+}
+
+.quick.kiosk-pi-shutdown-card {
+    border-color: rgba(255, 107, 107, 0.45);
+}
+
+.quick.kiosk-pi-shutdown-card .kiosk-mode-orb {
+    background: rgba(255, 107, 107, 0.18);
+    color: var(--bad);
+}
+
+.quick.kiosk-pi-shutdown-card:hover:not(:disabled) {
+    border-color: var(--bad);
+    background: #2c151b;
+}
 
 .kiosk-resume {
     min-height: 2.3rem;
@@ -2389,7 +2427,10 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 }
 
 @media (max-width: 680px) {
-    .kiosk { height: auto; min-height: 100dvh; overflow: visible; }
+    html.kiosk-touch,
+html.kiosk-touch * { cursor: none !important; }
+
+.kiosk { height: auto; min-height: 100dvh; overflow: visible; }
     .kiosk-bar { grid-template-columns: 1fr auto; row-gap: 0.4rem; border-radius: 20px; }
     .kiosk-switcher { grid-column: 1 / -1; justify-self: center; }
     .kiosk-main { grid-template-columns: minmax(0, 1fr); }

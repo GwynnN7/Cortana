@@ -14,3 +14,7 @@ export function save(value) {
     } catch {
     }
 }
+
+export function setTouchMode(enabled) {
+    document.documentElement.classList.toggle('kiosk-touch', !!enabled);
+}

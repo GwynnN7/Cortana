@@ -16,10 +16,12 @@ public interface IHostMachine
 	Location Location { get; }
 	string Gateway { get; }
 	double CpuTemperature { get; }
+	int? DisplayBrightness => null;
 	string CachedPublicIpAddress => "Unavailable";
 	Task<string> PublicIpAddress(CancellationToken token = default);
 	Result<string> PowerOff();
 	Result<string> Reboot();
+	Result<string> SetDisplayBrightness(string level) => Result.Fail<string>("No display backlight available");
 	Task<Result<string>> RunShellCommand(string command, CancellationToken token = default);
 	Result<string> WakeComputer(string macAddress, string? networkInterface = null);
 }

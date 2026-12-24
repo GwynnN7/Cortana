@@ -59,6 +59,10 @@ public sealed class RaspberryHost : IHostMachine
 		}
 	}
 
+	public int? DisplayBrightness => ReadBacklight() is { } backlight
+		? Math.Clamp((int)Math.Round(backlight.Current * 100.0 / backlight.Max), 0, 100)
+		: null;
+
 	public string CachedPublicIpAddress
 	{
 		get
@@ -116,6 +120,64 @@ public sealed class RaspberryHost : IHostMachine
 	{
 		Shell.StartDetached($"{Sudo()} reboot", TimeSpan.FromSeconds(1));
 		return Result.Ok("Rebooting");
+	}
+
+	public Result<string> SetDisplayBrightness(string level)
+	{
+		if (ReadBacklight() is not { } backlight) return Result.Fail<string>("No display backlight available");
+
+		string input = level.Trim().TrimEnd('%');
+		if (input.Length == 0) return Result.Fail<string>("Specify a brightness percentage (0-100) or delta (+15 / -15)");
+
+		bool relative = input[0] is '+' or '-';
+		if (!int.TryParse(input, System.Globalization.CultureInfo.InvariantCulture, out int parsed))
+			return Result.Fail<string>($"Invalid brightness '{level}'");
+
+		int currentPercent = Math.Clamp((int)Math.Round(backlight.Current * 100.0 / backlight.Max), 0, 100);
+		int targetPercent = Math.Clamp(relative ? currentPercent + parsed : parsed, 0, 100);
+		int raw = targetPercent == 0 ? 0 : Math.Clamp((int)Math.Round(targetPercent / 100.0 * backlight.Max), 1, backlight.Max);
+
+		try
+		{
+			File.WriteAllText(backlight.BrightnessPath, raw.ToString(System.Globalization.CultureInfo.InvariantCulture));
+			return Result.Ok($"Brightness {targetPercent}%");
+		}
+		catch (Exception ex)
+		{
+			return Result.Fail<string>($"Could not set brightness: {ex.Message}");
+		}
+	}
+
+	private static (string BrightnessPath, int Current, int Max)? ReadBacklight()
+	{
+		if (!OperatingSystem.IsLinux()) return null;
+		const string root = "/sys/class/backlight";
+		if (!Directory.Exists(root)) return null;
+
+		foreach (string device in Directory.EnumerateDirectories(root))
+		{
+			string brightnessPath = Path.Combine(device, "brightness");
+			string maxPath = Path.Combine(device, "max_brightness");
+			if (!File.Exists(brightnessPath) || !File.Exists(maxPath)) continue;
+
+			try
+			{
+				if (int.TryParse(File.ReadAllText(brightnessPath).Trim(), System.Globalization.CultureInfo.InvariantCulture, out int current)
+					&& int.TryParse(File.ReadAllText(maxPath).Trim(), System.Globalization.CultureInfo.InvariantCulture, out int max)
+					&& max > 0)
+				{
+					return (brightnessPath, current, max);
+				}
+			}
+			catch (IOException)
+			{
+			}
+			catch (UnauthorizedAccessException)
+			{
+			}
+		}
+
+		return null;
 	}
 
 	public async Task<Result<string>> RunShellCommand(string command, CancellationToken token = default)

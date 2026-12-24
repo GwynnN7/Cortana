@@ -547,6 +547,7 @@ public sealed class DeviceService(
 			RaspberryCommand.Shutdown => host.PowerOff(),
 			RaspberryCommand.Reboot => host.Reboot(),
 			RaspberryCommand.RunShellCommand => await host.RunShellCommand(argument, operation?.Token ?? token),
+			RaspberryCommand.SetBrightness => host.SetDisplayBrightness(argument),
 			_ => Result.Fail<string>($"Unknown command '{command}'")
 		};
 	}
@@ -561,7 +562,8 @@ public sealed class DeviceService(
 		new(RaspberryInfo.Temperature, Units.Number(host.CpuTemperature), Units.For(RaspberryInfo.Temperature)),
 		new(RaspberryInfo.Location, host.Location.ToString(), ""),
 		new(RaspberryInfo.Gateway, host.Gateway, ""),
-		new(RaspberryInfo.PublicIp, publicIp, "")
+		new(RaspberryInfo.PublicIp, publicIp, ""),
+		new(RaspberryInfo.Brightness, host.DisplayBrightness?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", Units.For(RaspberryInfo.Brightness))
 	];
 
 	public async Task<Result<string>> HostInformation(RaspberryInfo info, CancellationToken token = default) => info switch
@@ -570,6 +572,9 @@ public sealed class DeviceService(
 		RaspberryInfo.Location => Result.Ok(host.Location.ToString()),
 		RaspberryInfo.Gateway => Result.Ok(host.Gateway),
 		RaspberryInfo.PublicIp => Result.Ok(await host.PublicIpAddress(token)),
+		RaspberryInfo.Brightness => host.DisplayBrightness is { } brightness
+			? Result.Ok(brightness.ToString(System.Globalization.CultureInfo.InvariantCulture))
+			: Result.Fail<string>("No display backlight available"),
 		_ => Result.Fail<string>($"Unknown property '{info}'")
 	};
 }

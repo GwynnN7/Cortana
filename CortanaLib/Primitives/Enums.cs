@@ -39,14 +39,16 @@ public enum RaspberryInfo
 	Temperature,
 	Location,
 	Gateway,
-	PublicIp
+	PublicIp,
+	Brightness
 }
 
 public enum RaspberryCommand
 {
 	Shutdown,
 	Reboot,
-	RunShellCommand
+	RunShellCommand,
+	SetBrightness
 }
 
 public enum ComputerCommand
