@@ -1549,11 +1549,6 @@ html.kiosk-touch * { cursor: none !important; }
     color: #d8a45c;
 }
 
-.quick.kiosk-pi-reboot-card:hover:not(:disabled) {
-    border-color: #d8a45c;
-    background: #2b2316;
-}
-
 .quick.kiosk-pi-shutdown-card {
     border-color: rgba(255, 107, 107, 0.45);
 }
@@ -1561,11 +1556,6 @@ html.kiosk-touch * { cursor: none !important; }
 .quick.kiosk-pi-shutdown-card .kiosk-mode-orb {
     background: rgba(255, 107, 107, 0.18);
     color: var(--bad);
-}
-
-.quick.kiosk-pi-shutdown-card:hover:not(:disabled) {
-    border-color: var(--bad);
-    background: #2c151b;
 }
 
 .kiosk-resume {
@@ -1648,9 +1638,7 @@ html.kiosk-touch * { cursor: none !important; }
     transition: border-color 0.15s ease, background 0.15s ease, transform 0.08s ease;
 }
 
-.kiosk-sensor:hover { border-color: var(--border-strong); }
 .kiosk-sensor:active { transform: scale(0.97); }
-.kiosk-sensor:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .kiosk-sensor-active {
     border-color: var(--ok);
@@ -1916,11 +1904,6 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .quick.kiosk-device.quick-partial .kiosk-device-orb { background: rgba(216, 164, 92, 0.22); }
-
-.quick.kiosk-device.kiosk-device-danger:hover:not(:disabled) {
-    border-color: var(--bad);
-    background: #2c151b;
-}
 
 .quick.kiosk-device .kiosk-device-name {
     font-size: 0.72rem;
@@ -2431,6 +2414,65 @@ html.kiosk-touch * { cursor: none !important; }
     font-size: 0.94rem;
     line-height: 1.45;
     color: var(--text-muted);
+}
+
+/* Prevent sticky hover/focus border highlights on touchscreens inside the kiosk */
+.kiosk .quick:hover:not(:disabled):not(.quick-active):not(.quick-partial):not(.quick-hold):not(.kiosk-pi-reboot-card):not(.kiosk-pi-shutdown-card) {
+    border-color: var(--border);
+    background: var(--bg-raised);
+}
+
+.kiosk .quick.kiosk-pi-reboot-card:hover:not(:disabled) {
+    border-color: rgba(216, 164, 92, 0.45);
+    background: var(--bg-raised);
+}
+
+.kiosk .quick.kiosk-pi-shutdown-card:hover:not(:disabled) {
+    border-color: rgba(255, 107, 107, 0.45);
+    background: var(--bg-raised);
+}
+
+.kiosk .quick.quick-active:hover:not(:disabled) {
+    border-color: var(--ok);
+    background: #102a38;
+    filter: none;
+}
+
+.kiosk .quick.quick-partial:hover:not(:disabled) {
+    border-color: #d8a45c;
+    background: #2b2316;
+    filter: none;
+}
+
+.kiosk .quick.quick-hold:hover:not(:disabled) {
+    border-color: var(--bad);
+    background: #2c151b;
+    filter: none;
+}
+
+.kiosk .kiosk-icon-btn:hover:not(:disabled):not(.kiosk-bell-info):not(.kiosk-bell-warning):not(.kiosk-bell-messages) {
+    border-color: var(--border);
+    background: var(--bg-raised);
+    color: var(--text-muted);
+}
+
+.kiosk .kiosk-nav-arrow:hover:not(:disabled) {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-muted);
+}
+
+.kiosk .kiosk-svc-btn:hover:not(:disabled) {
+    border-color: var(--border);
+    background: var(--bg);
+    color: var(--text);
+}
+
+.kiosk button:focus,
+.kiosk button:focus-visible,
+.kiosk a:focus,
+.kiosk a:focus-visible {
+    outline: none;
 }
 
 @media (max-width: 680px) {
