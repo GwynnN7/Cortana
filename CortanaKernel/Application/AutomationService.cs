@@ -40,7 +40,8 @@ public sealed class AutomationEffects(
 	KernelModules modules) : IAutomationEffects
 {
 	private readonly ConcurrentDictionary<string, byte> _switching = new(StringComparer.OrdinalIgnoreCase);
-	private readonly ConcurrentDictionary<string, byte> _running = new(StringComparer.OrdinalIgnoreCase);
+	private readonly Lock _actionGate = new();
+	private Task _actionQueue = Task.CompletedTask;
 
 	public void SwitchDevice(string device, PowerState state, string reason)
 	{
@@ -63,26 +64,29 @@ public sealed class AutomationEffects(
 		});
 	}
 
+	/// Command binds execute in strict FIFO order so two binds transitioning in the same pass never race
 	public void RunAction(string bindName, ScheduleAction action, string reason)
 	{
-		string key = $"{bindName}:{action.Type}:{action.Target}";
-		if (!_running.TryAdd(key, 0)) return;
-		_ = Task.Run(async () =>
+		lock (_actionGate)
+			_actionQueue = _actionQueue.ContinueWith(
+				_ => ExecuteActionAsync(bindName, action, reason),
+				TaskScheduler.Default).Unwrap();
+	}
+
+	private async Task ExecuteActionAsync(string bindName, ScheduleAction action, string reason)
+	{
+		try
 		{
-			try
-			{
-				using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Automation);
-				if (lease is null || lease.Token.IsCancellationRequested) return;
-				Result<string> result = await devices.Value.ExecuteAction(action,
-					CommandOrigin.Automation with { Reason = reason }, lease.Token);
-				notifications.Raise(NotificationSource.Automation,
-					result.IsOk ? $"{bindName}: {result.Value}" : $"{bindName}: {BindRules.DescribeAction(action)} failed",
-					result.IsOk ? NotificationLevel.Info : NotificationLevel.Warning,
-					result.IsOk ? reason : result.Error, type: $"bind:{bindName}");
-			}
-			catch (Exception ex) { CortanaLib.Runtime.Log.Error("Automation", ex.Message); }
-			finally { _running.TryRemove(key, out _); }
-		});
+			using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Automation);
+			if (lease is null || lease.Token.IsCancellationRequested) return;
+			Result<string> result = await devices.Value.ExecuteAction(action,
+				CommandOrigin.Automation with { Reason = reason }, lease.Token);
+			notifications.Raise(NotificationSource.Automation,
+				result.IsOk ? $"{bindName}: {result.Value}" : $"{bindName}: {BindRules.DescribeAction(action)} failed",
+				result.IsOk ? NotificationLevel.Info : NotificationLevel.Warning,
+				result.IsOk ? reason : result.Error, type: $"bind:{bindName}");
+		}
+		catch (Exception ex) { CortanaLib.Runtime.Log.Error("Automation", ex.Message); }
 	}
 
 	public void Observe(string sensor, double value)

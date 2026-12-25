@@ -41,9 +41,9 @@ public static class FabricDefaults
 		new VirtualSensor("pi_cpu_temp", "CPU Temp", SourceIds.Raspberry, "cpu_temp", "°C", ReadingKind.Number, "🔥", "🌡", Min: 25, Max: 100),
 		new VirtualSensor("pi_ram", "RAM", SourceIds.Raspberry, "ram", " %", ReadingKind.Number, "🔥", "🧠", Min: 0, Max: 100),
 		new VirtualSensor("pi_disk", "Disk", SourceIds.Raspberry, "disk", " %", ReadingKind.Number, "🔥", "💾", Min: 0, Max: 100),
-		new VirtualSensor(SensorIds.PiBrightness, "Display Brightness", SourceIds.Raspberry, "brightness", " %", ReadingKind.Number, "☀️", "🌑", Min: 0, Max: 100),
-		new VirtualSensor("at_desk", "Active", SourceIds.Computer, "at_desk", "", ReadingKind.Boolean, "🪑", "🚪"),
-		new VirtualSensor("locked", "LockScreen", SourceIds.Computer, "locked", "", ReadingKind.Boolean, "🔒", "🔓"),
+		new VirtualSensor(SensorIds.PiBrightness, "Display", SourceIds.Raspberry, "brightness", " %", ReadingKind.Number, "☀️", "🌑", Min: 0, Max: 100),
+		new VirtualSensor("at_desk", "Active", SourceIds.Computer, "at_desk", "", ReadingKind.Boolean, "🪑", "🚪", ReportsAvailability: true),
+		new VirtualSensor("locked", "LockScreen", SourceIds.Computer, "locked", "", ReadingKind.Boolean, "🔒", "🔓", ReportsAvailability: true),
 		new VirtualSensor("gaming", "Gaming", SourceIds.Computer, "gaming", "", ReadingKind.Boolean, "🎮", "🖥", ReportsAvailability: true),
 		new VirtualSensor("fullscreen", "Fullscreen", SourceIds.Computer, "fullscreen", "", ReadingKind.Boolean, "🎬", "🪟", ReportsAvailability: true)
 	],
