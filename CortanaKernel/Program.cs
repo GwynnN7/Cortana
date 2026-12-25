@@ -82,6 +82,8 @@ builder.Services.AddSingleton<IChannelWriter>(services => services.GetRequiredSe
 builder.Services.AddSingleton<RaspberryDisplayWriter>();
 builder.Services.AddSingleton<IChannelWriter>(services => services.GetRequiredService<RaspberryDisplayWriter>());
 builder.Services.AddSingleton<IBacklightMemory>(services => services.GetRequiredService<RaspberryDisplayWriter>());
+builder.Services.AddSingleton<RaspberryLedWriter>();
+builder.Services.AddSingleton<IChannelWriter>(services => services.GetRequiredService<RaspberryLedWriter>());
 builder.Services.AddSingleton<IChannelWriter, StationChannelWriter>();
 builder.Services.AddSingleton<IServiceSupervisor, SystemdSupervisor>();
 builder.Services.AddSingleton<ISettingsRepository, JsonSettingsRepository>();

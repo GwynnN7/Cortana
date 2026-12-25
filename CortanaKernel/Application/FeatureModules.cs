@@ -120,8 +120,10 @@ internal static class FeatureModules
 			fabric.Seed(FabricDefaults.Sources, FabricDefaults.Registered);
 			SourceDescriptor pi = FabricDefaults.Sources.Single(source => source.Id == SourceIds.Raspberry);
 			RaspberryDisplayWriter display = services.GetRequiredService<RaspberryDisplayWriter>();
+			RaspberryLedWriter leds = services.GetRequiredService<RaspberryLedWriter>();
 			string[] piOutputs = [.. services.GetRequiredService<GpioDeviceController>().Channels,
-				.. (display.Available ? [RaspberryDisplayWriter.Channel] : Array.Empty<string>())];
+				.. (display.Available ? [RaspberryDisplayWriter.Channel] : Array.Empty<string>()),
+				.. leds.Channels];
 			fabric.Announce(pi with { Outputs = piOutputs });
 			if (display.Available && services.GetRequiredService<IHostMachine>().DisplayBrightness is { } brightness)
 			{
@@ -129,6 +131,9 @@ internal static class FeatureModules
 				fabric.ReconcileChannels([new ChannelRef(SourceIds.Raspberry, RaspberryDisplayWriter.Channel)],
 					brightness > 0 ? PowerState.On : PowerState.Off, []);
 			}
+			foreach (string led in leds.Channels)
+				if (leds.ReadState(led) is { } ledState)
+					fabric.ReconcileChannels([new ChannelRef(SourceIds.Raspberry, led)], ledState, []);
 			// Keep the hardware connection alive during module drain so an active pulse can release its output.
 			_listenerStop = new CancellationTokenSource();
 			_workers.Add(services.GetRequiredService<ConnectionServer>().Listen(_listenerStop.Token));
