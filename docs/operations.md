@@ -86,3 +86,42 @@ flowchart TD
 - The fallback needs a running systemd user manager and permission to take a sleep inhibitor without a prompt. On a headless boot with no login session, check logind and polkit.
 - Inspect the lock with `systemd-inhibit --list`. Release it with `cortana pc keep-awake off`. Errors: `journalctl --user -u cortana-keep-awake.service`.
 - `cortana idle` writes `$XDG_RUNTIME_DIR/cortana/idle`. The agent keeps reading the old marker until the next callback so upgrades preserve the current reading.
+
+## Pi kiosk display
+
+A DSI touchscreen attached to the Raspberry Pi runs `CortanaWeb`'s `/kiosk` view (800×480 touch layout) in Chromium under `cage` on `tty1`.
+
+### Files
+
+| File | Install path | Role |
+|---|---|---|
+| [cage@.service](../CortanaKernel/Scripts/cage@.service) | `/etc/systemd/system/cage@.service` | System unit that owns `tty1` (replaces `getty@tty1`) and launches `cage` as the Cortana user |
+| [cage.pam](../CortanaKernel/Scripts/cage.pam) | `/etc/pam.d/cage` | Minimal PAM session so `cage` gets a `logind` seat for DRM and touch input |
+| [cortana-kiosk](../CortanaKernel/Scripts/cortana-kiosk) | `/usr/local/bin/cortana-kiosk` | Waits for HTTP 200, clears stale Chromium tabs, and launches Chromium on Wayland (`--kiosk --ozone-platform=wayland`) |
+| [install-kiosk](../CortanaKernel/Scripts/install-kiosk) | Run in place | Installs packages, invisible cursor theme, PAM profile, launcher, and `cage@tty1.service` |
+
+### Setup
+
+1. On the Raspberry Pi, optionally set `CORTANA_KIOSK_URL` in `~/.config/cortana/.env` (for example your Tailscale HTTPS `/kiosk?touch=1` URL). When unset, the launcher opens `http://127.0.0.1:${CORTANA_WEB_PORT}/kiosk?touch=1`.
+2. Run the installer:
+
+   ```bash
+   ~/Cortana/CortanaKernel/Scripts/install-kiosk
+   ```
+
+   This installs `cage`, `chromium` and `fonts-noto-color-emoji` (required for emoji icons on Raspberry Pi OS Lite), builds a 24×24/32×32 transparent XCursor theme under `/usr/share/icons/invisible` and `~/.icons/default/cursors` (so `wlroots` hides the pointer arrow), adds the user to `video`, `input` and `render`, disables `getty@tty1`, and enables `cage@tty1.service`.
+
+3. Restart or inspect the kiosk service any time with:
+
+   ```bash
+   sudo systemctl restart cage@tty1
+   journalctl -u cage@tty1 -n 50 --no-pager
+   ```
+
+   `cage` runs with `-s`, so plugging in a keyboard and pressing `Ctrl+Alt+F2` still opens a normal local TTY login.
+
+### Software brightness and Sleep mode
+
+- If the DSI panel exposes `/sys/class/backlight/*/brightness` writable by group `video` (such as `10-0045` on Pi DSI displays), the Kernel automatically advertises `RaspberryInfo.Brightness` and handles `RaspberryCommand.SetBrightness`.
+- The kiosk top-right `−` / `+` buttons step brightness between `20%` and `100%`. Tapping the moon button or entering `SleepMode` turns the hardware backlight to `0%` behind a full-screen wake shield so the first touch only wakes the display without clicking buttons underneath.
+- Day and Night default brightness levels follow Cortana's `TimeContext` (`Day` / `Night`) and can be adjusted in the kiosk **Customize → Home** dialog. When woken during `SleepMode`, the display turns back off automatically after 20 seconds of inactivity.

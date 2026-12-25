@@ -53,6 +53,7 @@ flowchart TD
 | ESP32 | Install `arduino-cli` and the Espressif ESP32 core on the computer with the USB connection. Run `cortana flash station [port]` for sensors or `cortana flash outputs <port>` for relays. The wrapper installs each sketch's libraries. Check the relay pin map in [ESP32Outputs.ino](CortanaEmbedded/ESP32Outputs/ESP32Outputs.ino) before flashing. |
 | Android | Build and pair the [Android companion](CortanaAndroid/README.md) with the private Kernel API. |
 | Reverse proxy | The [nginx config](CortanaKernel/Scripts/nginx) serves the dashboard at `/` and the Kernel at `/api/`. The dashboard's **Docs** page links to the API reference. |
+| Pi touch display | Attach a DSI touchscreen and run `~/Cortana/CortanaKernel/Scripts/install-kiosk` on the Pi. It installs `cage`, Chromium, `fonts-noto-color-emoji`, the invisible cursor theme and [cage@.service](CortanaKernel/Scripts/cage@.service) for `/kiosk`. [Kiosk setup](docs/operations.md#pi-kiosk-display) |
 
 To update, push your changes and run `cortana update` on the Pi. Use `cortana service restart` for the local desktop agent. [Release flow and rollout checklist](docs/operations.md)
 
@@ -64,7 +65,7 @@ On the Pi, set values in `~/.config/cortana/.env`. On Linux desktops, use `~/.co
 |---|---|
 | Kernel and clients | `CORTANA_API` (Kernel base URL), `CORTANA_API_KEY` (sent as `X-Api-Key`), `CORTANA_API_PORT` (Kernel listener), `CORTANA_TCP_PORT` (station and desktop listener). |
 | Desktop | `CORTANA_KERNEL_OCTET=117` and `CORTANA_TCP_PORT` for the agent. On each connection attempt the agent replaces the last octet of the desktop's IPv4 default gateway with this octet. CLI requests use `CORTANA_API` and `CORTANA_API_KEY`. |
-| Web | `CORTANA_WEB_PORT` (default 5118). `CORTANA_WEB_PASSWORD` enables an optional persistent login. This installation uses owner-managed LAN and Tailscale access. |
+| Web | `CORTANA_WEB_PORT` (default 5118). `CORTANA_WEB_PASSWORD` enables an optional persistent login. `CORTANA_KIOSK_URL` overrides the URL opened by the Pi touch-display launcher (default `http://127.0.0.1:${CORTANA_WEB_PORT}/kiosk?touch=1`). This installation uses owner-managed LAN and Tailscale access. |
 | Optional integrations | `CORTANA_GEMINI_KEY` for AI. `CORTANA_TELEGRAM_TOKEN` and `CORTANA_DISCORD_TOKEN` for the bots. `CORTANA_IGDB_CLIENT` and `CORTANA_IGDB_SECRET` for game lookup. Install `yt-dlp` for YouTube tools. |
 | Pi power | Configure a scoped sudo rule for the intended host commands. The password fallback reads `CORTANA_PASSWORD`. |
 

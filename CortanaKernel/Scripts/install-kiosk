@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Installs and enables the Wayland touch-display kiosk (cage + Chromium) on the Raspberry Pi.
+
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+kiosk_user="${SUDO_USER:-$USER}"
+kiosk_home="$(getent passwd "$kiosk_user" | cut -d: -f6)"
+
+if [ -z "$kiosk_home" ] || [ ! -d "$kiosk_home" ]; then
+	echo "Could not resolve home directory for user '$kiosk_user'" >&2
+	exit 1
+fi
+
+echo "Installing kiosk packages (cage, chromium, fonts-noto-color-emoji)..."
+sudo apt-get update -qq
+sudo apt-get install -y cage chromium fonts-noto-color-emoji
+fc-cache -f
+
+echo "Installing transparent XCursor theme under /usr/share/icons/invisible and $kiosk_home/.icons/default..."
+sudo mkdir -p /usr/share/icons/invisible/cursors
+sudo python3 - <<'PY'
+import pathlib, struct
+
+def make_xcursor(sizes=(24, 32)):
+	n = len(sizes)
+	header = struct.pack('<4sIII', b'Xcur', 16, 0x00010000, n)
+	offset = 16 + 12 * n
+	tocs, chunks = [], []
+	for sz in sizes:
+		tocs.append(struct.pack('<III', 0xfffd0002, sz, offset))
+		pixels = b'\x00\x00\x00\x00' * (sz * sz)
+		chunk = struct.pack('<IIIIIIIII', 36, 0xfffd0002, sz, 1, sz, sz, 0, 0, 50) + pixels
+		chunks.append(chunk)
+		offset += len(chunk)
+	return header + b''.join(tocs) + b''.join(chunks)
+
+data = make_xcursor((24, 32))
+base = pathlib.Path('/usr/share/icons/invisible/cursors')
+(base / 'default').write_bytes(data)
+
+adwaita = pathlib.Path('/usr/share/icons/Adwaita/cursors')
+names = {p.name for p in adwaita.iterdir()} if adwaita.exists() else set()
+names.update([
+	'left_ptr', 'arrow', 'top_left_arrow', 'pointer', 'hand', 'hand1', 'hand2',
+	'text', 'xterm', 'ibeam', 'grab', 'grabbing', 'move', 'crosshair',
+	'not-allowed', 'wait', 'watch', 'progress', 'all-scroll', 'context-menu',
+	'help', 'copy', 'alias', 'no-drop', 'col-resize', 'row-resize',
+	'n-resize', 's-resize', 'e-resize', 'w-resize', 'ns-resize', 'ew-resize'
+])
+for name in names:
+	if name == 'default':
+		continue
+	link = base / name
+	if link.exists() or link.is_symlink():
+		link.unlink()
+	link.symlink_to('default')
+PY
+
+sudo tee /usr/share/icons/invisible/index.theme >/dev/null <<'THEME'
+[Icon Theme]
+Name=Invisible
+THEME
+
+mkdir -p "$kiosk_home/.icons/default" "$kiosk_home/.config/gtk-3.0" "$kiosk_home/.config/gtk-4.0"
+ln -sfn /usr/share/icons/invisible/cursors "$kiosk_home/.icons/default/cursors"
+cat > "$kiosk_home/.icons/default/index.theme" <<'THEME'
+[Icon Theme]
+Name=default
+THEME
+
+cat > "$kiosk_home/.config/gtk-3.0/settings.ini" <<'INI'
+[Settings]
+gtk-cursor-theme-name=invisible
+gtk-cursor-theme-size=24
+INI
+cp "$kiosk_home/.config/gtk-3.0/settings.ini" "$kiosk_home/.config/gtk-4.0/settings.ini"
+
+echo "Installing PAM profile, launcher, and cage@.service for user '$kiosk_user'..."
+sudo install -m 644 "$script_dir/cage.pam" /etc/pam.d/cage
+sudo install -m 755 "$script_dir/cortana-kiosk" /usr/local/bin/cortana-kiosk
+
+sed \
+	-e "s|^User=.*|User=$kiosk_user|" \
+	-e "s|^Environment=XCURSOR_PATH=.*|Environment=XCURSOR_PATH=$kiosk_home/.icons|" \
+	"$script_dir/cage@.service" | sudo tee /etc/systemd/system/cage@.service >/dev/null
+sudo chmod 644 /etc/systemd/system/cage@.service
+
+sudo usermod -aG video,input,render "$kiosk_user"
+sudo systemctl set-default graphical.target
+sudo systemctl daemon-reload
+sudo systemctl disable --now getty@tty1.service 2>/dev/null || true
+sudo systemctl enable --now cage@tty1.service
+
+echo "Pi kiosk installed and started on tty1 (press Ctrl+Alt+F2 for a local TTY login)."

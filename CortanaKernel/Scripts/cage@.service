@@ -1,0 +1,36 @@
+# /etc/systemd/system/cage@.service
+# Wayland kiosk for the Pi touch display (runs on tty1 via `systemctl enable --now cage@tty1`).
+# Uses ~/.icons/default/cursors (transparent XCursor) so wlroots hides the pointer arrow.
+
+[Unit]
+Description=Cage Wayland kiosk on %I
+After=systemd-user-sessions.service network-online.target
+Before=graphical.target
+ConditionPathExists=/dev/tty0
+Conflicts=getty@%i.service
+
+[Service]
+Type=simple
+User=cortana
+PAMName=cage
+Environment=WLR_LIBINPUT_NO_DEVICES=1
+Environment=XCURSOR_PATH=/home/cortana/.icons
+Environment=XCURSOR_THEME=default
+Environment=XCURSOR_SIZE=24
+ExecStart=/usr/bin/cage -s -- /usr/local/bin/cortana-kiosk
+Restart=always
+RestartSec=2
+
+UtmpIdentifier=%I
+UtmpMode=user
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical.target
+DefaultInstance=tty1

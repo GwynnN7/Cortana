@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# /usr/local/bin/cortana-kiosk
+# Launches Chromium in Wayland kiosk mode once CortanaWeb answers HTTP 200.
+
+set -euo pipefail
+
+env_file="$HOME/.config/cortana/.env"
+if [ -r "$env_file" ]; then
+	# shellcheck disable=SC1090
+	set -a
+	source "$env_file"
+	set +a
+fi
+
+port="${CORTANA_WEB_PORT:-5118}"
+url="${CORTANA_KIOSK_URL:-http://127.0.0.1:${port}/kiosk?touch=1}"
+
+# Wait for CortanaWeb (and any reverse proxy) to return 2xx/3xx after boot or an update.
+for _ in $(seq 1 60); do
+	if curl -skf -o /dev/null --max-time 2 "$url"; then
+		break
+	fi
+	sleep 1
+done
+
+# Drop stale saved tabs so Chromium always opens the kiosk route, while keeping cookies and localStorage.
+rm -rf "$HOME/.config/chromium/Default/Sessions"
+
+exec /usr/bin/chromium \
+	--kiosk \
+	--ozone-platform=wayland \
+	--noerrdialogs \
+	--disable-infobars \
+	--disable-session-crashed-bubble \
+	--no-first-run \
+	--password-store=basic \
+	--check-for-update-interval=31536000 \
+	--enable-features=OverlayScrollbar \
+	"$url"

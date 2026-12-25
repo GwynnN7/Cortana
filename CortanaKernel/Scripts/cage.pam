@@ -1,0 +1,7 @@
+# /etc/pam.d/cage
+# Minimal PAM profile so cage@.service opens a logind session for Wayland DRM/input access.
+
+auth required pam_unix.so nullok
+account required pam_unix.so
+session required pam_unix.so
+session required pam_systemd.so
