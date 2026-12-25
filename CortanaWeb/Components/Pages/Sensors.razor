@@ -11,11 +11,6 @@
 <TabStrip Tabs="Tabs" Current="@_tab" CurrentChanged="tab => _tab = tab">
     <SourceCard Source="State.Source(_tab)" Sensors="Readings"
                 Activity="@(_tab == SourceIds.Computer ? State.Activity : null)"/>
-
-    @if (State.FeatureOn("history"))
-    {
-        <HistoryPanel Title="History" Metrics="@Metrics"/>
-    }
 </TabStrip>
 
 @code {
@@ -51,10 +46,4 @@
 
     private IReadOnlyList<SensorView> Readings =>
         [.. (State.Snapshot?.Sensors ?? []).Where(view => view.Source == _tab)];
-
-    private string[] Metrics =>
-    [
-        .. Readings.Select(view => view.Sensor),
-        .. _tab == SourceIds.Computer ? new[] { "music" } : []
-    ];
 }

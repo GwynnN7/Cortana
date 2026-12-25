@@ -1,8 +1,8 @@
 // Caches the shell for instant startup and serves an offline page when the Pi is down
 
-const CACHE = 'cortana-shell-v42';
+const CACHE = 'cortana-shell-v43';
 const SHELL = ['/', '/app.css', '/favicon.png', '/icon-192x192.png', '/icon-144x144.png', '/icon-72x72.png', '/icon-512x512.png', '/manifest.webmanifest', '/offline.html',
-    '/badge.png', '/modal.js', '/kiosk.js'];
+    '/badge.png', '/modal.js', '/kiosk.js', '/history-chart.js'];
 
 self.addEventListener('install', event => {
     event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -57,7 +57,7 @@ public enum ComputerCommand
 	Suspend,
 	Reboot,
 	Notify,
-	BootIntoOtherOperatingSystem,
+	SwapOS,
 	RunShellCommand,
 	LaunchApplication,
 	CloseApplication,

@@ -97,7 +97,7 @@ public static class AiDecisionPolicy
 		"Shutdown",
 		"Suspend",
 		"Reboot",
-		"BootIntoOtherOperatingSystem"
+		"SwapOS"
 	];
 
 	private static readonly IReadOnlyDictionary<string, string> ToolGroups = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -231,7 +231,7 @@ public static class AiDecisionPolicy
 		}
 		if (tools.ContainsKey("CommandComputer"))
 		{
-			targetCriteria["computer_command"] = "Run a single parameterless desktop PC command: shutdown, suspend, reboot, boot into the other OS, pause media, or play media. Never for commands with arguments (shell, launch/close app, notify, keep awake, list processes).";
+			targetCriteria["computer_command"] = "Run a single parameterless desktop PC command: shutdown, suspend, reboot, swap OS, pause media, or play media. Never for commands with arguments (shell, launch/close app, notify, keep awake, list processes).";
 			hasAction = true;
 		}
 
@@ -273,7 +273,7 @@ public static class AiDecisionPolicy
 				["complex"] = "Anything requiring conversation, explanation, opinion, multiple distinct requests, history/trend/usual comparisons, diagnosing why automation did something, scheduling/timers, notes, memory updates, settings changes, Raspberry shell commands, parameterized desktop commands (shell, launch/close app, notify, keep awake, list processes), service/notification management, or ambiguous/hypothetical remarks."
 			};
 			if (hasAction)
-				routeCriteria["fast_action"] = "A single direct, unambiguous command to switch a device, change sleep mode, change/resume automation, unquiet Cortana, or run a single parameterless desktop PC command (shutdown, suspend, reboot, boot other OS, pause media, play media).";
+				routeCriteria["fast_action"] = "A single direct, unambiguous command to switch a device, change sleep mode, change/resume automation, unquiet Cortana, or run a single parameterless desktop PC command (shutdown, suspend, reboot, swap OS, pause media, play media).";
 			if (hasQuery)
 				routeCriteria["fast_query"] = "A single direct factual lookup of current live state (devices, sensors, house overview, automation/sleep state, desktop status, or Raspberry Pi status) with no history, comparison, or explanation of causes.";
 
@@ -334,7 +334,7 @@ public static class AiDecisionPolicy
 						["Shutdown"] = "Shut down or power off the desktop computer.",
 						["Suspend"] = "Suspend or put the desktop computer to sleep.",
 						["Reboot"] = "Reboot or restart the desktop computer.",
-						["BootIntoOtherOperatingSystem"] = "Reboot the desktop computer into the other installed operating system (e.g. Windows or Linux).",
+						["SwapOS"] = "Reboot the desktop computer into the other installed operating system (e.g. Windows or Linux).",
 						["PauseMedia"] = "Pause currently playing music or media on the desktop computer.",
 						["PlayMedia"] = "Play or resume music or media on the desktop computer."
 					});
@@ -452,7 +452,7 @@ public static class AiDecisionPolicy
 	{
 		if (!tools.ContainsKey("CommandComputer")) return null;
 		if (result.Choice(ComputerCommandKey) is not { } command) return null;
-		if (command.Option is not ("Shutdown" or "Suspend" or "Reboot" or "BootIntoOtherOperatingSystem" or "PauseMedia" or "PlayMedia"))
+		if (command.Option is not ("Shutdown" or "Suspend" or "Reboot" or "SwapOS" or "PauseMedia" or "PlayMedia"))
 			return null;
 
 		double required = DestructiveComputerCommands.Contains(command.Option) ? DestructiveConfidence : FastConfidence;

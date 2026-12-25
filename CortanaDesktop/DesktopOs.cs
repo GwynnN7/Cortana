@@ -22,7 +22,7 @@ internal static class DesktopOs
 			ComputerCommand.Shutdown => await Run(OnWindows ? "shutdown /s /f /t 0" : "systemctl poweroff"),
 			ComputerCommand.Reboot => await Run(OnWindows ? "shutdown /r /f /t 0" : "systemctl reboot"),
 			ComputerCommand.Suspend => await Run(OnWindows ? "rundll32.exe powrprof.dll,SetSuspendState 0,1,0" : "systemctl suspend -i"),
-			ComputerCommand.BootIntoOtherOperatingSystem => await BootIntoOtherOs(),
+			ComputerCommand.SwapOS => await SwapOs(),
 			ComputerCommand.Notify => await Notify(argument),
 			ComputerCommand.RunShellCommand => string.IsNullOrWhiteSpace(argument) ? "No command given" : await Run(argument),
 			ComputerCommand.LaunchApplication => await Launch(argument),
@@ -53,7 +53,7 @@ internal static class DesktopOs
 				.Take(80).Select(match => $"{match.Id} {match.Name}"));
 	}
 
-	private static Task<string> BootIntoOtherOs() =>
+	private static Task<string> SwapOs() =>
 		Run(OnWindows ? "shutdown /r /f /t 0" : "sudo efibootmgr --bootnext 0000 && systemctl reboot");
 
 	/// On Linux this goes through the `cortana notify` wrapper

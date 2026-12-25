@@ -243,7 +243,16 @@
                                         aria-label="@tile.Label"
                                         @key="tile.Id"
                                         @onclick="() => TriggerPcCommand(tile)">
-                                    <span class="kiosk-orb kiosk-device-orb" aria-hidden="true">@tile.Icon</span>
+                                    <span class="kiosk-orb kiosk-device-orb" aria-hidden="true">
+                                        @if (tile.SvgIcon is { } icon)
+                                        {
+                                            <Icon Name="@icon" Size="24"/>
+                                        }
+                                        else
+                                        {
+                                            @tile.Icon
+                                        }
+                                    </span>
                                     <span class="kiosk-device-name">@tile.Label</span>
                                     @if (desktop?.Connected == true && !supported)
                                     {
@@ -407,7 +416,7 @@
     }
 </div>
 
-<KioskHistoryModal Sensor="_historySensor" OnClose="() => _historySensor = null"/>
+<SensorHistoryModal Sensor="_historySensor" OnClose="() => _historySensor = null"/>
 
 <Modal Open="@(_confirm is not null)" Title="@(_confirm?.Title ?? "")" OnClose="() => _confirm = null">
     <ChildContent>
@@ -608,7 +617,8 @@
     private static readonly int[] NightBrightnessChoices = [20, 25, 30, 40, 50];
 
     private sealed record PcCommandTile(string Id, string Label, string Icon, ComputerCommand Command,
-        string Argument = "", bool RequiresCapability = false, bool Danger = false, string? Confirmation = null);
+        string Argument = "", bool RequiresCapability = false, bool Danger = false, string? Confirmation = null,
+        string? SvgIcon = null);
 
     private sealed record PickerItem(string Id, string Label);
 
@@ -619,7 +629,7 @@
         new("suspend", "Suspend", "🌙", ComputerCommand.Suspend, Danger: true, Confirmation: "Suspend the PC now?"),
         new("keep-awake", "Keep awake", "☀️", ComputerCommand.KeepAwake, Argument: "On", RequiresCapability: true),
         new("allow-idle", "Allow idle", "🛌", ComputerCommand.KeepAwake, Argument: "Off", RequiresCapability: true),
-        new("other-os", "Other OS", "💻", ComputerCommand.BootIntoOtherOperatingSystem, Danger: true, Confirmation: "Reboot the PC into the other operating system?"),
+        new("swap-os", "SwapOS", "🪟", ComputerCommand.SwapOS, Danger: true, Confirmation: "Swap OS and reboot the PC?", SvgIcon: "windows"),
         new("reboot", "Reboot", "🔄", ComputerCommand.Reboot, Danger: true, Confirmation: "Restart the PC now?"),
         new("shutdown", "Shutdown", "🛑", ComputerCommand.Shutdown, Danger: true, Confirmation: "Shut down the PC now?")
     ];
@@ -705,7 +715,7 @@
 
     private IReadOnlyList<PcCommandTile> VisiblePcCommands =>
         _prefs.PcCommands is { } custom
-            ? OrderByIds(AllPcCommands, custom, cmd => cmd.Id)
+            ? OrderByIds(AllPcCommands, [.. custom.Select(id => id == "other-os" ? "swap-os" : id)], cmd => cmd.Id)
             : AllPcCommands;
 
     private IReadOnlyList<SensorView> VisibleCoreSensors =>
@@ -1112,7 +1122,10 @@
         _customizing = true;
     }
 
-    private void OpenHistory(SensorView sensor) => _historySensor = sensor;
+    private void OpenHistory(SensorView sensor)
+    {
+        if (State.FeatureOn("history")) _historySensor = sensor;
+    }
 
     private Task RunService(ServiceId service, ServiceAction action)
     {

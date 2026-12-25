@@ -117,7 +117,7 @@ public sealed class DesktopComputerEndpoint(IComputerPresence presence) : ICompu
 
 			// A power command can stop the agent before it can reply.
 			if (sent is ComputerCommand.Shutdown or ComputerCommand.Suspend or ComputerCommand.Reboot
-				or ComputerCommand.BootIntoOtherOperatingSystem or ComputerCommand.Notify)
+				or ComputerCommand.SwapOS or ComputerCommand.Notify)
 				return Finish(DesktopCommandStatus.Sent, reminder
 					? "Plain notification sent. The agent has no reminder action"
 					: $"{command} sent to the computer");

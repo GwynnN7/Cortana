@@ -29,7 +29,16 @@
         @foreach (CommandTile tile in Tiles.Where(IsSelected))
         {
             <button type="button" class="quick" disabled="@(!CanRun(tile))" @onclick="() => Select(tile)">
-                <span class="quick-emoji" aria-hidden="true">@tile.Icon</span>
+                <span class="quick-emoji" aria-hidden="true">
+                    @if (tile.SvgIcon is { } icon)
+                    {
+                        <Icon Name="@icon" Size="24"/>
+                    }
+                    else
+                    {
+                        @tile.Icon
+                    }
+                </span>
                 @tile.Label
                 @if (Connected && !Supports(tile))
                 {
@@ -47,7 +56,15 @@
                 <label @key="tile.Id">
                     <input type="checkbox" disabled="@_saving" checked="@IsSelected(tile)"
                            @onchange="args => Toggle(tile, args.Value is true)"/>
-                    @tile.Icon @tile.Label
+                    @if (tile.SvgIcon is { } icon)
+                    {
+                        <Icon Name="@icon" Size="16"/>
+                    }
+                    else
+                    {
+                        @tile.Icon
+                    }
+                    @tile.Label
                 </label>
             }
         </div>
@@ -92,14 +109,14 @@
 
     private sealed record CommandTile(string Id, string Label, string Icon, ComputerCommand Command,
         string Argument = "", string? ArgumentLabel = null, bool ArgumentRequired = true, int? MaxLength = null,
-        bool RequiresCapability = false);
+        bool RequiresCapability = false, string? SvgIcon = null);
 
     private static readonly CommandTile[] Tiles =
     [
         new("shutdown", "Shutdown", "🛑", ComputerCommand.Shutdown),
         new("reboot", "Reboot", "🔄", ComputerCommand.Reboot),
         new("suspend", "Suspend", "🌙", ComputerCommand.Suspend),
-        new("other-os", "Boot into other OS", "💻", ComputerCommand.BootIntoOtherOperatingSystem),
+        new("swap-os", "SwapOS", "🪟", ComputerCommand.SwapOS, SvgIcon: "windows"),
         new("keep-awake", "Keep awake", "☀️", ComputerCommand.KeepAwake, Argument: "On", RequiresCapability: true),
         new("allow-idle", "Allow idle", "🛌", ComputerCommand.KeepAwake, Argument: "Off", RequiresCapability: true),
         new("notify", "Notify", "🔔", ComputerCommand.Notify, ArgumentLabel: "Message"),
@@ -137,9 +154,12 @@
 
     public void Dispose() => _subscription?.Dispose();
 
+    private static bool ContainsTile(IEnumerable<string>? ids, string id) =>
+        ids?.Any(entry => (entry == "other-os" ? "swap-os" : entry) == id) == true;
+
     private bool IsSelected(CommandTile tile) => Dashboard
-        ? (_layout?.Dashboard ?? DashboardDefaults).Contains(tile.Id)
-        : _layout?.Hidden?.Contains(tile.Id) != true;
+        ? ContainsTile(_layout?.Dashboard ?? DashboardDefaults, tile.Id)
+        : !ContainsTile(_layout?.Hidden, tile.Id);
 
     private bool Supports(CommandTile tile) => !tile.RequiresCapability ||
         Link?.Capabilities.Contains(tile.Command.ToString(), StringComparer.OrdinalIgnoreCase) == true;

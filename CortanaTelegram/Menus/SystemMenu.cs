@@ -71,7 +71,7 @@ public sealed class SystemMenu : Menu
 		{
 			keyboard
 				.AddButton("Reboot 🔄", $"{Tag}-pc-Reboot")
-				.AddButton("Other OS 🎮", $"{Tag}-pc-BootIntoOtherOperatingSystem")
+				.AddButton("SwapOS 🎮", $"{Tag}-pc-SwapOS")
 				.AddNewRow()
 				.AddButton("Suspend 🌙", $"{Tag}-pc-Suspend")
 				.AddButton("Shutdown ⏻", $"{Tag}-pc-Shutdown")
