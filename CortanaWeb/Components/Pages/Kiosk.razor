@@ -343,9 +343,7 @@
                                             @key="service"
                                             @onclick="() => _serviceModal = service">
                                         <div class="kiosk-sensor-row">
-                                            <span class="kiosk-orb kiosk-sensor-orb kiosk-service-orb" aria-hidden="true">
-                                                <Icon Name="@ServiceIcon(service)" Size="22"/>
-                                            </span>
+                                            <span class="kiosk-orb kiosk-sensor-orb kiosk-service-orb" aria-hidden="true">@ServiceIcon(service)</span>
                                             <div class="kiosk-sensor-body">
                                                 <strong class="kiosk-service-name">@service</strong>
                                                 <span class="kiosk-service-state">
@@ -576,8 +574,8 @@
             else
             {
                 @RenderOrderPicker("Services",
-                    [.. VisibleCoreServices.Select(s => new PickerItem(s.ToString(), s.ToString(), ServiceIcon(s)))],
-                    [.. AllCoreServices.Select(s => new PickerItem(s.ToString(), s.ToString(), ServiceIcon(s)))],
+                    [.. VisibleCoreServices.Select(s => new PickerItem(s.ToString(), $"{ServiceIcon(s)} {s}"))],
+                    [.. AllCoreServices.Select(s => new PickerItem(s.ToString(), $"{ServiceIcon(s)} {s}"))],
                     "No services.",
                     ToggleCoreService,
                     MoveCoreService)
@@ -1561,11 +1559,11 @@
 
     private static string ServiceIcon(ServiceId service) => service switch
     {
-        ServiceId.Kernel => "brain",
-        ServiceId.Telegram => "telegram",
-        ServiceId.Discord => "discord",
-        ServiceId.Web => "globe",
-        _ => "settings"
+        ServiceId.Kernel => "🧠",
+        ServiceId.Telegram => "✈️",
+        ServiceId.Discord => "💬",
+        ServiceId.Web => "🌐",
+        _ => "⚙️"
     };
 
     private static IReadOnlyList<FactTile> SystemFacts(SourceView? source)
