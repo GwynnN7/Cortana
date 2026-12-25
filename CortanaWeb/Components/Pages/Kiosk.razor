@@ -517,32 +517,14 @@
                     </label>
 
                     <label class="kiosk-check kiosk-check-wide">
-                        <input type="checkbox" checked="@_prefs.DimOnSleep"
-                               @onchange="args => SetDimOnSleep(args.Value is true)"/>
-                        <span>Turn off screen in Sleep mode (tap to wake)</span>
+                        <input type="checkbox" checked="@_prefs.ReDimAfterWake"
+                               @onchange="args => SetReDimAfterWake(args.Value is true)"/>
+                        <span>Re-dim after 20s when tapped awake during Sleep</span>
                     </label>
 
                     @if (HasBacklight)
                     {
-                        <label class="kiosk-select-row">
-                            <span>Day default brightness</span>
-                            <select value="@_prefs.DayBrightness" @onchange="args => SetDayBrightness(args.Value?.ToString())">
-                                @foreach (int level in DayBrightnessChoices)
-                                {
-                                    <option value="@level">@level%</option>
-                                }
-                            </select>
-                        </label>
-
-                        <label class="kiosk-select-row">
-                            <span>Night default brightness</span>
-                            <select value="@_prefs.NightBrightness" @onchange="args => SetNightBrightness(args.Value?.ToString())">
-                                @foreach (int level in NightBrightnessChoices)
-                                {
-                                    <option value="@level">@level%</option>
-                                }
-                            </select>
-                        </label>
+                        <p class="section-hint">Configure automatic dimming and brightness rules in <a href="/hardware">Hardware → Binds</a>.</p>
                     }
                 </div>
             }
@@ -603,18 +585,13 @@
     private sealed record KioskPrefs(
         string[]? Devices = null,
         string[]? Sensors = null,
-        bool DimOnSleep = true,
+        bool ReDimAfterWake = true,
         string NotificationPopups = "Warning",
         bool ShowDeviceNames = true,
         string[]? PcSensors = null,
         string[]? PcCommands = null,
         string[]? CoreSensors = null,
-        string[]? CoreServices = null,
-        int DayBrightness = 90,
-        int NightBrightness = 25);
-
-    private static readonly int[] DayBrightnessChoices = [60, 70, 80, 90, 100];
-    private static readonly int[] NightBrightnessChoices = [20, 25, 30, 40, 50];
+        string[]? CoreServices = null);
 
     private sealed record PcCommandTile(string Id, string Label, string Icon, ComputerCommand Command,
         string Argument = "", bool RequiresCapability = false, bool Danger = false, string? Confirmation = null,
@@ -650,11 +627,11 @@
     private bool _inboxBusy;
     private bool _dimmed;
     private bool _wakeShield;
-    private bool _lastSleepMode;
-    private TimeContext _lastTimeContext;
-    private int? _manualDayBrightness;
+    private int? _lastHardwareBrightness;
+    private int _lastVisibleBrightness = 70;
     private const int BrightnessStep = 15;
     private const int MinVisibleBrightness = 20;
+    private const int SleepPeekBrightness = 25;
     private static readonly TimeSpan SleepWakeTimeout = TimeSpan.FromSeconds(20);
     private SensorView? _historySensor;
     private ConfirmAction? _confirm;
@@ -891,8 +868,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _lastSleepMode = State.Automation.SleepMode;
-        _lastTimeContext = State.Automation.TimeContext;
+        SyncBacklightOverlay();
         _subscription = State.Subscribe(() => InvokeAsync(OnStateChanged));
         StartClock();
 
@@ -938,13 +914,12 @@
                 {
                     NotificationPopups = string.IsNullOrWhiteSpace(loaded.NotificationPopups)
                         ? "Warning"
-                        : loaded.NotificationPopups,
-                    DayBrightness = loaded.DayBrightness is >= 20 and <= 100 ? loaded.DayBrightness : 90,
-                    NightBrightness = loaded.NightBrightness is >= 20 and <= 100 ? loaded.NightBrightness : 25
+                        : loaded.NotificationPopups
                 };
                 StateHasChanged();
             }
-            await SyncInitialBrightnessAsync();
+            SyncBacklightOverlay();
+            StateHasChanged();
         }
         catch (JSDisconnectedException)
         {
@@ -956,29 +931,7 @@
 
     private async Task OnStateChanged()
     {
-        bool sleeping = State.Automation.SleepMode;
-        TimeContext context = State.Automation.TimeContext;
-
-        if (sleeping != _lastSleepMode)
-        {
-            _lastSleepMode = sleeping;
-            _lastTimeContext = context;
-            if (_prefs.DimOnSleep)
-            {
-                if (sleeping) await EnterDimAsync();
-                else await ExitDimAsync();
-            }
-        }
-        else if (context != _lastTimeContext)
-        {
-            _lastTimeContext = context;
-            _manualDayBrightness = null;
-            if (!_dimmed && HasBacklight && State.Online)
-            {
-                int target = DefaultBrightnessFor(context, sleeping);
-                await State.RaspberryCommand(RaspberryCommand.SetBrightness, target.ToString(CultureInfo.InvariantCulture));
-            }
-        }
+        SyncBacklightOverlay();
 
         if (_view == KioskView.Pc && !PcConnected) _view = KioskView.Home;
 
@@ -986,25 +939,31 @@
         StateHasChanged();
     }
 
-    private async Task SyncInitialBrightnessAsync()
+    /// Keep the touch-to-wake dim shield aligned with hardware brightness transitions driven by Kernel rules or commands
+    private void SyncBacklightOverlay()
     {
-        if (!HasBacklight || !State.Online) return;
-        if (State.Automation.SleepMode && _prefs.DimOnSleep)
+        if (!TryGetBrightness(out int level)) return;
+
+        if (level > 0)
+            _lastVisibleBrightness = Math.Clamp(level, MinVisibleBrightness, 100);
+
+        if (_lastHardwareBrightness == level) return;
+        _lastHardwareBrightness = level;
+
+        if (level > 0)
         {
-            await EnterDimAsync();
-            return;
+            if (_dimmed)
+            {
+                _dimmed = false;
+                CancelSleepRedim();
+            }
         }
-        if (TryGetBrightness(out int current) && current == 0)
+        else if (!_dimmed)
         {
-            int target = DefaultBrightnessFor(State.Automation.TimeContext, State.Automation.SleepMode);
-            await State.RaspberryCommand(RaspberryCommand.SetBrightness, target.ToString(CultureInfo.InvariantCulture));
+            _dimmed = true;
+            CancelSleepRedim();
         }
     }
-
-    private int DefaultBrightnessFor(TimeContext context, bool sleeping) =>
-        sleeping || context == TimeContext.Night
-            ? Math.Clamp(_prefs.NightBrightness, MinVisibleBrightness, 100)
-            : Math.Clamp(_manualDayBrightness ?? _prefs.DayBrightness, MinVisibleBrightness, 100);
 
     private async Task StepBrightness(int delta)
     {
@@ -1012,8 +971,7 @@
         int next = delta < 0
             ? Math.Max(MinVisibleBrightness, current + delta)
             : Math.Min(100, current + delta);
-        if (State.Automation.TimeContext == TimeContext.Day && !State.Automation.SleepMode)
-            _manualDayBrightness = next;
+        _lastVisibleBrightness = next;
         await RunWithAutoClear(() => State.RaspberryCommand(RaspberryCommand.SetBrightness, next.ToString(CultureInfo.InvariantCulture)));
     }
 
@@ -1032,11 +990,13 @@
 
         if (HasBacklight && State.Online)
         {
-            int target = DefaultBrightnessFor(State.Automation.TimeContext, State.Automation.SleepMode);
+            int target = State.Automation.SleepMode
+                ? SleepPeekBrightness
+                : Math.Clamp(_lastVisibleBrightness, MinVisibleBrightness, 100);
             await State.RaspberryCommand(RaspberryCommand.SetBrightness, target.ToString(CultureInfo.InvariantCulture));
         }
 
-        if (State.Automation.SleepMode && _prefs.DimOnSleep)
+        if (State.Automation.SleepMode && _prefs.ReDimAfterWake)
             ScheduleSleepRedim();
         else
             CancelSleepRedim();
@@ -1044,7 +1004,7 @@
 
     private void OnKioskActivity()
     {
-        if (!_dimmed && State.Automation.SleepMode && _prefs.DimOnSleep)
+        if (!_dimmed && State.Automation.SleepMode && _prefs.ReDimAfterWake)
             ScheduleSleepRedim();
     }
 
@@ -1084,7 +1044,7 @@
                 await Task.Delay(SleepWakeTimeout, token);
                 await InvokeAsync(async () =>
                 {
-                    if (!_dimmed && State.Automation.SleepMode && _prefs.DimOnSleep)
+                    if (!_dimmed && State.Automation.SleepMode && _prefs.ReDimAfterWake)
                     {
                         await EnterDimAsync();
                         StateHasChanged();
@@ -1423,17 +1383,7 @@
 
     private Task SetShowDeviceNames(bool show) => SavePrefs(_prefs with { ShowDeviceNames = show });
 
-    private Task SetDimOnSleep(bool dim) => SavePrefs(_prefs with { DimOnSleep = dim });
-
-    private Task SetDayBrightness(string? value) =>
-        int.TryParse(value, CultureInfo.InvariantCulture, out int parsed)
-            ? SavePrefs(_prefs with { DayBrightness = Math.Clamp(parsed, MinVisibleBrightness, 100) })
-            : Task.CompletedTask;
-
-    private Task SetNightBrightness(string? value) =>
-        int.TryParse(value, CultureInfo.InvariantCulture, out int parsed)
-            ? SavePrefs(_prefs with { NightBrightness = Math.Clamp(parsed, MinVisibleBrightness, 100) })
-            : Task.CompletedTask;
+    private Task SetReDimAfterWake(bool redim) => SavePrefs(_prefs with { ReDimAfterWake = redim });
 
     private Task SetNotificationPopups(string? mode) =>
         SavePrefs(_prefs with { NotificationPopups = string.IsNullOrWhiteSpace(mode) ? "Warning" : mode });

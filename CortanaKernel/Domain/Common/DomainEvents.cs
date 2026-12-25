@@ -10,6 +10,8 @@ public interface IDomainEvent
 
 public sealed record DeviceStateChanged(string Device, PowerState State, CommandOrigin Origin, DateTimeOffset At) : IDomainEvent;
 
+public sealed record UserCommandActionPerformed(string Target, CommandOrigin Origin, DateTimeOffset At) : IDomainEvent;
+
 public sealed record MotionDetected(DateTimeOffset At) : IDomainEvent;
 
 public sealed record SensorReadingReceived(DateTimeOffset At) : IDomainEvent;

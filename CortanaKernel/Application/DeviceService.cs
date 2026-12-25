@@ -488,6 +488,9 @@ public sealed class DeviceService(
 		}
 
 		if (!Reconcile(confirmed, state, uncertain, origin)) failure = string.Join(". ", new[] { failure, "Could not save the confirmed output states" }.Where(value => value is not null));
+		if (confirmed.Any(channel => channel.Source.Equals(SourceIds.Raspberry, StringComparison.OrdinalIgnoreCase)
+			&& channel.Channel.Equals("display", StringComparison.OrdinalIgnoreCase)))
+			ObserveDisplayBrightness();
 		if (failure is not null)
 		{
 			string detail = confirmed.Count == 0 ? failure : $"{failure}. Confirmed: {string.Join(", ", confirmed.Select(Key))}";
@@ -532,17 +535,27 @@ public sealed class DeviceService(
 			if (command == ComputerCommand.Notify && !origin.IsUser) return Result.Ok("Held back, the desktop is busy");
 		}
 
-		return await computer.Send(command, argument, token);
+		Result<string> result = await computer.Send(command, argument, token);
+		if (result.IsOk && origin.IsUser)
+			bus.Publish(new UserCommandActionPerformed(BindRules.CommandHoldKey(command), origin, DateTimeOffset.Now));
+		return result;
 	}
 
 	// ---------- the Raspberry ----------
 
-	public async Task<Result<string>> CommandRaspberry(RaspberryCommand command, string argument, CancellationToken token = default)
+	public Task<Result<string>> CommandRaspberry(RaspberryCommand command, string argument, CancellationToken token = default) =>
+		CommandRaspberry(command, argument, CommandOrigin.Internal, token);
+
+	public async Task<Result<string>> CommandRaspberry(RaspberryCommand command, string argument, CommandOrigin origin, CancellationToken token = default)
 	{
 		using KernelModules.Lease? lease = AcquireFabric();
 		if (modules is not null && lease is null) return FabricUnavailable();
 		using var operation = lease is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token, lease.Token);
-		return command switch
+
+		if (command == RaspberryCommand.SetBrightness)
+			RememberDisplayBrightness(host.DisplayBrightness);
+
+		Result<string> result = command switch
 		{
 			RaspberryCommand.Shutdown => host.PowerOff(),
 			RaspberryCommand.Reboot => host.Reboot(),
@@ -550,6 +563,65 @@ public sealed class DeviceService(
 			RaspberryCommand.SetBrightness => host.SetDisplayBrightness(argument),
 			_ => Result.Fail<string>($"Unknown command '{command}'")
 		};
+
+		if (result.IsOk && origin.IsUser)
+			bus.Publish(new UserCommandActionPerformed(BindRules.CommandHoldKey(command), origin, DateTimeOffset.Now));
+
+		if (result.IsOk && command == RaspberryCommand.SetBrightness)
+			SyncDisplayState(origin);
+
+		return result;
+	}
+
+	public async Task<Result<string>> ExecuteAction(ScheduleAction action, CommandOrigin origin, CancellationToken token = default)
+	{
+		switch (action.Type)
+		{
+			case ScheduleActionType.CommandComputer:
+				if (!Enum.TryParse(action.Target, true, out ComputerCommand computerCommand) || !Enum.IsDefined(computerCommand))
+					return Result.Fail<string>($"Unknown computer command '{action.Target}'");
+				return await CommandComputer(computerCommand, action.Value, origin, token);
+
+			case ScheduleActionType.CommandRaspberry:
+				if (!Enum.TryParse(action.Target, true, out RaspberryCommand raspberryCommand) || !Enum.IsDefined(raspberryCommand))
+					return Result.Fail<string>($"Unknown raspberry command '{action.Target}'");
+				return await CommandRaspberry(raspberryCommand, action.Value, origin, token);
+
+			case ScheduleActionType.SwitchDevice:
+				if (!Enum.TryParse(action.Value, true, out SwitchAction switchAction) || !Enum.IsDefined(switchAction))
+					return Result.Fail<string>($"Unknown device action '{action.Value}'");
+				return Switch(action.Target, switchAction, origin);
+
+			default:
+				return Result.Fail<string>($"Unsupported rule action '{action.Type}'");
+		}
+	}
+
+	private void RememberDisplayBrightness(int? level)
+	{
+		if (level is not > 0) return;
+		foreach (IBacklightMemory memory in writers.OfType<IBacklightMemory>()) memory.Remember(level);
+	}
+
+	private void ObserveDisplayBrightness()
+	{
+		if (host.DisplayBrightness is not { } level) return;
+		RememberDisplayBrightness(level);
+		DateTimeOffset now = DateTimeOffset.Now;
+		devices.Observe(SourceIds.Raspberry, new Dictionary<string, double> { ["brightness"] = level }, now);
+		bus.Publish(new SensorReadingReceived(now));
+	}
+
+	private void SyncDisplayState(CommandOrigin origin)
+	{
+		if (host.DisplayBrightness is not { } level) return;
+		RememberDisplayBrightness(level);
+		DateTimeOffset now = DateTimeOffset.Now;
+		devices.Observe(SourceIds.Raspberry, new Dictionary<string, double> { ["brightness"] = level }, now);
+		SourceDescriptor? pi = devices.Sources.FirstOrDefault(source => source.Id.Equals(SourceIds.Raspberry, StringComparison.OrdinalIgnoreCase));
+		if (pi?.Outputs.Contains("display", StringComparer.OrdinalIgnoreCase) == true)
+			Reconcile([new ChannelRef(SourceIds.Raspberry, "display")], level > 0 ? PowerState.On : PowerState.Off, [], origin);
+		bus.Publish(new SensorReadingReceived(now));
 	}
 
 	public IReadOnlyList<RaspberryInfoView> CachedHostInformation() => HostInformation(host.CachedPublicIpAddress);

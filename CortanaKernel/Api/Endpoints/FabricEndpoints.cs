@@ -76,7 +76,7 @@ public static class FabricEndpoints
 				if (!removed.IsOk) return ApiResults.From(request, removed);
 
 				Result<IReadOnlyList<string>> bindCleanup = binds.Purge(id, id);
-				Result<IReadOnlyList<string>> warningCleanup = alerts.Purge(id);
+				Result<IReadOnlyList<string>> warningCleanup = alerts.Purge(id, id);
 				automation.Reevaluate();
 				if (!bindCleanup.IsOk || !warningCleanup.IsOk)
 				{
@@ -174,23 +174,34 @@ public static class FabricEndpoints
 				string text = all.Count == 0
 					? "Nothing is bound"
 					: string.Join("\n", all.Select(bind =>
-						$"[{(bind.Name.Length > 0 ? bind.Name : bind.Id)}] {bind.Device} <- " +
-						$"{string.Join($" {bind.Mode} ", bind.Triggers.Select(trigger => trigger.Sensor))}" +
-						$"{(status.FirstOrDefault(entry => entry.Bind == bind.Id) is { } current ? $", {current.Outcome}: {current.Reason}" : "")}"));
+					{
+						string target = BindRules.IsCommandBind(bind)
+							? string.Join(" / ", new[]
+							{
+								bind.OnAction is { } on ? $"On: {BindRules.DescribeAction(on)}" : null,
+								bind.OffAction is { } off ? $"Off: {BindRules.DescribeAction(off)}" : null
+							}.Where(part => part is not null))
+							: bind.Device;
+						return $"[{(bind.Name.Length > 0 ? bind.Name : bind.Id)}] {target} <- " +
+							$"{string.Join($" {bind.Mode} ", bind.Triggers.Select(trigger => trigger.Sensor))}" +
+							$"{(status.FirstOrDefault(entry => entry.Bind == bind.Id) is { } current ? $", {current.Outcome}: {current.Reason}" : "")}";
+					}));
 
 				return ApiResults.Ok(request, text, new BindListResponse(all, status, store.Adrift(FabricDefaults.Binds)));
 			})
-			.Access(ApiAccess.ReadOnly).WithSummary("Which sensors drive which devices").Produces<BindListResponse>();
+			.Access(ApiAccess.ReadOnly).WithSummary("Which sensors drive which devices or commands").Produces<BindListResponse>();
 
 		binds.MapPost("", (Bind body, BindStore store, AutomationService automation, HttpRequest request) =>
 			{
 				Result<Bind> saved = store.Save(body);
 				if (saved.IsOk) automation.Reevaluate();
 
-				return ApiResults.From(request, saved, bind => $"Bound {bind.Device} to {bind.Triggers.Count} trigger(s)" +
-					(bind.Triggers.Any(trigger => trigger.Sustains)
-						? ""
-						: ", though nothing keeps it on so the bind will never switch it off"));
+				return ApiResults.From(request, saved, bind => BindRules.IsCommandBind(bind)
+					? $"Bound {(bind.Name.Length > 0 ? bind.Name : bind.Id)} to {bind.Triggers.Count} trigger(s)"
+					: $"Bound {bind.Device} to {bind.Triggers.Count} trigger(s)" +
+						(bind.Triggers.Any(trigger => trigger.Sustains)
+							? ""
+							: ", though nothing keeps it on so the bind will never switch it off"));
 			})
 			.Access(ApiAccess.Sensitive).WithSummary("Create or replace a binding");
 

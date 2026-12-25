@@ -155,7 +155,10 @@ public sealed record Bind(
 	bool Enabled = true,
 	bool HoldsOnManualAction = true,
 	int? ReleaseAfterSeconds = null,
-	string Name = "");
+	string Name = "",
+	ScheduleAction? OnAction = null,
+	ScheduleAction? OffAction = null,
+	bool RespectDesktopBusy = true);
 
 /// Warnings take the same triggers as binds: a sustaining one has to hold for the warning to fire,
 /// the rest are what raise it
@@ -168,7 +171,9 @@ public sealed record Warning(
 	int CooldownMinutes = 45,
 	bool Enabled = true,
 	string Icon = "\u26A0\uFE0F",
-	bool InStatus = true);
+	bool InStatus = true,
+	ScheduleAction? OnFire = null,
+	ScheduleAction? OnClear = null);
 
 public sealed record WarningView(
 	Warning Warning,

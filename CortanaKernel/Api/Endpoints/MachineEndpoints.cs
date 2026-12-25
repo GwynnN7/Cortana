@@ -52,8 +52,8 @@ public static class MachineEndpoints
 			.Access(ApiAccess.ReadOnly).WithSummary("One Raspberry Pi property").Produces<RaspberryInfoView>();
 
 		raspberry.MapPost("", async (RaspberryRequest body, DeviceService devices, HttpRequest request, CancellationToken token) =>
-				ApiResults.From(request, await devices.CommandRaspberry(body.Command, body.Argument, token)))
-			.Access(ApiAccess.Sensitive).WithSummary("Shuts down, reboots, or runs a shell command on the Pi");
+				ApiResults.From(request, await devices.CommandRaspberry(body.Command, body.Argument, RequestOrigin.From(request), token)))
+			.Access(ApiAccess.Sensitive).WithSummary("Shuts down, reboots, adjusts display brightness, or runs a shell command on the Pi");
 
 		RouteGroupBuilder metrics = app.MapGroup("/metrics").WithMetadata(new ModuleAccess(ModuleIds.Fabric)).WithTags("Metrics");
 

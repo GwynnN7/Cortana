@@ -44,6 +44,7 @@ public sealed class AutomationEffects(
 	KernelModules modules) : IAutomationEffects
 {
 	private readonly ConcurrentDictionary<string, byte> _switching = new(StringComparer.OrdinalIgnoreCase);
+	private readonly ConcurrentDictionary<string, byte> _running = new(StringComparer.OrdinalIgnoreCase);
 
 	public void SwitchDevice(string device, PowerState state, string reason)
 	{
@@ -63,6 +64,28 @@ public sealed class AutomationEffects(
 			}
 			catch (Exception ex) { CortanaLib.Runtime.Log.Error("Automation", ex.Message); }
 			finally { _switching.TryRemove(device, out _); }
+		});
+	}
+
+	public void RunAction(string bindName, ScheduleAction action, string reason)
+	{
+		string key = $"{bindName}:{action.Type}:{action.Target}";
+		if (!_running.TryAdd(key, 0)) return;
+		_ = Task.Run(async () =>
+		{
+			try
+			{
+				using KernelModules.Lease? lease = modules.TryAcquire(ModuleIds.Automation);
+				if (lease is null || lease.Token.IsCancellationRequested) return;
+				Result<string> result = await devices.Value.ExecuteAction(action,
+					CommandOrigin.Automation with { Reason = reason }, lease.Token);
+				notifications.Raise(NotificationSource.Automation,
+					result.IsOk ? $"{bindName}: {result.Value}" : $"{bindName}: {BindRules.DescribeAction(action)} failed",
+					result.IsOk ? NotificationLevel.Info : NotificationLevel.Warning,
+					result.IsOk ? reason : result.Error, type: $"bind:{bindName}");
+			}
+			catch (Exception ex) { CortanaLib.Runtime.Log.Error("Automation", ex.Message); }
+			finally { _running.TryRemove(key, out _); }
 		});
 	}
 
@@ -165,6 +188,7 @@ public sealed class AutomationService(
 		using var computers = bus.Subscribe<ComputerConnectionChanged>(fact =>
 			Handle(fact.Connected ? engine.OnComputerConnected : engine.OnComputerDisconnected));
 		using var devices = bus.Subscribe<UserDeviceActionPerformed>(fact => Handle(() => engine.OnUserDeviceAction(fact.Device)));
+		using var commands = bus.Subscribe<UserCommandActionPerformed>(fact => Handle(() => engine.OnUserCommandAction(fact.Target)));
 		using var enabled = bus.Subscribe<AutomationEnabledChanged>(fact => Handle(() => engine.OnAutomationChanged(fact.Enabled, fact.Origin)));
 		using var settingsChanged = bus.Subscribe<SettingChanged>(fact => Handle(() => engine.OnSettingsChanged(fact.Setting)));
 		engine.Start();

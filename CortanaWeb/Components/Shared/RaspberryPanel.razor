@@ -80,6 +80,7 @@
 
     private static readonly CommandTile[] Tiles =
     [
+        new("brightness", "Display brightness", "☀️", RaspberryCommand.SetBrightness, ArgumentLabel: "Brightness (0-100 or +15 / -15)"),
         new("shell", "Run shell command", "⌨️", RaspberryCommand.RunShellCommand, ArgumentLabel: "Shell command"),
         new("reboot", "Reboot", "🔄", RaspberryCommand.Reboot, Confirmation: "Restart the Raspberry Pi? Cortana is offline until it is back."),
         new("shutdown", "Shutdown", "🛑", RaspberryCommand.Shutdown, Confirmation: "Shut down the Raspberry Pi? Cortana stays offline until it is powered on again.")

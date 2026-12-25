@@ -15,7 +15,8 @@ public sealed class SensorService(
 	SettingsStore flags,
 	NotificationService notifications,
 	IEventBus bus,
-	KernelModules? modules = null)
+	KernelModules? modules = null,
+	Lazy<DeviceService>? devices = null)
 {
 	public IReadOnlyList<SensorView> All() => fabric.Sensors();
 
@@ -108,19 +109,46 @@ public sealed class SensorService(
 			if (!active && WarningRules.Fires(warning, fabric.Read))
 			{
 				state.Raise(warning.Id, now);
+				string explanation = WarningRules.Explain(warning, fabric.Read, fabric.Sensor);
 				notifications.Raise(NotificationSource.Warnings, warning.Message, warning.Level,
-					WarningRules.Explain(warning, fabric.Read, fabric.Sensor), type: warning.Id);
+					explanation, type: warning.Id);
 				bus.Publish(new WarningStateChanged(warning.Id, true, now));
+				if (warning.OnFire is { } onFire) RunWarningAction(warning, onFire, explanation);
 				continue;
 			}
 
 			if (active && WarningRules.Clears(warning, fabric.Read))
 			{
 				state.Clear(warning.Id);
+				string explanation = WarningRules.Explain(warning, fabric.Read, fabric.Sensor);
 				notifications.Raise(NotificationSource.Warnings, $"{warning.Name} back to normal",
-					reason: WarningRules.Explain(warning, fabric.Read, fabric.Sensor), type: warning.Id);
+					reason: explanation, type: warning.Id);
 				bus.Publish(new WarningStateChanged(warning.Id, false, now));
+				if (warning.OnClear is { } onClear) RunWarningAction(warning, onClear, explanation);
 			}
 		}
+	}
+
+	private void RunWarningAction(Warning warning, ScheduleAction action, string reason)
+	{
+		if (devices is null) return;
+		_ = Task.Run(async () =>
+		{
+			try
+			{
+				using KernelModules.Lease? lease = modules?.TryAcquire(ModuleIds.Warnings);
+				if (modules is not null && (lease is null || lease.Token.IsCancellationRequested)) return;
+				Result<string> result = await devices.Value.ExecuteAction(action,
+					CommandOrigin.Automation with { Reason = $"{warning.Name}: {reason}" }, lease?.Token ?? default);
+				if (!result.IsOk)
+					notifications.Raise(NotificationSource.Warnings,
+						$"{warning.Name}: {BindRules.DescribeAction(action)} failed",
+						NotificationLevel.Warning, result.Error, type: $"warning-action:{warning.Id}");
+			}
+			catch (Exception ex)
+			{
+				CortanaLib.Runtime.Log.Error("Warnings", $"Action for '{warning.Name}' failed: {ex.Message}");
+			}
+		});
 	}
 }

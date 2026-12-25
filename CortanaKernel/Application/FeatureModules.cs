@@ -1,6 +1,8 @@
 using CortanaKernel.Infrastructure.Gpio;
+using CortanaKernel.Infrastructure.Raspberry;
 using CortanaKernel.Domain.Common;
 using CortanaKernel.Domain.Fabric;
+using CortanaKernel.Domain.Services;
 using CortanaKernel.Domain.Settings;
 using CortanaKernel.Infrastructure.Ai;
 using CortanaKernel.Infrastructure.Network;
@@ -117,7 +119,16 @@ internal static class FeatureModules
 			Fabric fabric = services.GetRequiredService<Fabric>();
 			fabric.Seed(FabricDefaults.Sources, FabricDefaults.Registered);
 			SourceDescriptor pi = FabricDefaults.Sources.Single(source => source.Id == SourceIds.Raspberry);
-			fabric.Announce(pi with { Outputs = services.GetRequiredService<GpioDeviceController>().Channels });
+			RaspberryDisplayWriter display = services.GetRequiredService<RaspberryDisplayWriter>();
+			string[] piOutputs = [.. services.GetRequiredService<GpioDeviceController>().Channels,
+				.. (display.Available ? [RaspberryDisplayWriter.Channel] : Array.Empty<string>())];
+			fabric.Announce(pi with { Outputs = piOutputs });
+			if (display.Available && services.GetRequiredService<IHostMachine>().DisplayBrightness is { } brightness)
+			{
+				display.Remember(brightness);
+				fabric.ReconcileChannels([new ChannelRef(SourceIds.Raspberry, RaspberryDisplayWriter.Channel)],
+					brightness > 0 ? PowerState.On : PowerState.Off, []);
+			}
 			// Keep the hardware connection alive during module drain so an active pulse can release its output.
 			_listenerStop = new CancellationTokenSource();
 			_workers.Add(services.GetRequiredService<ConnectionServer>().Listen(_listenerStop.Token));

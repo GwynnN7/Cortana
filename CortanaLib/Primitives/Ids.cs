@@ -21,6 +21,7 @@ public static class SensorIds
 	public const string Presence = "presence";
 	public const string Night = "night";
 	public const string Sleep = "sleep";
+	public const string PiBrightness = "pi_brightness";
 }
 
 public static class SourceIds

@@ -26,6 +26,7 @@ public interface IAutomationWorld
 public interface IAutomationEffects
 {
 	void SwitchDevice(string device, PowerState state, string reason);
+	void RunAction(string bindName, ScheduleAction action, string reason) { }
 	void Observe(string sensor, double value);
 	void Compute(string composite, double value);
 	void TellComputer(string message);
@@ -67,7 +68,10 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 	private bool _started;
 
 
-	private readonly Dictionary<string, DateTimeOffset> _overrides = new();
+	private readonly Dictionary<string, DateTimeOffset> _overrides = new(StringComparer.OrdinalIgnoreCase);
+
+	/// Last latched state of each command bind so commands fire on transitions rather than every tick
+	private readonly Dictionary<string, (Bind Definition, PowerState State)> _commandState = new(StringComparer.OrdinalIgnoreCase);
 
 	/// What each composite was worth last time it was worked out. This is the whole of presence's
 	/// memory now: the hold window and the "may keep it, may not start it" latch both live in here
@@ -109,6 +113,7 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 			_started = false;
 			_overrides.Clear();
 			_composed.Clear();
+			_commandState.Clear();
 			_bindStatus.Clear();
 			sleep.Reset();
 		}
@@ -178,7 +183,7 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 
 		sleep.OnUserAction(device);
 
-		if (!Enabled || !Managed.Contains(device)) return;
+		if (!Enabled || !Managed.Contains(device, StringComparer.OrdinalIgnoreCase)) return;
 
 		TimeSpan duration = SleepMode
 			? settings.Minutes(SettingKey.SleepManualOverrideMinutes)
@@ -197,6 +202,40 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 		effects.Publish(new DeviceHoldChanged(device, now + duration, now));
 		effects.Notify(NotificationSource.Automation, $"Automation held {duration.TotalMinutes:0}m", $"hold:{device}",
 			reason: $"a user action on {device} while automation was in control");
+	}
+
+	/// A user manually invoking a command pauses binds targeting that command and clears their latched state
+	public void OnUserCommandAction(string targetKey)
+	{
+		DateTimeOffset now = DateTimeOffset.Now;
+
+		if (!Enabled || !Managed.Contains(targetKey, StringComparer.OrdinalIgnoreCase)) return;
+
+		TimeSpan duration = SleepMode
+			? settings.Minutes(SettingKey.SleepManualOverrideMinutes)
+			: settings.Minutes(SettingKey.ManualOverrideMinutes);
+
+		bool started;
+		lock (_evaluateGate)
+		{
+			foreach (Bind bind in world.Binds)
+				if (BindRules.IsCommandBind(bind) && BindRules.HoldKeys(bind).Contains(targetKey, StringComparer.OrdinalIgnoreCase))
+					_commandState.Remove(bind.Id);
+
+			lock (_gate)
+			{
+				started = !_overrides.TryGetValue(targetKey, out DateTimeOffset until) || until <= now;
+				if (started) _overrides[targetKey] = now + duration;
+			}
+		}
+
+		if (!started) return;
+
+		string label = HoldLabel(targetKey);
+		Record(label, "manual override", $"held for {duration.TotalMinutes:0} minutes");
+		effects.Publish(new DeviceHoldChanged(targetKey, now + duration, now));
+		effects.Notify(NotificationSource.Automation, $"Automation held {duration.TotalMinutes:0}m", $"hold:{targetKey}",
+			reason: $"a user action on {label} while automation was in control");
 	}
 
 	public void OnAutomationChanged(bool enabled, CommandOrigin origin)
@@ -252,6 +291,8 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 		string[] live = [.. world.Binds.Select(bind => bind.Id)];
 		foreach (string stale in _bindStatus.Keys.Where(id => !live.Contains(id, StringComparer.OrdinalIgnoreCase)))
 			_bindStatus.TryRemove(stale, out _);
+		foreach (string stale in _commandState.Keys.Where(id => !live.Contains(id, StringComparer.OrdinalIgnoreCase)).ToArray())
+			_commandState.Remove(stale);
 
 		if (!Enabled)
 		{
@@ -262,20 +303,37 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 
 		foreach (Bind bind in world.Binds)
 		{
-			bool held;
-			lock (_gate) held = _overrides.TryGetValue(bind.Device, out DateTimeOffset until) && until > now;
-
-			if (held)
+			string? heldKey = null;
+			lock (_gate)
 			{
-				_lastDecision = $"{bind.Device} is under a manual hold";
-				Status(bind, "held", $"{world.DeviceName(bind.Device)} is under a manual hold");
+				foreach (string key in BindRules.HoldKeys(bind))
+				{
+					if (_overrides.TryGetValue(key, out DateTimeOffset until) && until > now)
+					{
+						heldKey = key;
+						break;
+					}
+				}
+			}
+
+			if (heldKey is not null)
+			{
+				string heldLabel = BindRules.IsCommandBind(bind) ? HoldLabel(heldKey) : world.DeviceName(bind.Device);
+				_lastDecision = $"{heldLabel} is under a manual hold";
+				Status(bind, "held", $"{heldLabel} is under a manual hold");
 				continue;
 			}
 
-			if (world.DesktopBusy)
+			if (bind.RespectDesktopBusy && world.DesktopBusy)
 			{
 				_lastDecision = "the computer is busy with a game or something fullscreen";
 				Status(bind, "held", "the computer is busy with a game or something fullscreen");
+				continue;
+			}
+
+			if (BindRules.IsCommandBind(bind))
+			{
+				EvaluateCommandBind(bind);
 				continue;
 			}
 
@@ -294,12 +352,58 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 		}
 	}
 
+	private void EvaluateCommandBind(Bind bind)
+	{
+		bool hasPrevious = _commandState.TryGetValue(bind.Id, out var previous) && previous.Definition == bind;
+		bool wasActive = hasPrevious && previous.State == PowerState.On;
+
+		BindDecision decision = BindRules.DecideCommand(bind, wasActive, world.Read);
+
+		_lastDecision = decision.Reason;
+		string outcome = decision.Suspended
+			? "suspended"
+			: decision.Target switch
+			{
+				PowerState.On => "active",
+				PowerState.Off => "inactive",
+				_ => "waiting"
+			};
+		Status(bind, outcome, decision.Reason, decision.Suspended);
+
+		if (decision.Target is not { } target) return;
+		if (hasPrevious && previous.State == target) return;
+
+		_commandState[bind.Id] = (bind, target);
+
+		ScheduleAction? action = target == PowerState.On
+			? bind.OnAction
+			: bind.OffAction is not null && (hasPrevious || bind.OnAction is not null)
+				? bind.OffAction
+				: null;
+
+		if (action is null) return;
+
+		string label = bind.Name.Length > 0 ? bind.Name : bind.Id;
+		Record(label, $"ran {BindRules.DescribeAction(action)}", decision.Reason);
+		effects.RunAction(label, action, decision.Reason);
+	}
+
+	private static string HoldLabel(string key)
+	{
+		if (key.StartsWith("command:raspberry:", StringComparison.OrdinalIgnoreCase))
+			return $"Raspberry {key["command:raspberry:".Length..]}";
+		if (key.StartsWith("command:computer:", StringComparison.OrdinalIgnoreCase))
+			return $"Computer {key["command:computer:".Length..]}";
+		return key;
+	}
+
 	private void Status(Bind bind, string outcome, string reason, bool suspended = false) =>
 		_bindStatus[bind.Id] = new BindStatusView(bind.Id, suspended, outcome, reason);
 
 	public IReadOnlyList<BindStatusView> BindStatus => [.. _bindStatus.Values];
 
-	private string[] Managed => [.. world.Binds.Where(bind => bind.HoldsOnManualAction).Select(bind => bind.Device)];
+	private string[] Managed =>
+		[.. world.Binds.Where(bind => bind.HoldsOnManualAction).SelectMany(BindRules.HoldKeys).Distinct(StringComparer.OrdinalIgnoreCase)];
 
 	/// Evaluates composite inputs first and writes back one reading shared by binds, warnings and the model.
 	/// Returns whether anything moved, which is what tells the tick to re-decide the binds

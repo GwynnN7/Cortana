@@ -243,7 +243,7 @@ else if (_tab == "binds")
         <header class="section-head">
             <h2>Binds</h2>
             <span class="badge">@_binds.Count</span>
-            <button class="btn btn-small" disabled="@(_busy || _registered.Devices.Count == 0)" @onclick="() => Open(Form.Bind)">New bind</button>
+            <button class="btn btn-small" disabled="@_busy" @onclick="() => Open(Form.Bind)">New bind</button>
         </header>
 
         <div class="memory-list">
@@ -253,7 +253,11 @@ else if (_tab == "binds")
                     <div class="memory-main">
                         <span class="memory-text">@BindName(bind.Id)</span>
                         <span class="memory-meta">
-                            @DeviceName(bind.Device) · @(bind.Mode == BindMode.All ? "every condition" : "any condition")
+                            @BindTargetSummary(bind) · @(bind.Mode == BindMode.All ? "every condition" : "any condition")
+                            @if (!bind.RespectDesktopBusy)
+                            {
+                                <text> · runs while PC busy</text>
+                            }
                         </span>
                         <span class="memory-meta">
                             @foreach (Trigger trigger in bind.Triggers)
@@ -303,6 +307,10 @@ else
                                 <span class="memory-kind @(trigger.Sustains ? "memory-preference" : "memory-event")">@Describe(trigger)</span>
                             }
                         </span>
+                        @if (view.Warning.OnFire is not null || view.Warning.OnClear is not null)
+                        {
+                            <span class="memory-meta">@WarningActionSummary(view.Warning)</span>
+                        }
                         <span class="memory-meta">
                             @view.Warning.CooldownMinutes min cooldown
                             @if (view.Warning.InStatus)
@@ -569,22 +577,53 @@ else
 
 <Modal Open="_form == Form.Bind" Title="@(_editing is null ? "New bind" : $"Editing {_name}")" OnClose="Close">
     <ChildContent>
-    <div class="field-row">
-        <input type="text" placeholder="Name" @bind="_name" @bind:event="oninput" disabled="@_busy"/>
-        <select @bind="_bindDevice" disabled="@(_busy || _editing is not null)">
-            @foreach (VirtualDevice device in _registered.Devices)
-            {
-                <option value="@device.Id">@device.Name</option>
-            }
-        </select>
-        <select @bind="_bindMode" disabled="@_busy">
-            <option value="@BindMode.All">every condition</option>
-            <option value="@BindMode.Any">any condition</option>
-        </select>
+    <div class="hardware-fields">
+        <label>Name
+            <input type="text" placeholder="Name" @bind="_name" @bind:event="oninput" disabled="@_busy"/>
+        </label>
+        <label>Target
+            <select @bind:get="@(_bindIsCommand ? "command" : "device")"
+                    @bind:set="@((string? kind) => SetBindKind(kind == "command"))"
+                    disabled="@(_busy || _editing is not null)">
+                @if (_registered.Devices.Count > 0 || !_bindIsCommand)
+                {
+                    <option value="device" disabled="@(_registered.Devices.Count == 0)">Device</option>
+                }
+                <option value="command">Command</option>
+            </select>
+        </label>
+        @if (!_bindIsCommand)
+        {
+            <label>Device
+                <select @bind="_bindDevice" disabled="@(_busy || _editing is not null)">
+                    @foreach (VirtualDevice device in _registered.Devices)
+                    {
+                        <option value="@device.Id">@device.Name</option>
+                    }
+                </select>
+            </label>
+        }
+        <label>Match
+            <select @bind="_bindMode" disabled="@_busy">
+                <option value="@BindMode.All">every condition</option>
+                <option value="@BindMode.Any">any condition</option>
+            </select>
+        </label>
     </div>
 
+    @if (_bindIsCommand)
+    {
+        <fieldset class="device-settings" disabled="@_busy">
+            <legend>Commands</legend>
+            @RenderActionPicker("When conditions hold", _bindOn, allowDevice: false)
+            @RenderActionPicker("When conditions drop", _bindOff, allowDevice: false)
+            <p class="section-hint">Commands run once on each transition. Leave either slot empty for a one-shot rule.</p>
+        </fieldset>
+    }
+
     <div class="options">
-        <label><input type="checkbox" @bind="_holds"/> Pause after a manual switch</label>
+        <label><input type="checkbox" @bind="_holds"/> @(_bindIsCommand ? "Pause after a manual command" : "Pause after a manual switch")</label>
+        <label><input type="checkbox" @bind="_respectDesktopBusy"/> Pause while desktop is busy (gaming / fullscreen)</label>
     </div>
 
     <h3>Conditions</h3>
@@ -612,7 +651,7 @@ else
         {
             <p role="alert">@error</p>
         }
-        <button class="btn btn-primary" disabled="@(_busy || _triggers.Count == 0)" @onclick="SaveBind">
+        <button class="btn btn-primary" disabled="@(_busy || _triggers.Count == 0 || !ValidBindTarget)" @onclick="SaveBind">
             @(_editing is null ? "Create" : "Save")
         </button>
         <button class="btn btn-ghost" disabled="@_busy" @onclick="Close">Cancel</button>
@@ -701,6 +740,13 @@ else
         <label><input type="checkbox" @bind="_inStatus"/> Show in status</label>
     </div>
 
+    <details open="@(_warnOnFire.HasAction || _warnOnClear.HasAction)">
+        <summary>Actions (optional)</summary>
+        @RenderActionPicker("When warning fires", _warnOnFire, allowDevice: true)
+        @RenderActionPicker("When warning clears", _warnOnClear, allowDevice: true)
+        <p class="section-hint">Actions run once when the warning triggers or clears back to normal.</p>
+    </details>
+
     <h3>Conditions</h3>
 
     <div class="memory-list">
@@ -780,7 +826,46 @@ else
     private string _cooldown = "45";
     private string _warnMessage = "";
     private string _bindDevice = "";
+    private bool _bindIsCommand;
+    private bool _respectDesktopBusy = true;
+    private readonly ActionDraft _bindOn = new();
+    private readonly ActionDraft _bindOff = new();
+    private readonly ActionDraft _warnOnFire = new();
+    private readonly ActionDraft _warnOnClear = new();
     private readonly List<CompositeInput> _inputs = [];
+
+    private sealed class ActionDraft
+    {
+        public string Type { get; set; } = "";
+        public string Target { get; set; } = "";
+        public string Value { get; set; } = "";
+
+        public bool HasAction => Type.Length > 0 && Target.Length > 0;
+
+        public void Clear()
+        {
+            Type = "";
+            Target = "";
+            Value = "";
+        }
+
+        public void Load(ScheduleAction? action)
+        {
+            if (action is null)
+            {
+                Clear();
+                return;
+            }
+            Type = action.Type.ToString();
+            Target = action.Target;
+            Value = action.Value;
+        }
+
+        public ScheduleAction? Build() =>
+            Type.Length > 0 && Enum.TryParse(Type, out ScheduleActionType parsed) && Target.Length > 0
+                ? new ScheduleAction(parsed, Target.Trim(), Value.Trim())
+                : null;
+    }
     private BindMode _compositeMode = BindMode.Any;
     private string _hold = "";
     private bool _inStatus;
@@ -828,6 +913,12 @@ else
         _compositeMode = BindMode.Any;
         _hold = "";
         _holds = true;
+        _respectDesktopBusy = true;
+        _bindIsCommand = false;
+        _bindOn.Clear();
+        _bindOff.Clear();
+        _warnOnFire.Clear();
+        _warnOnClear.Clear();
         _bindMode = BindMode.All;
         _level = NotificationLevel.Messages;
         _kind = ReadingKind.Number;
@@ -854,8 +945,167 @@ else
             ? SourcesWith(true).FirstOrDefault() ?? ""
             : SourcesWith(false).FirstOrDefault() ?? "";
 
+        if (form == Form.Bind && _registered.Devices.Count == 0)
+            SetBindKind(true);
+
         ResetPicks();
     }
+
+    private void SetBindKind(bool isCommand)
+    {
+        _bindIsCommand = isCommand;
+        if (isCommand)
+        {
+            _respectDesktopBusy = false;
+            if (!_bindOn.HasAction && !_bindOff.HasAction)
+            {
+                _bindOn.Type = nameof(ScheduleActionType.CommandRaspberry);
+                _bindOn.Target = nameof(RaspberryCommand.SetBrightness);
+                _bindOn.Value = "";
+            }
+        }
+        else
+        {
+            _respectDesktopBusy = true;
+            if (_bindDevice.Length == 0) _bindDevice = _registered.Devices.FirstOrDefault()?.Id ?? "";
+        }
+    }
+
+    private bool ValidBindTarget => _bindIsCommand
+        ? _bindOn.HasAction || _bindOff.HasAction
+        : _bindDevice.Length > 0;
+
+    private static bool IsCommandBind(Bind bind) =>
+        string.IsNullOrWhiteSpace(bind.Device) && (bind.OnAction is not null || bind.OffAction is not null);
+
+    private string BindTargetSummary(Bind bind)
+    {
+        if (!IsCommandBind(bind)) return DeviceName(bind.Device);
+        List<string> parts = [];
+        if (bind.OnAction is { } on) parts.Add($"On: {ActionLabel(on)}");
+        if (bind.OffAction is { } off) parts.Add($"Off: {ActionLabel(off)}");
+        return string.Join(" · ", parts);
+    }
+
+    private string WarningActionSummary(Warning warning)
+    {
+        List<string> parts = [];
+        if (warning.OnFire is { } fire) parts.Add($"On fire: {ActionLabel(fire)}");
+        if (warning.OnClear is { } clear) parts.Add($"On clear: {ActionLabel(clear)}");
+        return string.Join(" · ", parts);
+    }
+
+    private string ActionLabel(ScheduleAction action) => action.Type switch
+    {
+        ScheduleActionType.CommandRaspberry => string.IsNullOrWhiteSpace(action.Value)
+            ? $"Raspberry {action.Target}" : $"Raspberry {action.Target} ({action.Value})",
+        ScheduleActionType.CommandComputer => string.IsNullOrWhiteSpace(action.Value)
+            ? $"Computer {action.Target}" : $"Computer {action.Target} ({action.Value})",
+        ScheduleActionType.SwitchDevice => $"{DeviceName(action.Target)} → {action.Value}",
+        _ => $"{action.Type} {action.Target} {action.Value}".Trim()
+    };
+
+    private void ChangeActionType(ActionDraft draft, string? nextType)
+    {
+        draft.Type = nextType ?? "";
+        if (draft.Type == nameof(ScheduleActionType.CommandRaspberry))
+        {
+            draft.Target = nameof(RaspberryCommand.SetBrightness);
+            draft.Value = "";
+        }
+        else if (draft.Type == nameof(ScheduleActionType.CommandComputer))
+        {
+            draft.Target = nameof(ComputerCommand.Notify);
+            draft.Value = "";
+        }
+        else if (draft.Type == nameof(ScheduleActionType.SwitchDevice))
+        {
+            draft.Target = _registered.Devices.FirstOrDefault()?.Id ?? "";
+            draft.Value = nameof(SwitchAction.On);
+        }
+        else
+        {
+            draft.Target = "";
+            draft.Value = "";
+        }
+    }
+
+    private static string ActionArgumentPlaceholder(ActionDraft draft) => (draft.Type, draft.Target) switch
+    {
+        (nameof(ScheduleActionType.CommandRaspberry), nameof(RaspberryCommand.SetBrightness)) => "0-100 or +15 / -15",
+        (nameof(ScheduleActionType.CommandRaspberry), nameof(RaspberryCommand.RunShellCommand)) => "Shell command",
+        (nameof(ScheduleActionType.CommandComputer), nameof(ComputerCommand.Notify)) => "Notification message",
+        (nameof(ScheduleActionType.CommandComputer), nameof(ComputerCommand.Remind)) => "Reminder text",
+        (nameof(ScheduleActionType.CommandComputer), nameof(ComputerCommand.KeepAwake)) => "On or Off",
+        (nameof(ScheduleActionType.CommandComputer), nameof(ComputerCommand.LaunchApplication)) => "Application name",
+        (nameof(ScheduleActionType.CommandComputer), nameof(ComputerCommand.CloseApplication)) => "Application name",
+        (nameof(ScheduleActionType.CommandComputer), nameof(ComputerCommand.RunShellCommand)) => "Shell command",
+        _ => "Optional argument"
+    };
+
+    private RenderFragment RenderActionPicker(string label, ActionDraft draft, bool allowDevice) => __builder =>
+    {
+        <div class="hardware-fields">
+            <label>@label
+                <select @bind:get="draft.Type" @bind:set="value => ChangeActionType(draft, value)" disabled="@_busy">
+                    <option value="">None</option>
+                    <option value="@nameof(ScheduleActionType.CommandRaspberry)">Raspberry Pi command</option>
+                    <option value="@nameof(ScheduleActionType.CommandComputer)">Computer command</option>
+                    @if (allowDevice && _registered.Devices.Count > 0)
+                    {
+                        <option value="@nameof(ScheduleActionType.SwitchDevice)">Switch device</option>
+                    }
+                </select>
+            </label>
+            @if (draft.Type == nameof(ScheduleActionType.CommandRaspberry))
+            {
+                <label>Command
+                    <select @bind="draft.Target" disabled="@_busy">
+                        @foreach (RaspberryCommand command in Enum.GetValues<RaspberryCommand>())
+                        {
+                            <option value="@command">@command</option>
+                        }
+                    </select>
+                </label>
+                <label>Argument
+                    <input type="text" placeholder="@ActionArgumentPlaceholder(draft)" @bind="draft.Value" @bind:event="oninput" disabled="@_busy"/>
+                </label>
+            }
+            else if (draft.Type == nameof(ScheduleActionType.CommandComputer))
+            {
+                <label>Command
+                    <select @bind="draft.Target" disabled="@_busy">
+                        @foreach (ComputerCommand command in Enum.GetValues<ComputerCommand>())
+                        {
+                            <option value="@command">@command</option>
+                        }
+                    </select>
+                </label>
+                <label>Argument
+                    <input type="text" placeholder="@ActionArgumentPlaceholder(draft)" @bind="draft.Value" @bind:event="oninput" disabled="@_busy"/>
+                </label>
+            }
+            else if (draft.Type == nameof(ScheduleActionType.SwitchDevice))
+            {
+                <label>Device
+                    <select @bind="draft.Target" disabled="@_busy">
+                        @foreach (VirtualDevice device in _registered.Devices)
+                        {
+                            <option value="@device.Id">@device.Name</option>
+                        }
+                    </select>
+                </label>
+                <label>Action
+                    <select @bind="draft.Value" disabled="@_busy">
+                        @foreach (SwitchAction action in Enum.GetValues<SwitchAction>())
+                        {
+                            <option value="@action">@action</option>
+                        }
+                    </select>
+                </label>
+            }
+        </div>
+    };
 
     private async Task Reload()
     {
@@ -1107,9 +1357,13 @@ else
         Open(Form.Bind);
         _editing = bind.Id;
         _name = bind.Name.Length > 0 ? bind.Name : bind.Id;
+        _bindIsCommand = IsCommandBind(bind);
         _bindDevice = bind.Device;
+        _bindOn.Load(bind.OnAction);
+        _bindOff.Load(bind.OffAction);
         _bindMode = bind.Mode;
         _holds = bind.HoldsOnManualAction;
+        _respectDesktopBusy = bind.RespectDesktopBusy;
         _triggers.AddRange(bind.Triggers);
     }
 
@@ -1123,6 +1377,8 @@ else
         _level = warning.Level;
         _cooldown = warning.CooldownMinutes.ToString(CultureInfo.InvariantCulture);
         _inStatus = warning.InStatus;
+        _warnOnFire.Load(warning.OnFire);
+        _warnOnClear.Load(warning.OnClear);
         _triggers.AddRange(warning.Triggers);
     }
 
@@ -1162,13 +1418,27 @@ else
 
     private async Task SaveBind()
     {
-        string id = _editing ?? Unused(_name.Trim().Length > 0 ? Drafts.Slug(_name) : $"{_bindDevice}-{_triggers[0].Sensor}");
+        ScheduleAction? onAction = _bindIsCommand ? _bindOn.Build() : null;
+        ScheduleAction? offAction = _bindIsCommand ? _bindOff.Build() : null;
+        string device = _bindIsCommand ? "" : _bindDevice;
+        string defaultSlug = _bindIsCommand
+            ? $"{(onAction ?? offAction)?.Target ?? "command"}-{_triggers[0].Sensor}"
+            : $"{_bindDevice}-{_triggers[0].Sensor}";
+        string id = _editing ?? Unused(_name.Trim().Length > 0 ? Drafts.Slug(_name) : Drafts.Slug(defaultSlug));
+        string defaultName = _bindIsCommand
+            ? (onAction is not null ? ActionLabel(onAction) : offAction is not null ? ActionLabel(offAction) : id)
+            : DeviceName(_bindDevice);
 
-        await Save(() => State.SaveBind(new Bind(id, _bindDevice, [.. _triggers], _bindMode,
+        await Save(() => State.SaveBind(new Bind(id, device, [.. _triggers], _bindMode,
             Enabled: _binds.FirstOrDefault(bind => bind.Id == id)?.Enabled ?? true,
             HoldsOnManualAction: _holds,
-            Name: _name.Trim().Length > 0 ? _name.Trim() : DeviceName(_bindDevice))),
-            _triggers.All(trigger => !trigger.Sustains) ? ". Nothing keeps it on, so it can switch it on but never off" : "");
+            Name: _name.Trim().Length > 0 ? _name.Trim() : defaultName,
+            OnAction: onAction,
+            OffAction: offAction,
+            RespectDesktopBusy: _respectDesktopBusy)),
+            !_bindIsCommand && _triggers.All(trigger => !trigger.Sustains)
+                ? ". Nothing keeps it on, so it can switch it on but never off"
+                : "");
     }
 
     private async Task SaveWarning()
@@ -1182,7 +1452,9 @@ else
             (int)(Drafts.Number(_cooldown) ?? 45),
             existing?.Enabled ?? true,
             _iconHigh.Trim().Length > 0 ? _iconHigh.Trim() : "⚠️",
-            _inStatus)));
+            _inStatus,
+            _warnOnFire.Build(),
+            _warnOnClear.Build())));
     }
 
     private async Task Save(Func<Task<Result<string>>> submit, string successDetail = "")
@@ -1221,7 +1493,7 @@ else
 
     private string[] Cascade(string id) =>
     [
-        .. _binds.Where(bind => bind.Device.Equals(id, StringComparison.OrdinalIgnoreCase)
+        .. _binds.Where(bind => (!IsCommandBind(bind) && bind.Device.Equals(id, StringComparison.OrdinalIgnoreCase))
                 || bind.Triggers.All(trigger => trigger.Sensor.Equals(id, StringComparison.OrdinalIgnoreCase)))
             .Select(bind => $"the {BindName(bind.Id)} bind"),
         .. _warnings.Where(view => view.Warning.Triggers.Count > 0

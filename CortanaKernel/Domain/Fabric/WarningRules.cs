@@ -56,9 +56,27 @@ public sealed class WarningStore(IWarningRepository repository)
 
 	public Result<Warning> Save(Warning warning)
 	{
-		if (warning.Id.Length == 0) return Result.Fail<Warning>("A warning needs an id");
-		if (warning.Triggers.Count == 0) return Result.Fail<Warning>("A warning needs at least one trigger");
+		if (string.IsNullOrWhiteSpace(warning.Id)) return Result.Fail<Warning>("A warning needs an id");
+		if (warning.Triggers is not { Count: > 0 }) return Result.Fail<Warning>("A warning needs at least one trigger");
 		if (!Enum.IsDefined(warning.Level)) return Result.Fail<Warning>("Choose Info, Warning, or Alert");
+
+		ScheduleAction? onFire = null;
+		if (warning.OnFire is { } rawFire)
+		{
+			Result<ScheduleAction> validated = BindRules.ValidateRuleAction(rawFire, allowDevice: true);
+			if (!validated.IsOk) return Result.Fail<Warning>(validated.Error);
+			onFire = validated.Value;
+		}
+
+		ScheduleAction? onClear = null;
+		if (warning.OnClear is { } rawClear)
+		{
+			Result<ScheduleAction> validated = BindRules.ValidateRuleAction(rawClear, allowDevice: true);
+			if (!validated.IsOk) return Result.Fail<Warning>(validated.Error);
+			onClear = validated.Value;
+		}
+
+		warning = warning with { OnFire = onFire, OnClear = onClear };
 
 		lock (_gate)
 		{
@@ -86,7 +104,7 @@ public sealed class WarningStore(IWarningRepository repository)
 		}
 	}
 
-	public Result<IReadOnlyList<string>> Purge(string sensor)
+	public Result<IReadOnlyList<string>> Purge(string sensor, string? device = null)
 	{
 		var touched = new List<string>();
 
@@ -96,7 +114,12 @@ public sealed class WarningStore(IWarningRepository repository)
 			foreach (Warning warning in _warnings)
 			{
 				Trigger[] kept = [.. warning.Triggers.Where(trigger => !trigger.Sensor.Equals(sensor, StringComparison.OrdinalIgnoreCase))];
-				if (kept.Length == warning.Triggers.Count) continue;
+				bool dropFire = device is not null && warning.OnFire is { Type: ScheduleActionType.SwitchDevice } fire
+					&& fire.Target.Equals(device, StringComparison.OrdinalIgnoreCase);
+				bool dropClear = device is not null && warning.OnClear is { Type: ScheduleActionType.SwitchDevice } clear
+					&& clear.Target.Equals(device, StringComparison.OrdinalIgnoreCase);
+
+				if (kept.Length == warning.Triggers.Count && !dropFire && !dropClear) continue;
 
 				next.Remove(warning);
 
@@ -106,8 +129,14 @@ public sealed class WarningStore(IWarningRepository repository)
 					continue;
 				}
 
-				next.Add(warning with { Triggers = kept });
-				touched.Add($"{warning.Id} lost its {sensor} trigger");
+				next.Add(warning with
+				{
+					Triggers = kept,
+					OnFire = dropFire ? null : warning.OnFire,
+					OnClear = dropClear ? null : warning.OnClear
+				});
+				if (kept.Length != warning.Triggers.Count) touched.Add($"{warning.Id} lost its {sensor} trigger");
+				if (dropFire || dropClear) touched.Add($"{warning.Id} lost its {device} action");
 			}
 
 			if (touched.Count > 0 && !Commit(next))

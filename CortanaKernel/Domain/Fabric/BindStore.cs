@@ -24,11 +24,11 @@ public sealed class BindStore(IBindRepository repository)
 		lock (_gate) return [.. _binds.Where(bind => bind.Device.Equals(device, StringComparison.OrdinalIgnoreCase))];
 	}
 
-	public bool Holds(string device)
+	public bool Holds(string key)
 	{
 		lock (_gate)
 			return _binds.Any(bind => bind.Enabled && bind.HoldsOnManualAction
-				&& bind.Device.Equals(device, StringComparison.OrdinalIgnoreCase));
+				&& BindRules.HoldKeys(bind).Any(target => target.Equals(key, StringComparison.OrdinalIgnoreCase)));
 	}
 
 	/// Shipped contents are never migrated onto a live install, so restoring one is an explicit act
@@ -59,8 +59,33 @@ public sealed class BindStore(IBindRepository repository)
 
 	public Result<Bind> Save(Bind bind)
 	{
-		if (bind.Device.Length == 0) return Result.Fail<Bind>("A bind needs a device");
-		if (bind.Triggers.Count == 0) return Result.Fail<Bind>("A bind needs at least one trigger");
+		if (string.IsNullOrWhiteSpace(bind.Id)) return Result.Fail<Bind>("A bind needs an id");
+		if (bind.Triggers is not { Count: > 0 }) return Result.Fail<Bind>("A bind needs at least one trigger");
+
+		string device = bind.Device?.Trim() ?? "";
+		bool hasCommands = bind.OnAction is not null || bind.OffAction is not null;
+		if (device.Length > 0 && hasCommands)
+			return Result.Fail<Bind>("Choose either a device or command actions, not both");
+		if (device.Length == 0 && !hasCommands)
+			return Result.Fail<Bind>("A bind needs a device or at least one command action");
+
+		ScheduleAction? onAction = null;
+		if (bind.OnAction is { } rawOn)
+		{
+			Result<ScheduleAction> validated = BindRules.ValidateRuleAction(rawOn, allowDevice: false);
+			if (!validated.IsOk) return Result.Fail<Bind>(validated.Error);
+			onAction = validated.Value;
+		}
+
+		ScheduleAction? offAction = null;
+		if (bind.OffAction is { } rawOff)
+		{
+			Result<ScheduleAction> validated = BindRules.ValidateRuleAction(rawOff, allowDevice: false);
+			if (!validated.IsOk) return Result.Fail<Bind>(validated.Error);
+			offAction = validated.Value;
+		}
+
+		bind = bind with { Device = device, OnAction = onAction, OffAction = offAction };
 
 		lock (_gate)
 		{
@@ -81,7 +106,7 @@ public sealed class BindStore(IBindRepository repository)
 			var next = new List<Bind>(_binds);
 			foreach (Bind bind in _binds)
 			{
-				if (bind.Device.Equals(device, StringComparison.OrdinalIgnoreCase))
+				if (!BindRules.IsCommandBind(bind) && bind.Device.Equals(device, StringComparison.OrdinalIgnoreCase))
 				{
 					next.Remove(bind);
 					touched.Add($"{bind.Id} removed with its device");

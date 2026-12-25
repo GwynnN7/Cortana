@@ -19,6 +19,12 @@ public interface IChannelWriter
 	ChannelWrite Apply(ChannelRef channel, PowerState state, bool waitForConfirmation = true);
 }
 
+/// Remembers the last non-zero backlight level when the display is controlled both by commands and binary On/Off
+public interface IBacklightMemory
+{
+	void Remember(int? brightness);
+}
+
 /// The desktop computer
 public interface IComputerEndpoint
 {
