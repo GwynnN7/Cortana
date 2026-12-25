@@ -1456,6 +1456,7 @@ html.kiosk-touch * { cursor: none !important; }
     background: var(--bg);
     user-select: none;
     touch-action: manipulation;
+    overscroll-behavior: none;
 }
 
 .kiosk-bar {
@@ -1608,6 +1609,9 @@ html.kiosk-touch * { cursor: none !important; }
     min-height: 0;
     overflow: hidden;
     touch-action: pan-y;
+    overscroll-behavior-x: none;
+    user-select: none;
+    -webkit-user-select: none;
     position: relative;
 }
 
@@ -1655,6 +1659,7 @@ html.kiosk-touch * { cursor: none !important; }
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;

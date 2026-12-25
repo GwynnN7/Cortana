@@ -26,8 +26,10 @@ export function attachSwipe(viewportEl, trackEl, dotNetRef, tabCount) {
 
     const maxIndex = Math.max(0, (tabCount || 3) - 1);
     let disposed = false;
-    let pointerId = null;
+    let activeKind = null; // 'touch' | 'mouse' | null
+    let activeId = null;
     let mode = null; // 'pending' | 'horizontal' | 'vertical'
+    let canScrollY = false;
     let startX = 0;
     let startY = 0;
     let lastX = 0;
@@ -59,64 +61,61 @@ export function attachSwipe(viewportEl, trackEl, dotNetRef, tabCount) {
         }
     }
 
-    function onClickCapture(e) {
-        if (performance.now() < suppressClickUntil) {
-            e.preventDefault();
-            e.stopPropagation();
-        }
+    function shouldIgnoreTarget(target) {
+        if (document.querySelector('dialog[open]')) return true;
+        return target instanceof Element && !!target.closest('input, select, textarea, [data-no-swipe]');
     }
 
-    function onPointerDown(e) {
-        if (disposed || pointerId !== null) return;
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
-        if (document.querySelector('dialog[open]')) return;
-        if (e.target instanceof Element && e.target.closest('input, select, textarea, [data-no-swipe]')) return;
+    function hasVerticalOverflow(target) {
+        if (!(target instanceof Element)) return false;
+        const scroller = target.closest('.kiosk-scroll');
+        return !!scroller && scroller.scrollHeight > scroller.clientHeight + 2;
+    }
 
-        pointerId = e.pointerId;
+    function begin(kind, id, x, y, target) {
+        activeKind = kind;
+        activeId = id;
         mode = 'pending';
-        startX = e.clientX;
-        startY = e.clientY;
-        lastX = e.clientX;
+        canScrollY = hasVerticalOverflow(target);
+        startX = x;
+        startY = y;
+        lastX = x;
         lastTime = performance.now();
         velocity = 0;
         startIndex = currentIndex();
         measure();
     }
 
-    function onPointerMove(e) {
-        if (disposed || e.pointerId !== pointerId || mode === 'vertical') return;
-
+    function move(x, y) {
         const now = performance.now();
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
+        const dx = x - startX;
+        const dy = y - startY;
 
         if (mode === 'pending') {
-            if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+            if (canScrollY && Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.15) {
                 mode = 'vertical';
-                return;
+                return false;
             }
-            if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+            if (Math.abs(dx) > 8 && (!canScrollY || Math.abs(dx) >= Math.abs(dy))) {
                 mode = 'horizontal';
                 cancelClearTimer();
                 trackEl.classList.add('is-swiping');
-                suppressClickUntil = now + 400;
-                try {
-                    viewportEl.setPointerCapture(e.pointerId);
-                } catch {
-                }
+                suppressClickUntil = now + 500;
             } else {
-                return;
+                return false;
             }
         }
 
+        if (mode !== 'horizontal') return false;
+
         const dt = now - lastTime;
-        if (dt > 0 && dt < 120) {
-            const instantV = (e.clientX - lastX) / dt;
+        if (dt > 0 && dt < 140) {
+            const instantV = (x - lastX) / dt;
             velocity = velocity * 0.5 + instantV * 0.5;
-        } else if (dt >= 120) {
+        } else if (dt >= 140) {
             velocity = 0;
         }
-        lastX = e.clientX;
+        lastX = x;
         lastTime = now;
 
         const atEdge = (startIndex === 0 && dx > 0) || (startIndex === maxIndex && dx < 0);
@@ -125,37 +124,31 @@ export function attachSwipe(viewportEl, trackEl, dotNetRef, tabCount) {
             : Math.max(-stepPx, Math.min(stepPx, dx));
 
         trackEl.style.transform = `translate3d(${-startIndex * stepPx + offset}px, 0, 0)`;
+        return true;
     }
 
-    function finish(e, canceled) {
-        if (e.pointerId !== pointerId) return;
+    function complete(endX) {
         const wasHorizontal = mode === 'horizontal';
-        const dx = e.clientX - startX;
+        const dx = (Number.isFinite(endX) ? endX : lastX) - startX;
         const idle = performance.now() - lastTime;
 
-        pointerId = null;
+        activeKind = null;
+        activeId = null;
         mode = null;
 
-        if (!wasHorizontal) return;
+        if (!wasHorizontal) return false;
 
-        suppressClickUntil = performance.now() + 350;
-        try {
-            if (viewportEl.hasPointerCapture(e.pointerId)) {
-                viewportEl.releasePointerCapture(e.pointerId);
-            }
-        } catch {
-        }
-
+        suppressClickUntil = performance.now() + 400;
         trackEl.classList.remove('is-swiping');
 
+        const threshold = Math.min(80, widthPx * 0.14);
+        const fastFlick = idle < 160 && Math.abs(dx) > 20 && Math.abs(velocity) > 0.20 && Math.sign(velocity) === Math.sign(dx);
+        const pastThreshold = Math.abs(dx) >= threshold;
+
         let target = startIndex;
-        if (!canceled) {
-            const fastFlick = idle < 100 && Math.abs(dx) > 24 && Math.abs(velocity) > 0.35 && Math.sign(velocity) === Math.sign(dx);
-            const pastThreshold = Math.abs(dx) >= widthPx * 0.22;
-            if (fastFlick || pastThreshold) {
-                if (dx > 0 && startIndex > 0) target = startIndex - 1;
-                else if (dx < 0 && startIndex < maxIndex) target = startIndex + 1;
-            }
+        if (fastFlick || pastThreshold) {
+            if (dx > 0 && startIndex > 0) target = startIndex - 1;
+            else if (dx < 0 && startIndex < maxIndex) target = startIndex + 1;
         }
 
         if (target !== startIndex) {
@@ -170,26 +163,105 @@ export function attachSwipe(viewportEl, trackEl, dotNetRef, tabCount) {
         } else {
             trackEl.style.transform = '';
         }
+
+        return true;
     }
 
-    function onPointerUp(e) { finish(e, false); }
-    function onPointerCancel(e) { finish(e, true); }
+    function findTouch(list, id) {
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].identifier === id) return list[i];
+        }
+        return null;
+    }
+
+    function onClickCapture(e) {
+        if (performance.now() < suppressClickUntil) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }
+
+    // Touch events with passive: false on touchmove so Chromium on Wayland cannot cancel mid-swipe.
+    function onTouchStart(e) {
+        if (disposed || activeKind !== null) return;
+        if (e.touches.length !== 1) return;
+        if (shouldIgnoreTarget(e.target)) return;
+        const touch = e.touches[0];
+        begin('touch', touch.identifier, touch.clientX, touch.clientY, e.target);
+    }
+
+    function onTouchMove(e) {
+        if (disposed || activeKind !== 'touch') return;
+        const touch = findTouch(e.touches, activeId);
+        if (!touch) return;
+        if (move(touch.clientX, touch.clientY)) {
+            e.preventDefault();
+        }
+    }
+
+    function onTouchEnd(e) {
+        if (activeKind !== 'touch') return;
+        const touch = findTouch(e.changedTouches, activeId);
+        if (!touch && findTouch(e.touches, activeId)) return;
+        const endedHorizontal = complete(touch ? touch.clientX : lastX);
+        if (endedHorizontal && e.cancelable) {
+            e.preventDefault();
+        }
+    }
+
+    // Mouse drag support via pointer events (touch is handled exclusively above).
+    function onPointerDown(e) {
+        if (disposed || activeKind !== null) return;
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
+        if (shouldIgnoreTarget(e.target)) return;
+        begin('mouse', e.pointerId, e.clientX, e.clientY, e.target);
+    }
+
+    function onPointerMove(e) {
+        if (disposed || activeKind !== 'mouse' || e.pointerId !== activeId) return;
+        const locked = mode === 'horizontal';
+        if (move(e.clientX, e.clientY) && !locked) {
+            try {
+                viewportEl.setPointerCapture(e.pointerId);
+            } catch {
+            }
+        }
+    }
+
+    function onPointerEnd(e) {
+        if (activeKind !== 'mouse' || e.pointerId !== activeId) return;
+        try {
+            if (viewportEl.hasPointerCapture(e.pointerId)) {
+                viewportEl.releasePointerCapture(e.pointerId);
+            }
+        } catch {
+        }
+        complete(e.clientX);
+    }
 
     viewportEl.addEventListener('click', onClickCapture, true);
+    viewportEl.addEventListener('touchstart', onTouchStart, { passive: true });
+    viewportEl.addEventListener('touchmove', onTouchMove, { passive: false });
+    viewportEl.addEventListener('touchend', onTouchEnd, { passive: false });
+    viewportEl.addEventListener('touchcancel', onTouchEnd, { passive: true });
     viewportEl.addEventListener('pointerdown', onPointerDown);
     viewportEl.addEventListener('pointermove', onPointerMove);
-    viewportEl.addEventListener('pointerup', onPointerUp);
-    viewportEl.addEventListener('pointercancel', onPointerCancel);
+    viewportEl.addEventListener('pointerup', onPointerEnd);
+    viewportEl.addEventListener('pointercancel', onPointerEnd);
 
     return {
         dispose() {
             disposed = true;
             cancelClearTimer();
             viewportEl.removeEventListener('click', onClickCapture, true);
+            viewportEl.removeEventListener('touchstart', onTouchStart);
+            viewportEl.removeEventListener('touchmove', onTouchMove);
+            viewportEl.removeEventListener('touchend', onTouchEnd);
+            viewportEl.removeEventListener('touchcancel', onTouchEnd);
             viewportEl.removeEventListener('pointerdown', onPointerDown);
             viewportEl.removeEventListener('pointermove', onPointerMove);
-            viewportEl.removeEventListener('pointerup', onPointerUp);
-            viewportEl.removeEventListener('pointercancel', onPointerCancel);
+            viewportEl.removeEventListener('pointerup', onPointerEnd);
+            viewportEl.removeEventListener('pointercancel', onPointerEnd);
             trackEl.classList.remove('is-swiping');
             trackEl.style.transform = '';
         }
