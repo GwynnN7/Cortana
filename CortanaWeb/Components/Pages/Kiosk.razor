@@ -1598,6 +1598,7 @@
     private bool IsErrorMessage => Message is not null &&
         (Message.Contains("Offline", StringComparison.OrdinalIgnoreCase) ||
          Message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+         Message.Contains("Could not", StringComparison.OrdinalIgnoreCase) ||
          Message.Contains("Failed", StringComparison.OrdinalIgnoreCase) ||
          Message.Contains("Error", StringComparison.OrdinalIgnoreCase));
 

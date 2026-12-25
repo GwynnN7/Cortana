@@ -15,8 +15,8 @@ public sealed class SystemdSupervisor : IServiceSupervisor
 	public async Task<Result<string>> Control(ServiceId service, ServiceAction action, CancellationToken token = default)
 	{
 		string unit = Unit(service);
-
 		string verb = action.ToString().ToLowerInvariant();
+		string progress = Gerund(action);
 
 		// The update pulls and restarts through the control script, in its own unit so restarting the Kernel does not end it
 		if (action == ServiceAction.Update)
@@ -25,21 +25,32 @@ public sealed class SystemdSupervisor : IServiceSupervisor
 			if (!File.Exists(script)) return Result.Fail<string>(Log.Write("Services", "The Cortana control script was not found"));
 
 			Shell.StartDetached($"systemd-run --user --collect --quiet bash '{script}' update {service.ToString().ToLowerInvariant()}", TimeSpan.FromSeconds(1));
-			return Result.Ok(Log.Write("Services", $"{unit} updating"));
+			return Result.Ok(Log.Write("Services", $"{unit} {progress}"));
 		}
 
-		// The Kernel cannot wait for systemctl to stop the Kernel, so it detaches the call
-		if (service == ServiceId.Kernel)
+		// Stopping or restarting the Kernel or the Web UI that initiated the request must wait long enough for the reply to flush
+		if (service == ServiceId.Kernel || (service == ServiceId.Web && action is ServiceAction.Stop or ServiceAction.Restart))
 		{
-			Shell.StartDetached($"systemctl --user {verb} {unit}", TimeSpan.FromSeconds(1));
-			return Result.Ok(Log.Write("Services", $"{unit} {verb}ing"));
+			Shell.StartDetached($"systemctl --user --no-block {verb} {unit}", TimeSpan.FromSeconds(1));
+			return Result.Ok(Log.Write("Services", $"{unit} {progress}"));
 		}
 
-		int exit = await Run(verb, unit, token);
+		// Units run `dotnet publish` in ExecStartPre, which takes longer than an HTTP timeout on the Pi.
+		// `--no-block` validates the unit and enqueues the systemd job immediately without blocking on ExecStartPre.
+		int exit = await Run(verb, unit, token, noBlock: true);
 		return exit == 0
-			? Result.Ok(Log.Write("Services", $"{unit} {verb} succeeded"))
+			? Result.Ok(Log.Write("Services", $"{unit} {progress}"))
 			: Result.Fail<string>(Log.Write("Services", $"Could not {verb} {unit}"));
 	}
+
+	private static string Gerund(ServiceAction action) => action switch
+	{
+		ServiceAction.Start => "starting",
+		ServiceAction.Stop => "stopping",
+		ServiceAction.Restart => "restarting",
+		ServiceAction.Update => "updating",
+		_ => $"{action.ToString().ToLowerInvariant()}ing"
+	};
 
 	private static string ControlScript()
 	{
@@ -70,7 +81,7 @@ public sealed class SystemdSupervisor : IServiceSupervisor
 		}
 	}
 
-	private static async Task<int> Run(string action, string unit, CancellationToken token)
+	private static async Task<int> Run(string action, string unit, CancellationToken token, bool noBlock = false)
 	{
 		using var process = new System.Diagnostics.Process();
 		process.StartInfo = new ProcessStartInfo
@@ -82,6 +93,7 @@ public sealed class SystemdSupervisor : IServiceSupervisor
 			CreateNoWindow = true
 		};
 		process.StartInfo.ArgumentList.Add("--user");
+		if (noBlock) process.StartInfo.ArgumentList.Add("--no-block");
 		process.StartInfo.ArgumentList.Add(action);
 		process.StartInfo.ArgumentList.Add(unit);
 
@@ -90,9 +102,16 @@ public sealed class SystemdSupervisor : IServiceSupervisor
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
 		cts.CancelAfter(Timeout);
 
+		Task<string> stdout = process.StandardOutput.ReadToEndAsync(cts.Token);
+		Task<string> stderr = process.StandardError.ReadToEndAsync(cts.Token);
+
 		try
 		{
 			await process.WaitForExitAsync(cts.Token);
+			string error = (await stderr).Trim();
+			_ = await stdout;
+			if (process.ExitCode != 0 && error.Length > 0 && action != "is-active")
+				Log.Error("Services", $"systemctl {action} {unit}: {error}");
 			return process.ExitCode;
 		}
 		catch (OperationCanceledException)
