@@ -103,46 +103,37 @@
                 SourceView? computer = State.Source(SourceIds.Computer);
                 IReadOnlyList<SensorView> pcSensors = VisiblePcSensors;
                 IReadOnlyList<PcCommandTile> pcCommands = VisiblePcCommands;
-                IReadOnlyList<(string Label, string Value)> pcFacts = SystemFacts(computer);
+                IReadOnlyList<FactTile> pcFacts = VisiblePcFacts;
+                int pcTileCount = pcSensors.Count + pcFacts.Count;
                 DesktopLinkView? desktop = computer?.Desktop;
 
-                SourceView? raspberry = State.Source(SourceIds.Raspberry);
                 IReadOnlyList<SensorView> piSensors = VisibleCoreSensors;
                 IReadOnlyList<ServiceId> services = VisibleCoreServices;
-                IReadOnlyList<(string Label, string Value)> piFacts = RaspberryFacts(raspberry);
+                IReadOnlyList<FactTile> piFacts = VisibleCoreFacts;
+                int piTileCount = piSensors.Count + piFacts.Count;
             }
 
             <div class="kiosk-slide" aria-hidden="@(_view != KioskView.Pc)" inert="@(_view != KioskView.Pc)">
                 <section class="kiosk-pane kiosk-sensors-pane" aria-label="PC status and sensors">
                     <div class="kiosk-scroll">
-                        @if (pcSensors.Count > 0)
+                        @if (pcTileCount > 0)
                         {
-                            <div class="kiosk-sensor-grid @(pcSensors.Count <= 6 && pcFacts.Count == 0 ? "kiosk-sensor-grid-fill" : "")">
+                            <div class="kiosk-sensor-grid @(pcTileCount <= 6 ? "kiosk-sensor-grid-fill" : "")">
                                 @foreach (SensorView view in pcSensors)
                                 {
                                     @RenderSensorTile(view)
                                 }
+                                @foreach (FactTile fact in pcFacts)
+                                {
+                                    @RenderFactTile(fact)
+                                }
                             </div>
                         }
-
-                        @if (pcFacts.Count > 0)
-                        {
-                            <dl class="kiosk-facts" aria-label="PC information">
-                                @foreach (var (label, value) in pcFacts)
-                                {
-                                    <div class="kiosk-fact">
-                                        <dt>@label</dt>
-                                        <dd>@value</dd>
-                                    </div>
-                                }
-                            </dl>
-                        }
-
-                        @if (pcSensors.Count == 0 && pcFacts.Count == 0)
+                        else
                         {
                             <div class="kiosk-empty">
-                                <p>@(AllPcSensors.Count == 0 ? "No PC readings yet" : "No PC sensors selected")</p>
-                                @if (AllPcSensors.Count > 0)
+                                <p>@(AllPcSensors.Count == 0 && AllPcFacts.Count == 0 ? "No PC readings yet" : "No PC items selected")</p>
+                                @if (AllPcSensors.Count > 0 || AllPcFacts.Count > 0)
                                 {
                                     <button type="button" class="btn btn-ghost btn-small" @onclick="OpenCustomize">Choose</button>
                                 }
@@ -162,21 +153,14 @@
                                 {
                                     bool supported = SupportsPc(desktop, tile);
                                     <button type="button"
-                                            class="quick kiosk-device @(tile.Danger ? "kiosk-device-danger" : "")"
+                                            class="quick kiosk-device @(tile.Tone is { } tone ? $"kiosk-cmd-{tone}" : "")"
                                             disabled="@(Busy || !State.Online || desktop?.Connected != true || !supported)"
                                             title="@tile.Label"
                                             aria-label="@tile.Label"
                                             @key="tile.Id"
                                             @onclick="() => TriggerPcCommand(tile)">
                                         <span class="kiosk-orb kiosk-device-orb" aria-hidden="true">
-                                            @if (tile.SvgIcon is { } icon)
-                                            {
-                                                <Icon Name="@icon" Size="24"/>
-                                            }
-                                            else
-                                            {
-                                                @tile.Icon
-                                            }
+                                            <Icon Name="@tile.Icon" Size="24"/>
                                         </span>
                                         <span class="kiosk-device-name">@tile.Label</span>
                                         @if (desktop?.Connected == true && !supported)
@@ -292,34 +276,24 @@
             <div class="kiosk-slide" aria-hidden="@(_view != KioskView.Core)" inert="@(_view != KioskView.Core)">
                 <section class="kiosk-pane kiosk-sensors-pane" aria-label="Raspberry Pi sensors and info">
                     <div class="kiosk-scroll">
-                        @if (piSensors.Count > 0)
+                        @if (piTileCount > 0)
                         {
-                            <div class="kiosk-sensor-grid @(piSensors.Count <= 6 && piFacts.Count == 0 ? "kiosk-sensor-grid-fill" : "")">
+                            <div class="kiosk-sensor-grid @(piTileCount <= 6 ? "kiosk-sensor-grid-fill" : "")">
                                 @foreach (SensorView view in piSensors)
                                 {
                                     @RenderSensorTile(view)
                                 }
+                                @foreach (FactTile fact in piFacts)
+                                {
+                                    @RenderFactTile(fact)
+                                }
                             </div>
                         }
-
-                        @if (piFacts.Count > 0)
-                        {
-                            <dl class="kiosk-facts" aria-label="Raspberry Pi information">
-                                @foreach (var (label, value) in piFacts)
-                                {
-                                    <div class="kiosk-fact">
-                                        <dt>@label</dt>
-                                        <dd>@value</dd>
-                                    </div>
-                                }
-                            </dl>
-                        }
-
-                        @if (piSensors.Count == 0 && piFacts.Count == 0)
+                        else
                         {
                             <div class="kiosk-empty">
-                                <p>@(AllCoreSensors.Count == 0 ? "No Raspberry readings yet" : "No Raspberry sensors selected")</p>
-                                @if (AllCoreSensors.Count > 0)
+                                <p>@(AllCoreSensors.Count == 0 && AllCoreFacts.Count == 0 ? "No Raspberry readings yet" : "No Raspberry items selected")</p>
+                                @if (AllCoreSensors.Count > 0 || AllCoreFacts.Count > 0)
                                 {
                                     <button type="button" class="btn btn-ghost btn-small" @onclick="OpenCustomize">Choose</button>
                                 }
@@ -363,29 +337,24 @@
                                 @foreach (ServiceId service in services)
                                 {
                                     bool running = State.ServiceRunning(service);
-                                    <article class="kiosk-service-card @(running ? "is-running" : "")" @key="service">
-                                        <div class="kiosk-service-top">
-                                            <span class="kiosk-orb kiosk-service-orb" aria-hidden="true">@ServiceIcon(service)</span>
-                                            <div class="kiosk-service-title">
-                                                <strong>@service</strong>
-                                                <small>@(running ? "Running" : "Stopped")</small>
+                                    <button type="button"
+                                            class="kiosk-sensor kiosk-service-tile @(running ? "is-running" : "")"
+                                            title="@($"{service} · {(running ? "Running" : "Stopped")} · Tap for actions")"
+                                            @key="service"
+                                            @onclick="() => _serviceModal = service">
+                                        <div class="kiosk-sensor-row">
+                                            <span class="kiosk-orb kiosk-sensor-orb kiosk-service-orb" aria-hidden="true">
+                                                <Icon Name="@ServiceIcon(service)" Size="22"/>
+                                            </span>
+                                            <div class="kiosk-sensor-body">
+                                                <strong class="kiosk-service-name">@service</strong>
+                                                <span class="kiosk-service-state">
+                                                    <span class="kiosk-service-dot" aria-hidden="true"></span>
+                                                    @(running ? "Running" : "Stopped")
+                                                </span>
                                             </div>
                                         </div>
-                                        <div class="kiosk-service-grid-actions">
-                                            <button type="button" class="btn btn-on kiosk-svc-btn"
-                                                    disabled="@(Busy || !State.Online)"
-                                                    @onclick="() => RunService(service, ServiceAction.Start)">Start</button>
-                                            <button type="button" class="btn kiosk-svc-btn"
-                                                    disabled="@(Busy || !State.Online)"
-                                                    @onclick="() => RunService(service, ServiceAction.Restart)">Restart</button>
-                                            <button type="button" class="btn kiosk-svc-btn"
-                                                    disabled="@(Busy || !State.Online)"
-                                                    @onclick="() => RunService(service, ServiceAction.Update)">Update</button>
-                                            <button type="button" class="btn btn-off kiosk-svc-btn"
-                                                    disabled="@(Busy || !State.Online)"
-                                                    @onclick="() => RunService(service, ServiceAction.Stop)">Stop</button>
-                                        </div>
-                                    </article>
+                                    </button>
                                 }
                             </div>
                         }
@@ -429,6 +398,47 @@
 </div>
 
 <SensorHistoryModal Sensor="_historySensor" OnClose="() => _historySensor = null"/>
+
+<Modal Open="@(_serviceModal is not null)" Title="@(_serviceModal?.ToString() ?? "")" OnClose="() => _serviceModal = null">
+    <HeaderContent>
+        @if (_serviceModal is { } activeService)
+        {
+            bool running = State.ServiceRunning(activeService);
+            <span class="badge @(running ? "badge-ok" : "badge-bad")">@(running ? "Running" : "Stopped")</span>
+        }
+    </HeaderContent>
+    <ChildContent>
+        @if (_serviceModal is { } activeService)
+        {
+            <div class="kiosk-service-modal-grid">
+                <button type="button" class="quick kiosk-service-action kiosk-svc-act-start"
+                        disabled="@(Busy || !State.Online)"
+                        @onclick="() => SelectServiceAction(activeService, ServiceAction.Start)">
+                    <span class="kiosk-orb kiosk-service-action-orb" aria-hidden="true"><Icon Name="play" Size="22"/></span>
+                    <span>Start</span>
+                </button>
+                <button type="button" class="quick kiosk-service-action kiosk-svc-act-restart"
+                        disabled="@(Busy || !State.Online)"
+                        @onclick="() => SelectServiceAction(activeService, ServiceAction.Restart)">
+                    <span class="kiosk-orb kiosk-service-action-orb" aria-hidden="true"><Icon Name="reboot" Size="22"/></span>
+                    <span>Restart</span>
+                </button>
+                <button type="button" class="quick kiosk-service-action kiosk-svc-act-update"
+                        disabled="@(Busy || !State.Online)"
+                        @onclick="() => SelectServiceAction(activeService, ServiceAction.Update)">
+                    <span class="kiosk-orb kiosk-service-action-orb" aria-hidden="true"><Icon Name="update" Size="22"/></span>
+                    <span>Update</span>
+                </button>
+                <button type="button" class="quick kiosk-service-action kiosk-svc-act-stop"
+                        disabled="@(Busy || !State.Online)"
+                        @onclick="() => SelectServiceAction(activeService, ServiceAction.Stop)">
+                    <span class="kiosk-orb kiosk-service-action-orb" aria-hidden="true"><Icon Name="stop" Size="22"/></span>
+                    <span>Stop</span>
+                </button>
+            </div>
+        }
+    </ChildContent>
+</Modal>
 
 <Modal Open="@(_confirm is not null)" Title="@(_confirm?.Title ?? "")" OnClose="() => _confirm = null">
     <ChildContent>
@@ -543,8 +553,8 @@
             else if (_customTab == KioskView.Pc)
             {
                 @RenderOrderPicker("PC commands",
-                    [.. VisiblePcCommands.Select(c => new PickerItem(c.Id, $"{c.Icon} {c.Label}"))],
-                    [.. AllPcCommands.Select(c => new PickerItem(c.Id, $"{c.Icon} {c.Label}"))],
+                    [.. VisiblePcCommands.Select(c => new PickerItem(c.Id, c.Label, c.Icon))],
+                    [.. AllPcCommands.Select(c => new PickerItem(c.Id, c.Label, c.Icon))],
                     "No PC commands.",
                     TogglePcCommand,
                     MovePcCommand)
@@ -555,12 +565,19 @@
                     "No registered PC sensors yet.",
                     TogglePcSensor,
                     MovePcSensor)
+
+                @RenderOrderPicker("PC info",
+                    [.. VisiblePcFacts.Select(f => new PickerItem(f.Id, f.Label, f.Icon))],
+                    [.. AllPcFacts.Select(f => new PickerItem(f.Id, f.Label, f.Icon))],
+                    "No PC system info yet.",
+                    TogglePcFact,
+                    MovePcFact)
             }
             else
             {
                 @RenderOrderPicker("Services",
-                    [.. VisibleCoreServices.Select(s => new PickerItem(s.ToString(), $"{ServiceIcon(s)} {s}"))],
-                    [.. AllCoreServices.Select(s => new PickerItem(s.ToString(), $"{ServiceIcon(s)} {s}"))],
+                    [.. VisibleCoreServices.Select(s => new PickerItem(s.ToString(), s.ToString(), ServiceIcon(s)))],
+                    [.. AllCoreServices.Select(s => new PickerItem(s.ToString(), s.ToString(), ServiceIcon(s)))],
                     "No services.",
                     ToggleCoreService,
                     MoveCoreService)
@@ -571,6 +588,13 @@
                     "No registered Raspberry sensors yet.",
                     ToggleCoreSensor,
                     MoveCoreSensor)
+
+                @RenderOrderPicker("Raspberry info",
+                    [.. VisibleCoreFacts.Select(f => new PickerItem(f.Id, f.Label, f.Icon))],
+                    [.. AllCoreFacts.Select(f => new PickerItem(f.Id, f.Label, f.Icon))],
+                    "No Raspberry system info yet.",
+                    ToggleCoreFact,
+                    MoveCoreFact)
             }
         </div>
     </ChildContent>
@@ -579,11 +603,11 @@
         {
             <button type="button" class="btn btn-ghost" @onclick="ResetHome">Follow dashboard</button>
         }
-        else if (_customTab == KioskView.Pc && (_prefs.PcSensors is not null || _prefs.PcCommands is not null))
+        else if (_customTab == KioskView.Pc && (_prefs.PcSensors is not null || _prefs.PcCommands is not null || _prefs.PcFacts is not null))
         {
             <button type="button" class="btn btn-ghost" @onclick="ResetPc">Reset PC</button>
         }
-        else if (_customTab == KioskView.Core && (_prefs.CoreSensors is not null || _prefs.CoreServices is not null))
+        else if (_customTab == KioskView.Core && (_prefs.CoreSensors is not null || _prefs.CoreServices is not null || _prefs.CoreFacts is not null))
         {
             <button type="button" class="btn btn-ghost" @onclick="ResetCore">Reset Core</button>
         }
@@ -602,31 +626,34 @@
         bool ShowDeviceNames = true,
         string[]? PcSensors = null,
         string[]? PcCommands = null,
+        string[]? PcFacts = null,
         string[]? CoreSensors = null,
-        string[]? CoreServices = null);
+        string[]? CoreServices = null,
+        string[]? CoreFacts = null);
 
     private sealed record PcCommandTile(string Id, string Label, string Icon, ComputerCommand Command,
-        string Argument = "", bool RequiresCapability = false, bool Danger = false, string? Confirmation = null,
-        string? SvgIcon = null);
+        string Argument = "", bool RequiresCapability = false, string? Tone = null, string? Confirmation = null);
 
-    private sealed record PickerItem(string Id, string Label);
+    private sealed record FactTile(string Id, string Label, string Value, string Icon);
+
+    private sealed record PickerItem(string Id, string Label, string? SvgIcon = null);
 
     private sealed record ConfirmAction(string Title, string Prompt, string ConfirmLabel, bool Danger, Func<Task<string>> Action);
 
     private static readonly PcCommandTile[] AllPcCommands =
     [
-        new("suspend", "Suspend", "🌙", ComputerCommand.Suspend, Danger: true, Confirmation: "Suspend the PC now?"),
-        new("keep-awake", "Keep awake", "☀️", ComputerCommand.KeepAwake, Argument: "On", RequiresCapability: true),
-        new("allow-idle", "Allow idle", "🛌", ComputerCommand.KeepAwake, Argument: "Off", RequiresCapability: true),
-        new("swap-os", "SwapOS", "🪟", ComputerCommand.SwapOS, Danger: true, Confirmation: "Swap OS and reboot the PC?", SvgIcon: "windows"),
-        new("reboot", "Reboot", "🔄", ComputerCommand.Reboot, Danger: true, Confirmation: "Restart the PC now?"),
-        new("shutdown", "Shutdown", "🛑", ComputerCommand.Shutdown, Danger: true, Confirmation: "Shut down the PC now?")
+        new("suspend", "Suspend", "moon", ComputerCommand.Suspend, Tone: "sleep", Confirmation: "Suspend the PC now?"),
+        new("keep-awake", "Keep awake", "sun", ComputerCommand.KeepAwake, Argument: "On", RequiresCapability: true, Tone: "awake"),
+        new("allow-idle", "Allow idle", "bed", ComputerCommand.KeepAwake, Argument: "Off", RequiresCapability: true),
+        new("swap-os", "SwapOS", "windows", ComputerCommand.SwapOS, Tone: "windows", Confirmation: "Swap OS and reboot the PC?"),
+        new("reboot", "Reboot", "reboot", ComputerCommand.Reboot, Tone: "warn", Confirmation: "Restart the PC now?"),
+        new("shutdown", "Shutdown", "power", ComputerCommand.Shutdown, Tone: "danger", Confirmation: "Shut down the PC now?")
     ];
 
     private static readonly ServiceId[] AllCoreServices = Enum.GetValues<ServiceId>();
 
-    private static readonly (string Key, string Label)[] SystemFields =
-        [("os", "OS"), ("uptime", "Uptime"), ("memory", "Memory"), ("disk", "Disk")];
+    private static readonly (string Key, string Label, string Icon)[] SystemFields =
+        [("os", "OS", "computer"), ("uptime", "Uptime", "clock"), ("memory", "Memory", "ram"), ("disk", "Disk", "disk")];
 
     private const string DiskPrefix = "disk:";
 
@@ -646,6 +673,7 @@
     private const int SleepPeekBrightness = 25;
     private static readonly TimeSpan SleepWakeTimeout = TimeSpan.FromSeconds(20);
     private SensorView? _historySensor;
+    private ServiceId? _serviceModal;
     private ConfirmAction? _confirm;
     private DateTimeOffset _now = DateTimeOffset.Now;
     private ElementReference _viewport;
@@ -711,6 +739,13 @@
             ? OrderByIds(AllPcCommands, [.. custom.Select(id => id == "other-os" ? "swap-os" : id)], cmd => cmd.Id)
             : AllPcCommands;
 
+    private IReadOnlyList<FactTile> AllPcFacts => SystemFacts(State.Source(SourceIds.Computer));
+
+    private IReadOnlyList<FactTile> VisiblePcFacts =>
+        _prefs.PcFacts is { } custom
+            ? OrderByIds(AllPcFacts, custom, fact => fact.Id)
+            : AllPcFacts;
+
     private IReadOnlyList<SensorView> VisibleCoreSensors =>
         _prefs.CoreSensors is { } custom
             ? OrderByIds(AllCoreSensors, custom, sensor => sensor.Sensor)
@@ -720,6 +755,13 @@
         _prefs.CoreServices is { } custom
             ? OrderByIds(AllCoreServices, custom, service => service.ToString())
             : AllCoreServices;
+
+    private IReadOnlyList<FactTile> AllCoreFacts => RaspberryFacts(State.Source(SourceIds.Raspberry));
+
+    private IReadOnlyList<FactTile> VisibleCoreFacts =>
+        _prefs.CoreFacts is { } custom
+            ? OrderByIds(AllCoreFacts, custom, fact => fact.Id)
+            : AllCoreFacts;
 
     private static IReadOnlyList<T> OrderByIds<T>(IReadOnlyList<T> all, IReadOnlyList<string> order, Func<T, string> keyOf)
     {
@@ -781,6 +823,21 @@
         </button>
     };
 
+    private RenderFragment RenderFactTile(FactTile fact) => __builder =>
+    {
+        <div class="kiosk-sensor kiosk-fact-tile" title="@($"{fact.Label}: {fact.Value}")" @key="fact.Id">
+            <div class="kiosk-sensor-row">
+                <span class="kiosk-orb kiosk-sensor-orb kiosk-fact-orb" aria-hidden="true">
+                    <Icon Name="@fact.Icon" Size="20"/>
+                </span>
+                <div class="kiosk-sensor-body">
+                    <strong class="kiosk-fact-value">@fact.Value</strong>
+                    <span class="kiosk-sensor-label">@fact.Label</span>
+                </div>
+            </div>
+        </div>
+    };
+
     private RenderFragment RenderOrderPicker(
         string heading,
         IReadOnlyList<PickerItem> selected,
@@ -801,6 +858,10 @@
                         <label class="kiosk-order-check">
                             <input type="checkbox" checked
                                    @onchange="args => onToggle(item.Id, args.Value is true)"/>
+                            @if (item.SvgIcon is { } icon)
+                            {
+                                <Icon Name="@icon" Size="16"/>
+                            }
                             <span>@item.Label</span>
                         </label>
                         <div class="kiosk-order-actions">
@@ -821,6 +882,10 @@
                         <label class="kiosk-order-check">
                             <input type="checkbox"
                                    @onchange="args => onToggle(item.Id, args.Value is true)"/>
+                            @if (item.SvgIcon is { } icon)
+                            {
+                                <Icon Name="@icon" Size="16"/>
+                            }
                             <span>@item.Label</span>
                         </label>
                     </div>
@@ -1103,6 +1168,12 @@
         if (State.FeatureOn("history")) _historySensor = sensor;
     }
 
+    private Task SelectServiceAction(ServiceId service, ServiceAction action)
+    {
+        _serviceModal = null;
+        return RunService(service, action);
+    }
+
     private Task RunService(ServiceId service, ServiceAction action)
     {
         if (service is ServiceId.Kernel or ServiceId.Web && action is ServiceAction.Stop or ServiceAction.Restart)
@@ -1130,7 +1201,7 @@
                 tile.Label,
                 prompt,
                 tile.Label,
-                tile.Danger,
+                tile.Tone == "danger",
                 () => State.ComputerCommand(tile.Command, tile.Argument));
             return Task.CompletedTask;
         }
@@ -1359,6 +1430,14 @@
             ? SavePrefs(_prefs with { PcCommands = next })
             : Task.CompletedTask;
 
+    private Task TogglePcFact(string id, bool wanted) =>
+        SavePrefs(_prefs with { PcFacts = ToggleIn([.. VisiblePcFacts.Select(f => f.Id)], id, wanted) });
+
+    private Task MovePcFact(string id, int delta) =>
+        MoveIn([.. VisiblePcFacts.Select(f => f.Id)], id, delta) is { } next
+            ? SavePrefs(_prefs with { PcFacts = next })
+            : Task.CompletedTask;
+
     private Task ToggleCoreSensor(string id, bool wanted) =>
         SavePrefs(_prefs with { CoreSensors = ToggleIn([.. VisibleCoreSensors.Select(s => s.Sensor)], id, wanted) });
 
@@ -1373,6 +1452,14 @@
     private Task MoveCoreService(string id, int delta) =>
         MoveIn([.. VisibleCoreServices.Select(s => s.ToString())], id, delta) is { } next
             ? SavePrefs(_prefs with { CoreServices = next })
+            : Task.CompletedTask;
+
+    private Task ToggleCoreFact(string id, bool wanted) =>
+        SavePrefs(_prefs with { CoreFacts = ToggleIn([.. VisibleCoreFacts.Select(f => f.Id)], id, wanted) });
+
+    private Task MoveCoreFact(string id, int delta) =>
+        MoveIn([.. VisibleCoreFacts.Select(f => f.Id)], id, delta) is { } next
+            ? SavePrefs(_prefs with { CoreFacts = next })
             : Task.CompletedTask;
 
     private static string[] ToggleIn(List<string> list, string id, bool wanted)
@@ -1405,8 +1492,8 @@
         SavePrefs(_prefs with { NotificationPopups = string.IsNullOrWhiteSpace(mode) ? "Warning" : mode });
 
     private Task ResetHome() => SavePrefs(_prefs with { Devices = null, Sensors = null });
-    private Task ResetPc() => SavePrefs(_prefs with { PcSensors = null, PcCommands = null });
-    private Task ResetCore() => SavePrefs(_prefs with { CoreSensors = null, CoreServices = null });
+    private Task ResetPc() => SavePrefs(_prefs with { PcSensors = null, PcCommands = null, PcFacts = null });
+    private Task ResetCore() => SavePrefs(_prefs with { CoreSensors = null, CoreServices = null, CoreFacts = null });
 
     private async Task SavePrefs(KioskPrefs next)
     {
@@ -1474,37 +1561,37 @@
 
     private static string ServiceIcon(ServiceId service) => service switch
     {
-        ServiceId.Kernel => "🧠",
-        ServiceId.Telegram => "✈️",
-        ServiceId.Discord => "💬",
-        ServiceId.Web => "🌐",
-        _ => "⚙️"
+        ServiceId.Kernel => "brain",
+        ServiceId.Telegram => "telegram",
+        ServiceId.Discord => "discord",
+        ServiceId.Web => "globe",
+        _ => "settings"
     };
 
-    private static IReadOnlyList<(string Label, string Value)> SystemFacts(SourceView? source)
+    private static IReadOnlyList<FactTile> SystemFacts(SourceView? source)
     {
         if (source is null) return [];
-        List<(string Label, string Value)> result = [];
-        foreach ((string key, string label) in SystemFields)
+        List<FactTile> result = [];
+        foreach ((string key, string label, string icon) in SystemFields)
         {
             SourceFact? fact = source.Facts.FirstOrDefault(entry => entry.Key == key);
-            if (fact is { Value.Length: > 0 }) result.Add((label, fact.Value));
+            if (fact is { Value.Length: > 0 }) result.Add(new(key, label, fact.Value, icon));
         }
         foreach (SourceFact fact in source.Facts)
         {
             if (fact.Key.StartsWith(DiskPrefix, StringComparison.Ordinal) && fact.Value.Length > 0)
-                result.Add(($"Disk {fact.Key[DiskPrefix.Length..]}", fact.Value));
+                result.Add(new(fact.Key, $"Disk {fact.Key[DiskPrefix.Length..]}", fact.Value, "disk"));
         }
         return result;
     }
 
-    private IReadOnlyList<(string Label, string Value)> RaspberryFacts(SourceView? raspberry)
+    private IReadOnlyList<FactTile> RaspberryFacts(SourceView? raspberry)
     {
-        List<(string Label, string Value)> result = [.. SystemFacts(raspberry)];
+        List<FactTile> result = [.. SystemFacts(raspberry)];
         string location = State.HostInfo(RaspberryInfo.Location);
-        if (location != "-") result.Add(("Location", location));
+        if (location != "-") result.Add(new("location", "Location", location, "pin"));
         string publicIp = State.HostInfo(RaspberryInfo.PublicIp);
-        if (publicIp != "-") result.Add(("Public IP", publicIp));
+        if (publicIp != "-") result.Add(new("public-ip", "Public IP", publicIp, "globe"));
         return result;
     }
 

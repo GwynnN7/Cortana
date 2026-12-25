@@ -2278,38 +2278,53 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-inbox-message { font-size: 0.9rem; line-height: 1.35; overflow-wrap: anywhere; }
 .kiosk-inbox-reason { margin-top: 0.2rem; font-size: 0.78rem; color: var(--text-muted); font-style: italic; overflow-wrap: anywhere; }
 
-/* ---------- Kiosk facts, Core & History modal ---------- */
+/* ---------- Kiosk info tiles, command tones, Core services & Service modal ---------- */
 
-.kiosk-facts {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.45rem;
-    margin: 0.55rem 0 0;
+.kiosk-fact-tile { cursor: default; }
+.kiosk-fact-tile:active { transform: none; }
+
+.kiosk-fact-orb {
+    background: rgba(138, 164, 192, 0.12);
+    color: var(--accent-strong);
 }
 
-.kiosk-fact {
-    padding: 0.5rem 0.7rem;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    min-width: 0;
-}
-
-.kiosk-fact dt {
-    font-size: 0.66rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--text-dim);
-}
-
-.kiosk-fact dd {
-    margin: 0.1rem 0 0;
-    font-size: 0.84rem;
+.kiosk-fact-value {
+    font-size: 0.96rem;
     font-weight: 600;
+    line-height: 1.2;
     color: var(--text);
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+}
+
+.quick.kiosk-cmd-sleep .kiosk-device-orb {
+    background: rgba(154, 146, 240, 0.18);
+    color: #b4a9ff;
+}
+
+.quick.kiosk-cmd-awake .kiosk-device-orb {
+    background: rgba(235, 195, 92, 0.18);
+    color: #f0ca6a;
+}
+
+.quick.kiosk-cmd-windows .kiosk-device-orb {
+    background: rgba(79, 214, 232, 0.18);
+    color: var(--accent-strong);
+}
+
+.quick.kiosk-cmd-warn { border-color: rgba(216, 164, 92, 0.42); }
+.quick.kiosk-cmd-warn .kiosk-device-orb {
+    background: rgba(216, 164, 92, 0.18);
+    color: #d8a45c;
+}
+
+.quick.kiosk-cmd-danger { border-color: rgba(255, 107, 107, 0.42); }
+.quick.kiosk-cmd-danger .kiosk-device-orb {
+    background: rgba(255, 107, 107, 0.18);
+    color: var(--bad);
 }
 
 .kiosk-seg {
@@ -2339,7 +2354,7 @@ html.kiosk-touch * { cursor: none !important; }
     color: var(--accent-strong);
 }
 
-/* ---------- Core dashboard-style service cards ---------- */
+/* ---------- Core service tiles & action modal ---------- */
 
 .kiosk-service-grid {
     display: grid;
@@ -2352,75 +2367,85 @@ html.kiosk-touch * { cursor: none !important; }
     grid-auto-rows: 1fr;
 }
 
-.kiosk-service-card {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 0.65rem;
-    padding: 0.75rem;
-    background: var(--bg-raised);
-    border: 1px solid var(--border);
-    border-radius: 20px;
+.kiosk-service-tile {
+    padding: 0.85rem 0.9rem;
 }
 
-.kiosk-service-card.is-running {
+.kiosk-service-tile.is-running {
     background: #102a38;
     border-color: var(--ok);
 }
 
-.kiosk-service-top {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    min-width: 0;
-}
-
 .kiosk-service-orb {
-    width: 2.65rem;
-    height: 2.65rem;
-    font-size: 1.3rem;
     background: rgba(138, 164, 192, 0.12);
+    color: var(--text-muted);
 }
 
-.kiosk-service-card.is-running .kiosk-service-orb {
+.kiosk-service-tile.is-running .kiosk-service-orb {
     background: rgba(79, 214, 232, 0.22);
+    color: var(--accent-strong);
 }
 
-.kiosk-service-title {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-}
-
-.kiosk-service-title strong {
-    font-size: 0.94rem;
+.kiosk-service-name {
+    font-size: 1.08rem;
+    font-weight: 700;
     line-height: 1.15;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.kiosk-service-title small {
-    font-size: 0.72rem;
+.kiosk-service-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.78rem;
     color: var(--text-dim);
 }
 
-.kiosk-service-card.is-running .kiosk-service-title small { color: var(--ok); }
+.kiosk-service-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: var(--text-dim);
+    flex-shrink: 0;
+}
 
-.kiosk-service-grid-actions {
+.kiosk-service-tile.is-running .kiosk-service-state { color: var(--ok); }
+.kiosk-service-tile.is-running .kiosk-service-dot { background: var(--ok); }
+
+.kiosk-service-modal-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.35rem;
+    gap: 0.65rem;
 }
 
-.kiosk-svc-btn {
-    padding: 0.4rem 0.35rem;
-    min-height: 2.25rem;
-    border-radius: 12px;
-    background: var(--bg);
-    font-size: 0.76rem;
-    font-weight: 500;
+.quick.kiosk-service-action {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    padding: 0.9rem 1rem;
+    border-radius: 18px;
+    font-size: 0.96rem;
+    font-weight: 600;
 }
+
+.kiosk-service-action-orb {
+    width: 2.75rem;
+    height: 2.75rem;
+}
+
+.kiosk-svc-act-start { border-color: rgba(79, 214, 232, 0.4); }
+.kiosk-svc-act-start .kiosk-service-action-orb { background: rgba(79, 214, 232, 0.18); color: var(--ok); }
+
+.kiosk-svc-act-restart { border-color: rgba(216, 164, 92, 0.42); }
+.kiosk-svc-act-restart .kiosk-service-action-orb { background: rgba(216, 164, 92, 0.18); color: #d8a45c; }
+
+.kiosk-svc-act-update { border-color: rgba(81, 209, 246, 0.38); }
+.kiosk-svc-act-update .kiosk-service-action-orb { background: rgba(81, 209, 246, 0.16); color: var(--accent-strong); }
+
+.kiosk-svc-act-stop { border-color: rgba(255, 107, 107, 0.42); }
+.kiosk-svc-act-stop .kiosk-service-action-orb { background: rgba(255, 107, 107, 0.18); color: var(--bad); }
 
 .history-periods {
     display: inline-flex;
@@ -2498,17 +2523,19 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 /* Prevent sticky hover/focus border highlights on touchscreens inside the kiosk */
-.kiosk .quick:hover:not(:disabled):not(.quick-active):not(.quick-partial):not(.quick-hold):not(.kiosk-pi-reboot-card):not(.kiosk-pi-shutdown-card) {
+.kiosk .quick:hover:not(:disabled):not(.quick-active):not(.quick-partial):not(.quick-hold):not(.kiosk-pi-reboot-card):not(.kiosk-pi-shutdown-card):not(.kiosk-cmd-warn):not(.kiosk-cmd-danger) {
     border-color: var(--border);
     background: var(--bg-raised);
 }
 
-.kiosk .quick.kiosk-pi-reboot-card:hover:not(:disabled) {
+.kiosk .quick.kiosk-pi-reboot-card:hover:not(:disabled),
+.kiosk .quick.kiosk-cmd-warn:hover:not(:disabled) {
     border-color: rgba(216, 164, 92, 0.45);
     background: var(--bg-raised);
 }
 
-.kiosk .quick.kiosk-pi-shutdown-card:hover:not(:disabled) {
+.kiosk .quick.kiosk-pi-shutdown-card:hover:not(:disabled),
+.kiosk .quick.kiosk-cmd-danger:hover:not(:disabled) {
     border-color: rgba(255, 107, 107, 0.45);
     background: var(--bg-raised);
 }

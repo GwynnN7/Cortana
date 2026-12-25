@@ -30,14 +30,7 @@
         {
             <button type="button" class="quick" disabled="@(!CanRun(tile))" @onclick="() => Select(tile)">
                 <span class="quick-emoji" aria-hidden="true">
-                    @if (tile.SvgIcon is { } icon)
-                    {
-                        <Icon Name="@icon" Size="24"/>
-                    }
-                    else
-                    {
-                        @tile.Icon
-                    }
+                    <Icon Name="@tile.Icon" Size="22"/>
                 </span>
                 @tile.Label
                 @if (Connected && !Supports(tile))
@@ -56,14 +49,7 @@
                 <label @key="tile.Id">
                     <input type="checkbox" disabled="@_saving" checked="@IsSelected(tile)"
                            @onchange="args => Toggle(tile, args.Value is true)"/>
-                    @if (tile.SvgIcon is { } icon)
-                    {
-                        <Icon Name="@icon" Size="16"/>
-                    }
-                    else
-                    {
-                        @tile.Icon
-                    }
+                    <Icon Name="@tile.Icon" Size="16"/>
                     @tile.Label
                 </label>
             }
@@ -109,25 +95,25 @@
 
     private sealed record CommandTile(string Id, string Label, string Icon, ComputerCommand Command,
         string Argument = "", string? ArgumentLabel = null, bool ArgumentRequired = true, int? MaxLength = null,
-        bool RequiresCapability = false, string? SvgIcon = null);
+        bool RequiresCapability = false);
 
     private static readonly CommandTile[] Tiles =
     [
-        new("shutdown", "Shutdown", "🛑", ComputerCommand.Shutdown),
-        new("reboot", "Reboot", "🔄", ComputerCommand.Reboot),
-        new("suspend", "Suspend", "🌙", ComputerCommand.Suspend),
-        new("swap-os", "SwapOS", "🪟", ComputerCommand.SwapOS, SvgIcon: "windows"),
-        new("keep-awake", "Keep awake", "☀️", ComputerCommand.KeepAwake, Argument: "On", RequiresCapability: true),
-        new("allow-idle", "Allow idle", "🛌", ComputerCommand.KeepAwake, Argument: "Off", RequiresCapability: true),
-        new("notify", "Notify", "🔔", ComputerCommand.Notify, ArgumentLabel: "Message"),
-        new("remind", "Remind", "⏰", ComputerCommand.Remind, ArgumentLabel: "Reminder", MaxLength: 500),
-        new("launch", "Launch application", "🚀", ComputerCommand.LaunchApplication, ArgumentLabel: "App to open"),
-        new("close", "Close application", "❌", ComputerCommand.CloseApplication, ArgumentLabel: "App to close"),
-        new("shell", "Run shell command", "⌨️", ComputerCommand.RunShellCommand, ArgumentLabel: "Shell command"),
-        new("list-processes", "List processes", "📋", ComputerCommand.ListProcesses,
+        new("shutdown", "Shutdown", "power", ComputerCommand.Shutdown),
+        new("reboot", "Reboot", "reboot", ComputerCommand.Reboot),
+        new("suspend", "Suspend", "moon", ComputerCommand.Suspend),
+        new("swap-os", "SwapOS", "windows", ComputerCommand.SwapOS),
+        new("keep-awake", "Keep awake", "sun", ComputerCommand.KeepAwake, Argument: "On", RequiresCapability: true),
+        new("allow-idle", "Allow idle", "bed", ComputerCommand.KeepAwake, Argument: "Off", RequiresCapability: true),
+        new("notify", "Notify", "bell", ComputerCommand.Notify, ArgumentLabel: "Message"),
+        new("remind", "Remind", "alarm", ComputerCommand.Remind, ArgumentLabel: "Reminder", MaxLength: 500),
+        new("launch", "Launch application", "launch", ComputerCommand.LaunchApplication, ArgumentLabel: "App to open"),
+        new("close", "Close application", "close", ComputerCommand.CloseApplication, ArgumentLabel: "App to close"),
+        new("shell", "Run shell command", "terminal", ComputerCommand.RunShellCommand, ArgumentLabel: "Shell command"),
+        new("list-processes", "List processes", "list", ComputerCommand.ListProcesses,
             ArgumentLabel: "Filter (optional)", ArgumentRequired: false, RequiresCapability: true),
-        new("play", "Play media", "▶️", ComputerCommand.PlayMedia, RequiresCapability: true),
-        new("pause", "Pause media", "⏸️", ComputerCommand.PauseMedia, RequiresCapability: true)
+        new("play", "Play media", "play", ComputerCommand.PlayMedia, RequiresCapability: true),
+        new("pause", "Pause media", "pause", ComputerCommand.PauseMedia, RequiresCapability: true)
     ];
 
     private static readonly string[] DashboardDefaults = ["suspend", "keep-awake", "allow-idle"];

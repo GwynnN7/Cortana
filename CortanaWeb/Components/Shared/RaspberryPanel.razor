@@ -17,7 +17,7 @@
         @foreach (CommandTile tile in Tiles.Where(IsSelected))
         {
             <button type="button" class="quick" disabled="@_running" @onclick="() => Select(tile)">
-                <span class="quick-emoji" aria-hidden="true">@tile.Icon</span>
+                <span class="quick-emoji" aria-hidden="true"><Icon Name="@tile.Icon" Size="22"/></span>
                 @tile.Label
             </button>
         }
@@ -31,7 +31,8 @@
                 <label @key="tile.Id">
                     <input type="checkbox" disabled="@_saving" checked="@IsSelected(tile)"
                            @onchange="args => Toggle(tile, args.Value is true)"/>
-                    @tile.Icon @tile.Label
+                    <Icon Name="@tile.Icon" Size="16"/>
+                    @tile.Label
                 </label>
             }
         </div>
@@ -80,10 +81,10 @@
 
     private static readonly CommandTile[] Tiles =
     [
-        new("brightness", "Display brightness", "☀️", RaspberryCommand.SetBrightness, ArgumentLabel: "Brightness (0-100 or +15 / -15)"),
-        new("shell", "Run shell command", "⌨️", RaspberryCommand.RunShellCommand, ArgumentLabel: "Shell command"),
-        new("reboot", "Reboot", "🔄", RaspberryCommand.Reboot, Confirmation: "Restart the Raspberry Pi? Cortana is offline until it is back."),
-        new("shutdown", "Shutdown", "🛑", RaspberryCommand.Shutdown, Confirmation: "Shut down the Raspberry Pi? Cortana stays offline until it is powered on again.")
+        new("brightness", "Display brightness", "sun", RaspberryCommand.SetBrightness, ArgumentLabel: "Brightness (0-100 or +15 / -15)"),
+        new("shell", "Run shell command", "terminal", RaspberryCommand.RunShellCommand, ArgumentLabel: "Shell command"),
+        new("reboot", "Reboot", "reboot", RaspberryCommand.Reboot, Confirmation: "Restart the Raspberry Pi? Cortana is offline until it is back."),
+        new("shutdown", "Shutdown", "power", RaspberryCommand.Shutdown, Confirmation: "Shut down the Raspberry Pi? Cortana stays offline until it is powered on again.")
     ];
 
     private CommandLayout? _layout;
