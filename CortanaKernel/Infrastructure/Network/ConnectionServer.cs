@@ -89,8 +89,12 @@ public sealed class ConnectionServer(DesktopComputerEndpoint desktop, StationSou
 				&& hello.Capabilities?.Contains(Wire.OutputAcknowledgements, StringComparer.OrdinalIgnoreCase) == true;
 			void Announce()
 			{
+				IReadOnlyList<string> inputs = hello.Kind == SourceKind.Computer
+					&& !hello.Inputs.Contains("fullscreen", StringComparer.OrdinalIgnoreCase)
+					? [.. hello.Inputs, "fullscreen"]
+					: hello.Inputs;
 				fabric.Announce(new SourceDescriptor(hello.Source, hello.Kind,
-					hello.Kind == SourceKind.Computer ? [] : hello.Outputs, hello.Inputs), hello.OutputStates);
+					hello.Kind == SourceKind.Computer ? [] : hello.Outputs, inputs), hello.OutputStates);
 				fabric.Describe(hello.Source, hello.Facts);
 			}
 

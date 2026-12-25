@@ -157,8 +157,7 @@ public sealed record Bind(
 	int? ReleaseAfterSeconds = null,
 	string Name = "",
 	ScheduleAction? OnAction = null,
-	ScheduleAction? OffAction = null,
-	bool RespectDesktopBusy = true);
+	ScheduleAction? OffAction = null);
 
 /// Warnings take the same triggers as binds: a sustaining one has to hold for the warning to fire,
 /// the rest are what raise it

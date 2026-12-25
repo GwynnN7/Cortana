@@ -254,10 +254,6 @@ else if (_tab == "binds")
                         <span class="memory-text">@BindName(bind.Id)</span>
                         <span class="memory-meta">
                             @BindTargetSummary(bind) · @(bind.Mode == BindMode.All ? "every condition" : "any condition")
-                            @if (!bind.RespectDesktopBusy)
-                            {
-                                <text> · runs while PC busy</text>
-                            }
                         </span>
                         <span class="memory-meta">
                             @foreach (Trigger trigger in bind.Triggers)
@@ -623,7 +619,6 @@ else
 
     <div class="options">
         <label><input type="checkbox" @bind="_holds"/> @(_bindIsCommand ? "Pause after a manual command" : "Pause after a manual switch")</label>
-        <label><input type="checkbox" @bind="_respectDesktopBusy"/> Pause while desktop is busy (gaming / fullscreen)</label>
     </div>
 
     <h3>Conditions</h3>
@@ -827,7 +822,6 @@ else
     private string _warnMessage = "";
     private string _bindDevice = "";
     private bool _bindIsCommand;
-    private bool _respectDesktopBusy = true;
     private readonly ActionDraft _bindOn = new();
     private readonly ActionDraft _bindOff = new();
     private readonly ActionDraft _warnOnFire = new();
@@ -913,7 +907,6 @@ else
         _compositeMode = BindMode.Any;
         _hold = "";
         _holds = true;
-        _respectDesktopBusy = true;
         _bindIsCommand = false;
         _bindOn.Clear();
         _bindOff.Clear();
@@ -956,7 +949,6 @@ else
         _bindIsCommand = isCommand;
         if (isCommand)
         {
-            _respectDesktopBusy = false;
             if (!_bindOn.HasAction && !_bindOff.HasAction)
             {
                 _bindOn.Type = nameof(ScheduleActionType.CommandRaspberry);
@@ -964,10 +956,9 @@ else
                 _bindOn.Value = "";
             }
         }
-        else
+        else if (_bindDevice.Length == 0)
         {
-            _respectDesktopBusy = true;
-            if (_bindDevice.Length == 0) _bindDevice = _registered.Devices.FirstOrDefault()?.Id ?? "";
+            _bindDevice = _registered.Devices.FirstOrDefault()?.Id ?? "";
         }
     }
 
@@ -1363,7 +1354,6 @@ else
         _bindOff.Load(bind.OffAction);
         _bindMode = bind.Mode;
         _holds = bind.HoldsOnManualAction;
-        _respectDesktopBusy = bind.RespectDesktopBusy;
         _triggers.AddRange(bind.Triggers);
     }
 
@@ -1434,8 +1424,7 @@ else
             HoldsOnManualAction: _holds,
             Name: _name.Trim().Length > 0 ? _name.Trim() : defaultName,
             OnAction: onAction,
-            OffAction: offAction,
-            RespectDesktopBusy: _respectDesktopBusy)),
+            OffAction: offAction)),
             !_bindIsCommand && _triggers.All(trigger => !trigger.Sustains)
                 ? ". Nothing keeps it on, so it can switch it on but never off"
                 : "");

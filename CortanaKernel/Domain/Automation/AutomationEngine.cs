@@ -15,7 +15,6 @@ public interface IAutomationWorld
 	bool SourcesOnline { get; }
 	bool CriticalSourcesOnline { get; }
 	bool WarningActive { get; }
-	bool DesktopBusy { get; }
 	IReadOnlyList<Composite> Composites { get; }
 	Fabric.Reading? Read(string sensor);
 	string DeviceName(string device);
@@ -324,13 +323,6 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 				continue;
 			}
 
-			if (bind.RespectDesktopBusy && world.DesktopBusy)
-			{
-				_lastDecision = "the computer is busy with a game or something fullscreen";
-				Status(bind, "held", "the computer is busy with a game or something fullscreen");
-				continue;
-			}
-
 			if (BindRules.IsCommandBind(bind))
 			{
 				EvaluateCommandBind(bind);
@@ -482,7 +474,7 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 
 			AutomationStatus status = !enabled
 				? AutomationStatus.Off
-				: holdingUntil.HasValue || world.DesktopBusy ? AutomationStatus.Holding
+				: holdingUntil.HasValue ? AutomationStatus.Holding
 				: world.Binds.Any(bind => bind.Enabled) ? AutomationStatus.Active : AutomationStatus.Idle;
 
 			return new AutomationView(
@@ -495,7 +487,7 @@ public sealed class AutomationEngine(SettingsStore settings, DayNightClock clock
 				sleep.HoldUntil,
 				sleep.EntryDueAt,
 				holdingUntil,
-				world.DesktopBusy,
+				false,
 				MotionActive(),
 				LastMotionAt,
 				world.WarningActive,

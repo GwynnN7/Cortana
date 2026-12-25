@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using CortanaKernel.Domain.Activity;
 using CortanaKernel.Domain.Automation;
 using CortanaKernel.Domain.Common;
 using CortanaKernel.Domain.Fabric;
@@ -9,7 +8,7 @@ using CortanaLib.Primitives;
 
 namespace CortanaKernel.Application;
 
-public sealed class AutomationWorld(Fabric fabric, WarningState warnings, BindStore binds, IComputerEndpoint computer, ActivityRegistry activity) : IAutomationWorld
+public sealed class AutomationWorld(Fabric fabric, WarningState warnings, BindStore binds, IComputerEndpoint computer) : IAutomationWorld
 {
 	public PowerState DeviceState(string device) => fabric.State(device);
 
@@ -23,9 +22,6 @@ public sealed class AutomationWorld(Fabric fabric, WarningState warnings, BindSt
 		.All(source => fabric.IsOnline(source.Id));
 
 	public bool WarningActive => warnings.Any;
-
-	public bool DesktopBusy => activity.Current is { } current
-		&& (current.Fullscreen || current.Category == ActivityCategory.Gaming);
 
 	public IReadOnlyList<Composite> Composites => fabric.Composites;
 

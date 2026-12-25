@@ -38,6 +38,7 @@ public sealed class ComputerPresenceService(
 	{
 		DateTimeOffset now = DateTimeOffset.Now;
 		if (activity.Set(update)) bus.Publish(new DesktopActivityChanged(update, now));
+		sensors.Value.Observe(SourceIds.Computer, new Dictionary<string, double> { ["fullscreen"] = update.Fullscreen ? 1 : 0 }, now);
 		if (update.IdleSeconds < 0 && fabric.ClearReading(SourceIds.Computer, "at_desk"))
 			bus.Publish(new SensorReadingReceived(now));
 	}

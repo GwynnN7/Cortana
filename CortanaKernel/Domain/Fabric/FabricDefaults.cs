@@ -12,7 +12,7 @@ public static class FabricDefaults
 			[SensorIds.Motion, SensorIds.Light, SensorIds.Temperature, SensorIds.Humidity, SensorIds.Co2, SensorIds.Tvoc, "air_temperature"]),
 		new(SourceIds.Kernel, SourceKind.Host, [], [SensorIds.Night, SensorIds.Sleep]),
 		new(SourceIds.Computer, SourceKind.Computer, [],
-			["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked", "gaming"])
+			["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked", "gaming", "fullscreen"])
 	];
 
 	public static readonly Registrations Registered = new(
@@ -44,7 +44,8 @@ public static class FabricDefaults
 		new VirtualSensor(SensorIds.PiBrightness, "Display Brightness", SourceIds.Raspberry, "brightness", " %", ReadingKind.Number, "☀️", "🌑", Min: 0, Max: 100),
 		new VirtualSensor("at_desk", "Active", SourceIds.Computer, "at_desk", "", ReadingKind.Boolean, "🪑", "🚪"),
 		new VirtualSensor("locked", "LockScreen", SourceIds.Computer, "locked", "", ReadingKind.Boolean, "🔒", "🔓"),
-		new VirtualSensor("gaming", "Gaming", SourceIds.Computer, "gaming", "", ReadingKind.Boolean, "🎮", "🖥")
+		new VirtualSensor("gaming", "Gaming", SourceIds.Computer, "gaming", "", ReadingKind.Boolean, "🎮", "🖥", ReportsAvailability: true),
+		new VirtualSensor("fullscreen", "Fullscreen", SourceIds.Computer, "fullscreen", "", ReadingKind.Boolean, "🎬", "🪟", ReportsAvailability: true)
 	],
 	[
 		// Presence is not a built-in any more, it is the composite that happens to ship. Motion may
