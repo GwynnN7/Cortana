@@ -60,10 +60,6 @@
                     title="Notifications" aria-label="Notifications"
                     @onclick="OpenInbox">
                 <Icon Name="bell" Size="18"/>
-                @if (_unreadCount > 0)
-                {
-                    <span class="kiosk-bell-badge">@(_unreadCount > 9 ? "9+" : _unreadCount.ToString())</span>
-                }
             </button>
 
             <button type="button" class="btn btn-ghost kiosk-icon-btn" title="Dim screen" aria-label="Dim screen"

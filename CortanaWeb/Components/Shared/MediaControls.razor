@@ -4,10 +4,6 @@
 {
     <button class="btn media-action" disabled="@(!CanSend(Action))" @onclick="() => Run(Action)">@(Action == ComputerCommand.PauseMedia ? "Pause" : "Play")</button>
 }
-@if (_message is not null)
-{
-    <p role="status">@_message</p>
-}
 
 @code {
     [Parameter] public DesktopLinkView? Link { get; set; }
@@ -16,7 +12,6 @@
     [Parameter] public NowPlaying? Playing { get; set; }
     private ComputerCommand Action => Playing is { Paused: false } ? ComputerCommand.PauseMedia : ComputerCommand.PlayMedia;
     private bool _busy;
-    private string? _message;
 
     private bool Supports(ComputerCommand command) =>
         Link?.Capabilities.Contains(command.ToString(), StringComparer.OrdinalIgnoreCase) == true;
@@ -30,7 +25,7 @@
         _busy = true;
         try
         {
-            _message = await State.ComputerCommand(command);
+            await State.ComputerCommand(command);
         }
         finally
         {
