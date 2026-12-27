@@ -66,7 +66,14 @@ public enum ComputerCommand
 	PlayMedia,
 	Remind,
 	KeepAwake,
-	ListProcesses
+	ListProcesses,
+	NextTrack,
+	PreviousTrack,
+	VolumeUp,
+	VolumeDown,
+	ToggleMute,
+	ToggleMicMute,
+	LockScreen
 }
 
 public enum ServiceId

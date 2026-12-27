@@ -17,14 +17,17 @@ internal sealed class MediaControl(
 
 	public static MediaControl Local { get; } = new(RunPlayerctl, OperatingSystem.IsLinux(), () => Activity.ReportedPlayer);
 
-	public static bool Handles(ComputerCommand command) => command is ComputerCommand.PauseMedia or ComputerCommand.PlayMedia;
+	public static bool Handles(ComputerCommand command) =>
+		command is ComputerCommand.PauseMedia or ComputerCommand.PlayMedia
+			or ComputerCommand.NextTrack or ComputerCommand.PreviousTrack;
 
 	public async Task<IReadOnlyList<string>> Capabilities()
 	{
 		if (!supported) return [];
 		ProcessOutput? version = await ProbePlayerctl("--version", CancellationToken.None);
 		return version is { ExitCode: 0, TimedOut: false }
-			? [nameof(ComputerCommand.PauseMedia), nameof(ComputerCommand.PlayMedia)]
+			? [nameof(ComputerCommand.PauseMedia), nameof(ComputerCommand.PlayMedia),
+				nameof(ComputerCommand.NextTrack), nameof(ComputerCommand.PreviousTrack)]
 			: [];
 	}
 
@@ -45,8 +48,16 @@ internal sealed class MediaControl(
 				if (players.Length == 0)
 					return Reply(DesktopCommandStatus.NoPlayer, "No media player is available");
 
+				bool trackSkip = command is ComputerCommand.NextTrack or ComputerCommand.PreviousTrack;
 				bool pause = command == ComputerCommand.PauseMedia;
-				string operation = pause ? "pause" : "play";
+				string operation = command switch
+				{
+					ComputerCommand.PauseMedia => "pause",
+					ComputerCommand.PlayMedia => "play",
+					ComputerCommand.NextTrack => "next",
+					ComputerCommand.PreviousTrack => "previous",
+					_ => "play"
+				};
 				string wanted = pause ? "Paused" : "Playing";
 
 				var states = new List<(string Player, string State)>();
@@ -60,7 +71,7 @@ internal sealed class MediaControl(
 				if (states.Count == 0)
 					return Reply(DesktopCommandStatus.NoPlayer, "No media player could report its status");
 				string? reported = reportedPlayer?.Invoke();
-				string playerName = states.FirstOrDefault(entry => entry.Player == reported).Player ?? (pause
+				string playerName = states.FirstOrDefault(entry => entry.Player == reported).Player ?? (pause || trackSkip
 					? states.FirstOrDefault(entry => entry.Player == _selected && entry.State == "Paused").Player
 						?? states.FirstOrDefault(entry => entry.State == "Playing").Player ?? states[0].Player
 					: states.FirstOrDefault(entry => entry.Player == _selected).Player
@@ -69,6 +80,12 @@ internal sealed class MediaControl(
 				string selector = $"--player={playerName}";
 				ProcessOutput action = await run([selector, operation], deadline.Token);
 				if (action.TimedOut) return Reply(DesktopCommandStatus.TimedOut, $"Media {operation} timed out");
+				if (trackSkip)
+				{
+					if (action.ExitCode != 0)
+						return Reply(DesktopCommandStatus.Failed, $"{playerName} could not skip ({operation})");
+					return Reply(DesktopCommandStatus.Completed, command == ComputerCommand.NextTrack ? "Next track" : "Previous track");
+				}
 
 				ProcessOutput observed = await run([selector, "status"], deadline.Token);
 				if (observed.TimedOut) return Reply(DesktopCommandStatus.TimedOut, "Reading player state timed out");

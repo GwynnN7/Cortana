@@ -93,6 +93,9 @@ public sealed class CortanaState : BackgroundService
 	public async Task<IReadOnlyList<NotificationEntry>> Notifications(int limit = 200) =>
 		(await _client.Notifications(limit)).Match(list => list.Entries, _ => []);
 
+	public Task<string> DismissNotification(string id, string version) =>
+		Text(_client.DismissNotification(id, version));
+
 	public Task<string> ClearNotifications() => Text(_client.ClearNotifications());
 
 	public async Task<IReadOnlyList<SourceView>> Sources() =>

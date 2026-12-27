@@ -1,4 +1,5 @@
 using CortanaKernel.Domain.Activity;
+using CortanaKernel.Domain.Notifications;
 using CortanaKernel.Infrastructure.Network;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
@@ -15,7 +16,8 @@ public sealed class SnapshotService(
 	KernelModules modules,
 	ActivityRegistry activity,
 	DesktopComputerEndpoint desktop,
-	IntegrationHealth integrationHealth)
+	IntegrationHealth integrationHealth,
+	NotificationLog? notifications = null)
 {
 	public async Task<CortanaSnapshot> Build(CancellationToken token = default)
 	{
@@ -37,7 +39,8 @@ public sealed class SnapshotService(
 			running,
 			modules.Views(),
 			hardware ? activity.Current : null,
-			integrationHealth.Status(running));
+			integrationHealth.Status(running),
+			notifications?.Version);
 	}
 
 	public string Doing()

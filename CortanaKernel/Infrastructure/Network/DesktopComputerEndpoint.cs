@@ -89,8 +89,18 @@ public sealed class DesktopComputerEndpoint(IComputerPresence presence) : ICompu
 		if (connection is not { Alive: true }) return Finish(DesktopCommandStatus.Disconnected, "The computer is not connected");
 
 		if (command is ComputerCommand.PauseMedia or ComputerCommand.PlayMedia
+			or ComputerCommand.NextTrack or ComputerCommand.PreviousTrack
 			&& !connection.Capabilities.Contains(command.ToString(), StringComparer.OrdinalIgnoreCase))
 			return Finish(DesktopCommandStatus.Unsupported, "This desktop agent does not advertise media controls");
+
+		if (command is ComputerCommand.VolumeUp or ComputerCommand.VolumeDown
+			or ComputerCommand.ToggleMute or ComputerCommand.ToggleMicMute
+			&& !connection.Capabilities.Contains(command.ToString(), StringComparer.OrdinalIgnoreCase))
+			return Finish(DesktopCommandStatus.Unsupported, "This desktop agent does not advertise audio controls");
+
+		if (command == ComputerCommand.LockScreen
+			&& !connection.Capabilities.Contains(nameof(ComputerCommand.LockScreen), StringComparer.OrdinalIgnoreCase))
+			return Finish(DesktopCommandStatus.Unsupported, "This desktop agent does not advertise screen lock");
 
 		if (command == ComputerCommand.KeepAwake
 			&& !connection.Capabilities.Contains(nameof(ComputerCommand.KeepAwake), StringComparer.OrdinalIgnoreCase))

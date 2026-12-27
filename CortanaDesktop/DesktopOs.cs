@@ -15,6 +15,17 @@ internal static class DesktopOs
 
 	public static Task<AgentReply> ExecuteMedia(string id, ComputerCommand command) => MediaControl.Local.Execute(id, command);
 
+	public static Task<AgentReply> ExecuteAudio(string id, ComputerCommand command, string argument) => AudioControl.Local.Execute(id, command, argument);
+
+	public static async Task<bool> CanLockScreen()
+	{
+		if (OnWindows) return true;
+		ProcessOutput caelestia = await Caelestia.Call("lock isLocked", TimeSpan.FromSeconds(2));
+		if (!caelestia.TimedOut && caelestia.ExitCode == 0) return true;
+		ProcessOutput loginctl = await Shell.Capture(Shell.StartInfo("command -v loginctl >/dev/null", redirectStdout: true), TimeSpan.FromSeconds(2));
+		return !loginctl.TimedOut && loginctl.ExitCode == 0;
+	}
+
 	public static async Task<string> Execute(ComputerCommand command, string argument)
 	{
 		return command switch
@@ -29,8 +40,17 @@ internal static class DesktopOs
 			ComputerCommand.CloseApplication => await Close(argument),
 			ComputerCommand.SetActivityDetail => Activity.SetDetail(argument),
 			ComputerCommand.ListProcesses => ListProcesses(argument),
+			ComputerCommand.LockScreen => await LockScreen(),
 			_ => $"Unknown command '{command}'"
 		};
+	}
+
+	private static async Task<string> LockScreen()
+	{
+		if (OnWindows) return await Run("rundll32.exe user32.dll,LockWorkStation");
+		ProcessOutput caelestia = await Caelestia.Call("lock lock", TimeSpan.FromSeconds(3));
+		if (!caelestia.TimedOut && caelestia.ExitCode == 0) return "Screen locked";
+		return await Run("loginctl lock-session");
 	}
 
 	private static string ListProcesses(string wanted)

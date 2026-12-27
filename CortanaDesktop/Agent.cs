@@ -14,11 +14,14 @@ internal static class Agent
 	private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(4);
 	private static readonly TimeSpan Reconnect = TimeSpan.FromSeconds(2);
 	private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
-	private static readonly TimeSpan MetricsInterval = TimeSpan.FromSeconds(30);
+	private static readonly TimeSpan MetricsInterval = TimeSpan.FromSeconds(5);
+	private static readonly TimeSpan FactsInterval = TimeSpan.FromSeconds(30);
 
 	private static readonly Lock Gate = new();
 	private static JsonSocket? _socket;
 	private static bool _typedFacts;
+	private static AudioSnapshot? _lastAudio;
+	private static bool? _lastKeepAwake;
 
 	public static async Task<int> Run()
 	{
@@ -143,35 +146,88 @@ internal static class Agent
 				ComputerCommand.Remind => await DesktopReminder.Local.Show(command),
 				ComputerCommand.KeepAwake => await KeepAwake.Execute(command.Id, command.Argument),
 				_ when MediaControl.Handles(parsed) => await DesktopOs.ExecuteMedia(command.Id, parsed),
+				_ when AudioControl.Handles(parsed) => await DesktopOs.ExecuteAudio(command.Id, parsed, command.Argument),
 				_ => new AgentReply(Wire.Reply, command.Id, await DesktopOs.Execute(parsed, command.Argument))
 			};
 			Send(JsonSerializer.Serialize(reply, CortanaEnvironment.WireJson), peer);
+			if (parsed == ComputerCommand.KeepAwake || AudioControl.Handles(parsed))
+				await PushControlFactsAsync(peer);
 		});
 	}
 
 	private static async Task<SourceHello> Hello(MachineSample sample)
 	{
 		Task<IReadOnlyList<string>> media = MediaControl.Local.Capabilities();
+		Task<IReadOnlyList<string>> audio = AudioControl.Local.Capabilities();
 		Task<bool> reminders = DesktopReminder.Local.Available();
 		Task<bool> keepAwake = KeepAwake.Available();
-		IReadOnlyList<string> capabilities = [.. await media, nameof(ComputerCommand.ListProcesses)];
+		Task<bool> lockScreen = DesktopOs.CanLockScreen();
+		Task<AudioSnapshot?> audioState = AudioControl.Local.ReadSnapshot();
+		Task<bool?> keepAwakeState = KeepAwake.IsEnabled();
+
+		IReadOnlyList<string> capabilities = [.. await media, .. await audio, nameof(ComputerCommand.ListProcesses)];
 		if (await reminders) capabilities = [.. capabilities, nameof(ComputerCommand.Remind)];
 		if (await keepAwake) capabilities = [.. capabilities, nameof(ComputerCommand.KeepAwake)];
+		if (await lockScreen) capabilities = [.. capabilities, nameof(ComputerCommand.LockScreen)];
+
+		_lastAudio = await audioState;
+		_lastKeepAwake = await keepAwakeState;
 
 		return new SourceHello(Wire.Hello, Wire.Magic, Wire.Version, SourceIds.Computer, SourceKind.Computer,
 			[DeviceIds.Computer], ["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked", "gaming", "fullscreen", SensorIds.DesktopConnected],
-			Facts(sample), capabilities);
+			Facts(sample, _lastAudio, _lastKeepAwake), capabilities);
 	}
 
 	/// The slow things that describe this machine rather than measure it
-	private static Dictionary<string, string> Facts(MachineSample sample) => new(
-	[
-		new("name", sample.Host),
-		new("os", sample.Os),
-		new("memory", $"{sample.MemoryUsed:F1}/{sample.MemoryTotal:F1} GB"),
-		.. MachineMetrics.DiskFacts(sample),
-		new("uptime", Units.Elapsed(TimeSpan.FromSeconds(sample.Uptime)))
-	]);
+	private static Dictionary<string, string> Facts(MachineSample sample, AudioSnapshot? audio, bool? keepAwake)
+	{
+		var facts = new Dictionary<string, string>(
+		[
+			new("name", sample.Host),
+			new("os", sample.Os),
+			new("memory", $"{sample.MemoryUsed:F1}/{sample.MemoryTotal:F1} GB"),
+			.. MachineMetrics.DiskFacts(sample),
+			new("uptime", Units.Elapsed(TimeSpan.FromSeconds(sample.Uptime)))
+		]);
+		if (keepAwake is { } awake) facts["keep_awake"] = awake ? "on" : "off";
+		if (audio is { } a)
+		{
+			facts["volume"] = a.Volume.ToString(CultureInfo.InvariantCulture);
+			facts["muted"] = a.Muted ? "true" : "false";
+			facts["mic_muted"] = a.MicMuted ? "true" : "false";
+		}
+		return facts;
+	}
+
+	private static async Task PushControlFactsAsync(JsonSocket peer)
+	{
+		bool typedFacts;
+		lock (Gate) typedFacts = _typedFacts && ReferenceEquals(_socket, peer);
+		if (!typedFacts) return;
+
+		try
+		{
+			AudioSnapshot? audio = await AudioControl.Local.ReadSnapshot();
+			bool? keepAwake = await KeepAwake.IsEnabled();
+			_lastAudio = audio;
+			_lastKeepAwake = keepAwake;
+
+			var values = new Dictionary<string, string>();
+			if (keepAwake is { } awake) values["keep_awake"] = awake ? "on" : "off";
+			if (audio is { } a)
+			{
+				values["volume"] = a.Volume.ToString(CultureInfo.InvariantCulture);
+				values["muted"] = a.Muted ? "true" : "false";
+				values["mic_muted"] = a.MicMuted ? "true" : "false";
+			}
+			if (values.Count > 0)
+				Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, values), CortanaEnvironment.WireJson), peer);
+		}
+		catch (Exception ex)
+		{
+			Log.Write("Agent", $"Could not push control facts: {ex.Message}");
+		}
+	}
 
 	private static Dictionary<string, double> Readings(MachineSample sample) => new()
 	{
@@ -215,6 +271,7 @@ internal static class Agent
 	private static async Task MetricsLoop()
 	{
 		MachineMetrics.Collect();
+		DateTimeOffset lastFullFacts = DateTimeOffset.UtcNow;
 
 		while (true)
 		{
@@ -235,7 +292,20 @@ internal static class Agent
 
 				Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, Readings(sample)), CortanaEnvironment.WireJson), peer);
 				// Old Kernels read v1 facts as doubles. Initial hello facts still work there.
-				if (typedFacts) Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, Facts(sample)), CortanaEnvironment.WireJson), peer);
+				if (typedFacts)
+				{
+					AudioSnapshot? audio = await AudioControl.Local.ReadSnapshot();
+					bool? keepAwake = await KeepAwake.IsEnabled();
+					bool controlChanged = audio != _lastAudio || keepAwake != _lastKeepAwake;
+					bool dueFullFacts = DateTimeOffset.UtcNow - lastFullFacts >= FactsInterval;
+					if (controlChanged || dueFullFacts)
+					{
+						_lastAudio = audio;
+						_lastKeepAwake = keepAwake;
+						if (dueFullFacts) lastFullFacts = DateTimeOffset.UtcNow;
+						Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, Facts(sample, audio, keepAwake)), CortanaEnvironment.WireJson), peer);
+					}
+				}
 			}
 			catch (Exception ex)
 			{

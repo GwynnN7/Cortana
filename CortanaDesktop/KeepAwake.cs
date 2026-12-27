@@ -11,6 +11,16 @@ internal static class KeepAwake
 	public static async Task<bool> Available() =>
 		OperatingSystem.IsLinux() && (await SystemdIdleInhibitor.Available() || await ReadState() is not null);
 
+	public static async Task<bool?> IsEnabled()
+	{
+		if (!OperatingSystem.IsLinux()) return null;
+		Task<Inhibitor?> caelestia = ReadState();
+		ProcessOutput unit = await SystemdIdleInhibitor.Find(activeOnly: true);
+		if (SystemdIdleInhibitor.Found(unit)) return true;
+		if (await caelestia is { } state) return state.Mode == "2";
+		return await SystemdIdleInhibitor.Available() ? false : null;
+	}
+
 	private sealed record Inhibitor(string Mode, bool Legacy);
 
 	public static async Task<AgentReply> Execute(string id, string argument)

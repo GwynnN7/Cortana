@@ -269,6 +269,9 @@ public sealed class CortanaClient
 	public Task<Result<NotificationListResponse>> Notifications(int limit = 200) =>
 		GetJson<NotificationListResponse>($"notifications?limit={limit}");
 
+	public Task<Result<string>> DismissNotification(string id, string version) =>
+		DeleteText($"notifications/inbox/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(version)}");
+
 	public Task<Result<string>> ClearNotifications() => DeleteText("notifications");
 
 	public Task<Result<string>> Notify(NotifyRequest request) => PostText("notifications", request);
