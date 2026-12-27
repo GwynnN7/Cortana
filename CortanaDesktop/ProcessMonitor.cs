@@ -2,17 +2,15 @@ using System.Globalization;
 
 namespace CortanaDesktop;
 
-internal readonly record struct ProcessEntry(string Name, double CpuPercent, int RamMb);
+internal readonly record struct ProcessEntry(string Name, double CpuPercent, double GpuPercent, int RamMb);
 
-internal readonly record struct NetworkRates(double DownBytesPerSec, double UpBytesPerSec);
-
-/// Lightweight /proc reader for top active processes (grouped by app name) and network throughput
+/// Lightweight /proc reader for top active processes (grouped by app name) with CPU%, GPU%, and RAM MB
 internal static class ProcessMonitor
 {
 	private static readonly Lock Gate = new();
-	private static readonly Dictionary<int, (string Name, ulong Jiffies)> PrevProcs = [];
+	private static readonly Dictionary<int, (string Name, ulong CpuJiffies, ulong GpuNs)> PrevProcs = [];
 	private static ulong _prevTotalJiffies;
-	private static (long Ticks, ulong Rx, ulong Tx) _prevNet;
+	private static long _prevTickMs;
 	private static readonly int PageSizeKb = Math.Max(1, Environment.SystemPageSize / 1024);
 
 	private static readonly Dictionary<string, string> FriendlyNames = new(StringComparer.OrdinalIgnoreCase)
@@ -44,29 +42,23 @@ internal static class ProcessMonitor
 		["Socket Process"] = "Zen"
 	};
 
-	public static string FormatTopProcesses(int count = 3)
+	public static string FormatTopProcesses(int count = 10)
 	{
 		IReadOnlyList<ProcessEntry> top = SampleTopProcesses(count);
 		if (top.Count == 0) return "";
 		return string.Join(";", top.Select(p =>
-			$"{Sanitize(p.Name)}|{p.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)}|{p.RamMb.ToString(CultureInfo.InvariantCulture)}"));
+			$"{Sanitize(p.Name)}|{p.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)}|{p.GpuPercent.ToString("0.0", CultureInfo.InvariantCulture)}|{p.RamMb.ToString(CultureInfo.InvariantCulture)}"));
 	}
 
-	public static (string Down, string Up)? FormatNetworkRates()
-	{
-		NetworkRates? rates = SampleNetwork();
-		if (rates is not { } r) return null;
-		return (FormatRate(r.DownBytesPerSec), FormatRate(r.UpBytesPerSec));
-	}
-
-	internal static IReadOnlyList<ProcessEntry> SampleTopProcesses(int count = 3)
+	internal static IReadOnlyList<ProcessEntry> SampleTopProcesses(int count = 10)
 	{
 		if (!OperatingSystem.IsLinux()) return [];
 
 		try
 		{
 			ulong totalJiffies = ReadTotalCpuJiffies();
-			var current = new Dictionary<int, (string Name, ulong Jiffies, int RamMb)>();
+			long nowTickMs = Environment.TickCount64;
+			var current = new Dictionary<int, (string Name, ulong CpuJiffies, ulong GpuNs, int RamMb)>();
 
 			foreach (string dir in Directory.EnumerateDirectories("/proc"))
 			{
@@ -76,44 +68,70 @@ internal static class ProcessMonitor
 				if (!TryReadProcess(dir, out string rawName, out ulong procJiffies, out int ramMb)) continue;
 				if (ramMb <= 0 && procJiffies == 0) continue;
 
+				ulong gpuNs = ReadProcessGpuNs(dir);
 				string name = FriendlyName(rawName);
-				current[pid] = (name, procJiffies, ramMb);
+				current[pid] = (name, procJiffies, gpuNs, ramMb);
 			}
 
-			var grouped = new Dictionary<string, (double Cpu, int Ram)>(StringComparer.OrdinalIgnoreCase);
+			var grouped = new Dictionary<string, (double Cpu, double Gpu, int Ram)>(StringComparer.OrdinalIgnoreCase);
 
 			lock (Gate)
 			{
 				ulong totalDelta = totalJiffies > _prevTotalJiffies ? totalJiffies - _prevTotalJiffies : 0;
-				bool haveBaseline = _prevTotalJiffies > 0 && totalDelta > 0;
+				long elapsedMs = _prevTickMs > 0 && nowTickMs > _prevTickMs ? nowTickMs - _prevTickMs : 0;
+				bool haveCpuBaseline = _prevTotalJiffies > 0 && totalDelta > 0;
+				double elapsedNs = elapsedMs * 1_000_000.0;
 
-				foreach ((int pid, (string name, ulong jiffies, int ramMb)) in current)
+				foreach ((int pid, (string name, ulong jiffies, ulong gpuNs, int ramMb)) in current)
 				{
 					double cpu = 0;
-					if (haveBaseline && PrevProcs.TryGetValue(pid, out var prev) && prev.Name == name && jiffies >= prev.Jiffies)
-						cpu = Math.Clamp((jiffies - prev.Jiffies) / (double)totalDelta * 100.0, 0, 100);
+					double gpu = 0;
+					if (PrevProcs.TryGetValue(pid, out var prev) && prev.Name == name)
+					{
+						if (haveCpuBaseline && jiffies >= prev.CpuJiffies)
+							cpu = Math.Clamp((jiffies - prev.CpuJiffies) / (double)totalDelta * 100.0, 0, 100);
+						if (elapsedNs > 0 && gpuNs >= prev.GpuNs && prev.GpuNs > 0)
+							gpu = Math.Clamp((gpuNs - prev.GpuNs) / elapsedNs * 100.0, 0, 100);
+					}
 
 					if (grouped.TryGetValue(name, out var agg))
-						grouped[name] = (agg.Cpu + cpu, agg.Ram + ramMb);
+						grouped[name] = (agg.Cpu + cpu, Math.Min(100, agg.Gpu + gpu), agg.Ram + ramMb);
 					else
-						grouped[name] = (cpu, ramMb);
+						grouped[name] = (cpu, gpu, ramMb);
 				}
 
 				PrevProcs.Clear();
-				foreach ((int pid, (string name, ulong jiffies, _)) in current)
-					PrevProcs[pid] = (name, jiffies);
+				foreach ((int pid, (string name, ulong jiffies, ulong gpuNs, _)) in current)
+					PrevProcs[pid] = (name, jiffies, gpuNs);
 				_prevTotalJiffies = totalJiffies;
+				_prevTickMs = nowTickMs;
 			}
+
+			int limit = Math.Clamp(count, 1, 15);
+			List<ProcessEntry> all =
+			[
+				.. grouped
+					.Select(kv => new ProcessEntry(kv.Key, Math.Round(kv.Value.Cpu, 1), Math.Round(kv.Value.Gpu, 1), kv.Value.Ram))
+					.Where(p => p.RamMb >= 15 || p.CpuPercent >= 0.4 || p.GpuPercent >= 0.4)
+			];
+
+			// Keep top processes across CPU, GPU, and RAM so every sort pill has accurate top candidates
+			var selected = new Dictionary<string, ProcessEntry>(StringComparer.OrdinalIgnoreCase);
+			foreach (ProcessEntry p in all.OrderByDescending(p => CombinedScore(p)).Take(limit))
+				selected.TryAdd(p.Name, p);
+			foreach (ProcessEntry p in all.OrderByDescending(p => p.CpuPercent).Take(4))
+				selected.TryAdd(p.Name, p);
+			foreach (ProcessEntry p in all.Where(p => p.GpuPercent > 0).OrderByDescending(p => p.GpuPercent).Take(4))
+				selected.TryAdd(p.Name, p);
+			foreach (ProcessEntry p in all.OrderByDescending(p => p.RamMb).Take(4))
+				selected.TryAdd(p.Name, p);
 
 			return
 			[
-				.. grouped
-					.Select(kv => new ProcessEntry(kv.Key, Math.Round(kv.Value.Cpu, 1), kv.Value.Ram))
-					.Where(p => p.RamMb >= 15 || p.CpuPercent >= 0.5)
-					// Rank active CPU consumers first, falling back smoothly to RAM usage when idle
-					.OrderByDescending(p => p.CpuPercent >= 1.5 ? 1000 + p.CpuPercent * 10 : p.CpuPercent * 25 + p.RamMb / 40.0)
+				.. selected.Values
+					.OrderByDescending(CombinedScore)
 					.ThenByDescending(p => p.RamMb)
-					.Take(Math.Clamp(count, 1, 6))
+					.Take(limit)
 			];
 		}
 		catch
@@ -122,57 +140,59 @@ internal static class ProcessMonitor
 		}
 	}
 
-	internal static NetworkRates? SampleNetwork()
+	private static double CombinedScore(ProcessEntry p) =>
+		p.CpuPercent * 1.4 + p.GpuPercent * 1.4 + p.RamMb / 180.0;
+
+	private static ulong ReadProcessGpuNs(string procDir)
 	{
-		if (!OperatingSystem.IsLinux()) return null;
+		string fdinfoDir = Path.Combine(procDir, "fdinfo");
+		if (!Directory.Exists(fdinfoDir)) return 0;
 
 		try
 		{
-			ulong rx = 0;
-			ulong tx = 0;
-			foreach (string line in File.ReadLines("/proc/net/dev").Skip(2))
-			{
-				int colon = line.IndexOf(':');
-				if (colon <= 0) continue;
-				string iface = line[..colon].Trim();
-				if (iface == "lo" || iface.StartsWith("docker", StringComparison.Ordinal)
-					|| iface.StartsWith("veth", StringComparison.Ordinal)
-					|| iface.StartsWith("br-", StringComparison.Ordinal))
-					continue;
+			HashSet<string>? seenClients = null;
+			ulong totalNs = 0;
 
-				string[] cols = line[(colon + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-				if (cols.Length < 10) continue;
-				if (ulong.TryParse(cols[0], NumberStyles.None, CultureInfo.InvariantCulture, out ulong r)) rx += r;
-				if (ulong.TryParse(cols[8], NumberStyles.None, CultureInfo.InvariantCulture, out ulong t)) tx += t;
+			foreach (string file in Directory.EnumerateFiles(fdinfoDir))
+			{
+				string text;
+				try { text = File.ReadAllText(file); }
+				catch { continue; }
+
+				if (!text.Contains("drm-engine-", StringComparison.Ordinal)) continue;
+
+				string? clientId = null;
+				ulong fileNs = 0;
+				foreach (string line in text.Split('\n'))
+				{
+					if (line.StartsWith("drm-client-id:", StringComparison.Ordinal))
+						clientId = line[14..].Trim();
+					else if (line.StartsWith("drm-engine-gfx:", StringComparison.Ordinal)
+						|| line.StartsWith("drm-engine-compute:", StringComparison.Ordinal))
+					{
+						int colon = line.IndexOf(':');
+						string token = line[(colon + 1)..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+						if (ulong.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out ulong ns))
+							fileNs += ns;
+					}
+				}
+
+				if (fileNs == 0) continue;
+				if (clientId is { Length: > 0 })
+				{
+					seenClients ??= [];
+					if (!seenClients.Add(clientId)) continue;
+				}
+				totalNs += fileNs;
 			}
 
-			long nowTicks = Environment.TickCount64;
-			lock (Gate)
-			{
-				var prev = _prevNet;
-				_prevNet = (nowTicks, rx, tx);
-				if (prev.Ticks == 0 || nowTicks <= prev.Ticks) return new NetworkRates(0, 0);
-
-				double seconds = (nowTicks - prev.Ticks) / 1000.0;
-				double down = rx >= prev.Rx ? (rx - prev.Rx) / seconds : 0;
-				double up = tx >= prev.Tx ? (tx - prev.Tx) / seconds : 0;
-				return new NetworkRates(down, up);
-			}
+			return totalNs;
 		}
 		catch
 		{
-			return null;
+			return 0;
 		}
 	}
-
-	internal static string FormatRate(double bytesPerSec) => bytesPerSec switch
-	{
-		>= 1024 * 1024 * 10 => $"{bytesPerSec / (1024 * 1024):0}M/s",
-		>= 1024 * 1024 => $"{bytesPerSec / (1024 * 1024):0.0}M/s",
-		>= 1024 * 10 => $"{bytesPerSec / 1024:0}K/s",
-		>= 1024 => $"{bytesPerSec / 1024:0.0}K/s",
-		_ => "0K/s"
-	};
 
 	private static ulong ReadTotalCpuJiffies()
 	{

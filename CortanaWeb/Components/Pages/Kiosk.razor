@@ -161,9 +161,7 @@
         <div class="kiosk-track" @ref="_track">
             @{
                 SourceView? computer = State.Source(SourceIds.Computer);
-                IReadOnlyList<SensorView> pcSensors = VisiblePcComputeSensors;
-                IReadOnlyList<FactTile> pcFacts = VisiblePcFacts;
-                int pcTileCount = pcSensors.Count + pcFacts.Count;
+                IReadOnlyList<SensorView> pcSensors = VisiblePcDisplaySensors;
                 DesktopLinkView? desktop = computer?.Desktop;
                 bool pcOnline = PcConnected;
                 DesktopActivity? pcActivity = pcOnline ? State.Activity : null;
@@ -174,39 +172,38 @@
                 bool pcMuted = PcMuted(computer);
                 bool pcMicMuted = PcMicMuted(computer);
                 DeviceView? pcDevice = ComputerDevice;
-                SensorView? pcRam = FindPcSensor("ram");
                 SensorView? pcDisk = FindPcSensor("disk");
-                IReadOnlyList<ProcTile> pcProcs = PcTopProcesses(computer);
+                IReadOnlyList<ProcTile> pcProcs = SortedPcProcesses(computer);
                 string? netDown = ReadFact(computer, "net_down");
                 string? netUp = ReadFact(computer, "net_up");
 
+                SourceView? raspberry = State.Source(SourceIds.Raspberry);
                 IReadOnlyList<SensorView> piSensors = VisibleCoreSensors;
-                IReadOnlyList<ServiceId> services = VisibleCoreServices;
-                IReadOnlyList<FactTile> piFacts = VisibleCoreFacts;
-                int piTileCount = piSensors.Count + piFacts.Count;
+                string? piNetDown = ReadFact(raspberry, "net_down");
+                string? piNetUp = ReadFact(raspberry, "net_up");
+                int pcVisible = NormalizeVisibleSensors(_prefs.PcVisibleSensors, 6);
+                int homeVisible = NormalizeVisibleSensors(_prefs.HomeVisibleSensors, 6);
+                int homeDevicesVisible = NormalizeVisibleDevices(_prefs.HomeVisibleDevices);
+                int coreVisible = NormalizeVisibleSensors(_prefs.CoreVisibleSensors, 4);
             }
 
             <div class="kiosk-slide" aria-hidden="@(_view != KioskView.Pc)" inert="@(_view != KioskView.Pc)">
-                <section class="kiosk-pane kiosk-sensors-pane" aria-label="PC compute monitor">
+                <section class="kiosk-pane kiosk-sensors-pane" aria-label="PC system sensors">
                     <div class="kiosk-scroll">
-                        @if (pcTileCount > 0)
+                        @if (pcSensors.Count > 0)
                         {
-                            <div class="kiosk-sensor-grid @(pcTileCount <= 4 ? "kiosk-sensor-grid-fill kiosk-pc-grid-four" : pcTileCount <= 6 ? "kiosk-sensor-grid-fill" : "")">
+                            <div class="kiosk-sensor-grid @SensorGridRowsClass(pcVisible)">
                                 @foreach (SensorView view in pcSensors)
                                 {
-                                    @RenderSensorTile(view, PowerBadgeFor(view))
-                                }
-                                @foreach (FactTile fact in pcFacts)
-                                {
-                                    @RenderFactTile(fact)
+                                    @RenderSensorTile(view, SensorNoteFor(view, computer))
                                 }
                             </div>
                         }
                         else
                         {
                             <div class="kiosk-empty">
-                                <p>@(AllPcSensors.Count == 0 && AllPcFacts.Count == 0 ? "No PC readings yet" : "No PC items selected")</p>
-                                @if (AllPcSensors.Count > 0 || AllPcFacts.Count > 0)
+                                <p>@(AllPcSensors.Count == 0 ? "No PC readings yet" : "No PC sensors selected")</p>
+                                @if (AllPcSensors.Count > 0)
                                 {
                                     <button type="button" class="btn btn-ghost btn-small" @onclick="OpenCustomize">Choose</button>
                                 }
@@ -217,7 +214,7 @@
                     @RenderPcActivityTracker(pcOnline, pcActivity, playing, hasAudio, pcVolume, pcMuted, pcMicMuted, pcDevice)
                 </section>
 
-                <section class="kiosk-pane kiosk-controls-pane kiosk-pc-deck" aria-label="PC system monitor and controls">
+                <section class="kiosk-pane kiosk-controls-pane kiosk-pc-deck" aria-label="PC processes and controls">
                     <div class="kiosk-pc-host @(!pcOnline ? "is-offline" : "")">
                         <div class="kiosk-pc-host-main">
                             <span class="kiosk-pc-host-dot @(pcOnline ? "is-ok" : "")" aria-hidden="true"></span>
@@ -247,86 +244,53 @@
                         </div>
                     </div>
 
-                    <div class="kiosk-resources-card" aria-label="Memory and top processes">
-                        @if (pcRam is not null)
-                        {
-                            double ramPct = Percent(pcRam);
-                            string? memFact = ReadFact(computer, "memory");
-                            <button type="button" class="kiosk-res-row"
-                                    title="RAM · Tap for history"
-                                    @onclick="() => OpenHistory(pcRam)">
-                                <div class="kiosk-res-head">
-                                    <span class="kiosk-orb kiosk-res-orb hw-ram" aria-hidden="true">
-                                        <Icon Name="ram" Size="16"/>
-                                    </span>
-                                    <span class="kiosk-res-name">RAM</span>
-                                    @if (memFact is { Length: > 0 })
-                                    {
-                                        <span class="kiosk-res-detail">@memFact</span>
-                                    }
-                                    <strong class="kiosk-res-val">@ReadingValue(pcRam)<span>%</span></strong>
-                                </div>
-                                <div class="kiosk-meter kiosk-res-meter" aria-hidden="true">
-                                    <span class="kiosk-meter-fill hw-ram @ResourceFillClass(ramPct)" style="width: @ramPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
-                                </div>
-                            </button>
-                        }
-
+                    <div class="kiosk-resources-card kiosk-procs-card" aria-label="Top processes">
                         @if (pcOnline && pcProcs.Count > 0)
                         {
-                            <div class="kiosk-procs-list" aria-label="Top processes">
-                                <div class="kiosk-procs-head">
-                                    <span>Top processes</span>
-                                    @if (pcDisk is { Available: true })
-                                    {
-                                        <button type="button" class="kiosk-disk-chip"
-                                                title="Root disk usage · Tap for history"
-                                                @onclick="() => OpenHistory(pcDisk)">
-                                            Disk @ReadingValue(pcDisk)%
-                                        </button>
-                                    }
+                            <div class="kiosk-procs-head">
+                                <div class="kiosk-proc-sorts" role="group" aria-label="Sort processes by">
+                                    <button type="button"
+                                            class="kiosk-sort-chip @(_procSort == ProcSort.Cpu ? "is-active" : "")"
+                                            aria-pressed="@(_procSort == ProcSort.Cpu)"
+                                            @onclick="() => ToggleProcSort(ProcSort.Cpu)">CPU</button>
+                                    <button type="button"
+                                            class="kiosk-sort-chip @(_procSort == ProcSort.Gpu ? "is-active" : "")"
+                                            aria-pressed="@(_procSort == ProcSort.Gpu)"
+                                            @onclick="() => ToggleProcSort(ProcSort.Gpu)">GPU</button>
+                                    <button type="button"
+                                            class="kiosk-sort-chip @(_procSort == ProcSort.Ram ? "is-active" : "")"
+                                            aria-pressed="@(_procSort == ProcSort.Ram)"
+                                            @onclick="() => ToggleProcSort(ProcSort.Ram)">RAM</button>
                                 </div>
+                                @if (pcDisk is { Available: true })
+                                {
+                                    <button type="button" class="kiosk-disk-chip"
+                                            title="Root disk usage · Tap for history"
+                                            @onclick="() => OpenHistory(pcDisk)">
+                                        Disk @ReadingValue(pcDisk)%
+                                    </button>
+                                }
+                            </div>
+                            <div class="kiosk-procs-scroll">
                                 @foreach (ProcTile proc in pcProcs)
                                 {
-                                    double barPct = proc.CpuPercent >= 1
-                                        ? Math.Clamp(proc.CpuPercent, 4, 100)
-                                        : Math.Clamp(proc.RamMb / 40.0, 4, 100);
                                     <div class="kiosk-proc-row" @key="proc.Name">
-                                        <div class="kiosk-proc-top">
-                                            <span class="kiosk-proc-dot @(proc.CpuPercent >= 20 ? "is-hot" : proc.CpuPercent >= 5 ? "is-busy" : "")" aria-hidden="true"></span>
-                                            <span class="kiosk-proc-name">@proc.Name</span>
-                                            <span class="kiosk-proc-ram">@FormatProcRam(proc.RamMb)</span>
-                                            <strong class="kiosk-proc-cpu">@proc.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)<span>%</span></strong>
-                                        </div>
-                                        <div class="kiosk-meter kiosk-proc-meter" aria-hidden="true">
-                                            <span class="kiosk-meter-fill @(proc.CpuPercent >= 25 ? "metric-warm" : "")" style="width: @barPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
-                                        </div>
+                                        <span class="kiosk-proc-dot @(proc.CpuPercent >= 20 || proc.GpuPercent >= 25 ? "is-hot" : proc.CpuPercent >= 5 || proc.GpuPercent >= 5 ? "is-busy" : "")" aria-hidden="true"></span>
+                                        <span class="kiosk-proc-name">@proc.Name</span>
+                                        @if (_procSort == ProcSort.Gpu || proc.GpuPercent >= 0.5)
+                                        {
+                                            <span class="kiosk-proc-gpu @(_procSort == ProcSort.Gpu ? "is-primary" : "")">@proc.GpuPercent.ToString("0.0", CultureInfo.InvariantCulture)%</span>
+                                        }
+                                        <span class="kiosk-proc-ram @(_procSort == ProcSort.Ram ? "is-primary" : "")">@FormatProcRam(proc.RamMb)</span>
+                                        <strong class="kiosk-proc-cpu @(_procSort == ProcSort.Cpu ? "is-primary" : "")">@proc.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)<span>%</span></strong>
                                     </div>
                                 }
                             </div>
                         }
-                        else if (pcDisk is not null)
-                        {
-                            double diskPct = Percent(pcDisk);
-                            <button type="button" class="kiosk-res-row"
-                                    title="Disk · Tap for history"
-                                    @onclick="() => OpenHistory(pcDisk)">
-                                <div class="kiosk-res-head">
-                                    <span class="kiosk-orb kiosk-res-orb hw-disk" aria-hidden="true">
-                                        <Icon Name="disk" Size="16"/>
-                                    </span>
-                                    <span class="kiosk-res-name">Disk</span>
-                                    <strong class="kiosk-res-val">@ReadingValue(pcDisk)<span>%</span></strong>
-                                </div>
-                                <div class="kiosk-meter kiosk-res-meter" aria-hidden="true">
-                                    <span class="kiosk-meter-fill hw-disk @ResourceFillClass(diskPct)" style="width: @diskPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
-                                </div>
-                            </button>
-                        }
-                        else if (pcRam is null)
+                        else
                         {
                             <div class="kiosk-empty">
-                                <p>@(pcOnline ? "Waiting for system resources…" : "PC offline")</p>
+                                <p>@(pcOnline ? "Waiting for process list…" : "PC offline")</p>
                             </div>
                         }
                     </div>
@@ -374,7 +338,7 @@
                     <div class="kiosk-scroll">
                         @if (VisibleSensors.Count > 0)
                         {
-                            <div class="kiosk-sensor-grid @(VisibleSensors.Count <= 6 ? "kiosk-sensor-grid-fill" : "")">
+                            <div class="kiosk-sensor-grid @SensorGridRowsClass(homeVisible)">
                                 @foreach (SensorView view in VisibleSensors)
                                 {
                                     @RenderSensorTile(view)
@@ -400,7 +364,7 @@
                     <div class="kiosk-scroll kiosk-devices-scroll">
                         @if (VisibleDevices.Count > 0)
                         {
-                            <div class="kiosk-device-grid @GridClassFor(VisibleDevices.Count)">
+                            <div class="kiosk-device-grid @(homeDevicesVisible == 4 ? "kiosk-dev-layout-4" : "kiosk-dev-layout-6")">
                                 @foreach (DeviceView device in VisibleDevices)
                                 {
                                     <button type="button"
@@ -461,26 +425,22 @@
             </div>
 
             <div class="kiosk-slide" aria-hidden="@(_view != KioskView.Core)" inert="@(_view != KioskView.Core)">
-                <section class="kiosk-pane kiosk-sensors-pane" aria-label="Raspberry Pi sensors and info">
+                <section class="kiosk-pane kiosk-sensors-pane" aria-label="Raspberry Pi sensors">
                     <div class="kiosk-scroll">
-                        @if (piTileCount > 0)
+                        @if (piSensors.Count > 0)
                         {
-                            <div class="kiosk-sensor-grid @(piTileCount <= 6 ? "kiosk-sensor-grid-fill" : "")">
+                            <div class="kiosk-sensor-grid @SensorGridRowsClass(coreVisible)">
                                 @foreach (SensorView view in piSensors)
                                 {
                                     @RenderSensorTile(view)
-                                }
-                                @foreach (FactTile fact in piFacts)
-                                {
-                                    @RenderFactTile(fact)
                                 }
                             </div>
                         }
                         else
                         {
                             <div class="kiosk-empty">
-                                <p>@(AllCoreSensors.Count == 0 && AllCoreFacts.Count == 0 ? "No Raspberry readings yet" : "No Raspberry items selected")</p>
-                                @if (AllCoreSensors.Count > 0 || AllCoreFacts.Count > 0)
+                                <p>@(AllCoreSensors.Count == 0 ? "No Raspberry readings yet" : "No Raspberry sensors selected")</p>
+                                @if (AllCoreSensors.Count > 0)
                                 {
                                     <button type="button" class="btn btn-ghost btn-small" @onclick="OpenCustomize">Choose</button>
                                 }
@@ -488,61 +448,76 @@
                         }
                     </div>
 
-                    <div class="kiosk-pi-power" aria-label="Raspberry Pi power">
-                        <button type="button" class="quick kiosk-mode kiosk-pi-reboot-card"
-                                disabled="@(Busy || !State.Online)"
-                                @onclick="ConfirmPiReboot">
-                            <span class="kiosk-orb kiosk-mode-orb" aria-hidden="true"><Icon Name="reboot" Size="20"/></span>
-                            <div class="kiosk-mode-copy">
-                                <strong>Reboot</strong>
-                            </div>
-                        </button>
-
-                        <button type="button" class="quick kiosk-mode kiosk-pi-shutdown-card"
-                                disabled="@(Busy || !State.Online)"
-                                @onclick="ConfirmPiShutdown">
-                            <span class="kiosk-orb kiosk-mode-orb" aria-hidden="true"><Icon Name="power" Size="20"/></span>
-                            <div class="kiosk-mode-copy">
-                                <strong>Shutdown</strong>
-                            </div>
-                        </button>
-                    </div>
+                    @RenderCoreLogDock()
                 </section>
 
-                <section class="kiosk-pane kiosk-controls-pane" aria-label="Core services">
-                    <div class="kiosk-scroll">
-                        @if (services.Count > 0)
-                        {
-                            <div class="kiosk-service-grid @(services.Count <= 4 ? "kiosk-service-grid-fill" : "")">
-                                @foreach (ServiceId service in services)
-                                {
-                                    bool running = State.ServiceRunning(service);
-                                    <button type="button"
-                                            class="kiosk-sensor kiosk-service-tile @(running ? "is-running" : "")"
-                                            title="@($"{service} · {(running ? "Running" : "Stopped")} · Tap for actions")"
-                                            @key="service"
-                                            @onclick="() => _serviceModal = service">
-                                        <div class="kiosk-sensor-row">
-                                            <span class="kiosk-orb kiosk-sensor-orb kiosk-service-orb" aria-hidden="true">@ServiceIcon(service)</span>
-                                            <div class="kiosk-sensor-body">
-                                                <strong class="kiosk-service-name">@service</strong>
-                                                <span class="kiosk-service-state">
-                                                    <span class="kiosk-service-dot" aria-hidden="true"></span>
-                                                    @(running ? "Running" : "Stopped")
-                                                </span>
-                                            </div>
+                <section class="kiosk-pane kiosk-controls-pane kiosk-core-deck" aria-label="Core host and subfunctions">
+                    <div class="kiosk-pc-host @(!State.Online ? "is-offline" : "")">
+                        <div class="kiosk-pc-host-main">
+                            <span class="kiosk-pc-host-dot @(State.Online ? "is-ok" : "")" aria-hidden="true"></span>
+                            <strong>@PiHostTitle(raspberry)</strong>
+                            @if (ShortOsName(ReadFact(raspberry, "os")) is { Length: > 0 } piOs)
+                            {
+                                <span class="kiosk-pc-host-os">@piOs</span>
+                            }
+                        </div>
+                        <div class="kiosk-pc-host-right">
+                            @if (piNetDown is { Length: > 0 } && piNetUp is { Length: > 0 })
+                            {
+                                <span class="kiosk-pc-net" title="Network throughput">↓ @piNetDown · ↑ @piNetUp</span>
+                            }
+                            @if (ReadFact(raspberry, "uptime") is { Length: > 0 } piUptime)
+                            {
+                                <span class="kiosk-pc-uptime">Up @piUptime</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="kiosk-core-services">
+                        <div class="kiosk-service-grid kiosk-service-grid-fill">
+                            @foreach (ServiceId service in AllCoreServices)
+                            {
+                                bool running = State.ServiceRunning(service);
+                                <button type="button"
+                                        class="kiosk-sensor kiosk-service-tile @(running ? "is-running" : "")"
+                                        title="@($"{service} · {(running ? "Running" : "Stopped")} · Tap for actions")"
+                                        @key="service"
+                                        @onclick="() => _serviceModal = service">
+                                    <div class="kiosk-sensor-row">
+                                        <span class="kiosk-orb kiosk-sensor-orb kiosk-service-orb" aria-hidden="true">@ServiceIcon(service)</span>
+                                        <div class="kiosk-sensor-body">
+                                            <strong class="kiosk-service-name">@service</strong>
+                                            <span class="kiosk-service-state">
+                                                <span class="kiosk-service-dot" aria-hidden="true"></span>
+                                                @(running ? "Running" : "Stopped")
+                                            </span>
                                         </div>
-                                    </button>
-                                }
-                            </div>
-                        }
-                        else
-                        {
-                            <div class="kiosk-empty">
-                                <p>No services selected</p>
-                                <button type="button" class="btn btn-ghost btn-small" @onclick="OpenCustomize">Choose</button>
-                            </div>
-                        }
+                                    </div>
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="kiosk-core-actions" aria-label="Raspberry Pi power">
+                        <button type="button"
+                                class="quick kiosk-pc-action kiosk-cmd-warn"
+                                disabled="@(Busy || !State.Online)"
+                                @onclick="ConfirmPiReboot">
+                            <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
+                                <Icon Name="reboot" Size="20"/>
+                            </span>
+                            <strong class="kiosk-pc-action-label">Reboot</strong>
+                        </button>
+
+                        <button type="button"
+                                class="quick kiosk-pc-action kiosk-cmd-danger"
+                                disabled="@(Busy || !State.Online)"
+                                @onclick="ConfirmPiShutdown">
+                            <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
+                                <Icon Name="power" Size="20"/>
+                            </span>
+                            <strong class="kiosk-pc-action-label">Shutdown</strong>
+                        </button>
                     </div>
                 </section>
             </div>
@@ -859,6 +834,54 @@
     </Footer>
 </Modal>
 
+<Modal Open="@_logsModalOpen" Title="Service Logs" OnClose="() => _logsModalOpen = false">
+    <HeaderContent>
+        <div class="kiosk-seg" role="tablist" aria-label="Service journal">
+            @foreach (ServiceId service in AllCoreServices)
+            {
+                <button type="button" role="tab" aria-selected="@(_logsTab == service)"
+                        class="kiosk-seg-btn @(_logsTab == service ? "is-active" : "")"
+                        @key="service"
+                        @onclick="() => SelectServiceLogsTabAsync(service)">@service</button>
+            }
+        </div>
+    </HeaderContent>
+    <ChildContent>
+        @if (_logsBusy && _activeServiceLogs.Count == 0)
+        {
+            <p class="section-hint">Loading @_logsTab logs…</p>
+        }
+        else if (_activeServiceLogs.Count == 0)
+        {
+            <p class="section-hint">No recent logs for @_logsTab.</p>
+        }
+        else
+        {
+            <ol class="kiosk-inbox">
+                @foreach (ServiceLogLine line in _activeServiceLogs)
+                {
+                    <li class="kiosk-inbox-item @(line.IsError ? "log-messages" : line.IsWarning ? "log-warning" : "")">
+                        <div class="kiosk-inbox-content">
+                            <div class="kiosk-inbox-meta">
+                                <span class="log-source">@line.Service</span>
+                                @if (!string.IsNullOrEmpty(line.TimeText))
+                                {
+                                    <time>@line.TimeText</time>
+                                }
+                            </div>
+                            <p class="kiosk-inbox-message kiosk-log-msg">@line.Message</p>
+                        </div>
+                    </li>
+                }
+            </ol>
+        }
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn btn-ghost" disabled="@_logsBusy" @onclick="() => LoadServiceLogsAsync(_logsTab)">Refresh</button>
+        <button type="button" class="btn" @onclick="() => _logsModalOpen = false">Done</button>
+    </Footer>
+</Modal>
+
 <Modal Open="@_customizing" Title="Customize" OnClose="() => _customizing = false">
     <HeaderContent>
         <div class="kiosk-seg" role="tablist" aria-label="Customize tab">
@@ -877,6 +900,32 @@
         <div class="kiosk-picker">
             @if (_customTab == KioskView.Home)
             {
+                <div class="kiosk-picker-options">
+                    <div class="kiosk-select-row">
+                        <span>Visible sensors (2 / row)</span>
+                        <div class="kiosk-seg" role="group" aria-label="Home visible sensors">
+                            @foreach (int count in VisibleSensorChoices)
+                            {
+                                <button type="button"
+                                        class="kiosk-seg-btn @(NormalizeVisibleSensors(_prefs.HomeVisibleSensors, 6) == count ? "is-active" : "")"
+                                        @onclick="() => SetHomeVisibleSensors(count)">@count</button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="kiosk-select-row">
+                        <span>Visible devices</span>
+                        <div class="kiosk-seg" role="group" aria-label="Home visible devices">
+                            <button type="button"
+                                    class="kiosk-seg-btn @(NormalizeVisibleDevices(_prefs.HomeVisibleDevices) == 4 ? "is-active" : "")"
+                                    @onclick="() => SetHomeVisibleDevices(4)">4 (2/row)</button>
+                            <button type="button"
+                                    class="kiosk-seg-btn @(NormalizeVisibleDevices(_prefs.HomeVisibleDevices) == 6 ? "is-active" : "")"
+                                    @onclick="() => SetHomeVisibleDevices(6)">6 (3/row)</button>
+                        </div>
+                    </div>
+                </div>
+
                 @RenderOrderPicker("Devices",
                     [.. VisibleDevices.Select(d => new PickerItem(d.Device, $"{d.Icon} {d.Name}"))],
                     [.. AllDevices.Select(d => new PickerItem(d.Device, $"{d.Icon} {d.Name}"))],
@@ -929,6 +978,18 @@
             else if (_customTab == KioskView.Pc)
             {
                 <div class="kiosk-picker-options">
+                    <div class="kiosk-select-row">
+                        <span>Visible sensors (2 / row)</span>
+                        <div class="kiosk-seg" role="group" aria-label="PC visible sensors">
+                            @foreach (int count in VisibleSensorChoices)
+                            {
+                                <button type="button"
+                                        class="kiosk-seg-btn @(NormalizeVisibleSensors(_prefs.PcVisibleSensors, 6) == count ? "is-active" : "")"
+                                        @onclick="() => SetPcVisibleSensors(count)">@count</button>
+                            }
+                        </div>
+                    </div>
+
                     <label class="kiosk-check kiosk-check-wide">
                         <input type="checkbox" checked="@_prefs.AutoSwitchPc"
                                @onchange="args => SetAutoSwitchPc(args.Value is true)"/>
@@ -936,28 +997,28 @@
                     </label>
                 </div>
 
-                @RenderOrderPicker("PC compute sensors",
-                    [.. VisiblePcComputeSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
+                @RenderOrderPicker("PC sensors",
+                    [.. VisiblePcSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
                     [.. AllPcSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
                     "No registered PC sensors yet.",
                     TogglePcSensor,
                     MovePcSensor)
-
-                @RenderOrderPicker("PC info",
-                    [.. VisiblePcFacts.Select(f => new PickerItem(f.Id, f.Label, f.Icon))],
-                    [.. AllPcFacts.Select(f => new PickerItem(f.Id, f.Label, f.Icon))],
-                    "No PC system info yet.",
-                    TogglePcFact,
-                    MovePcFact)
             }
             else
             {
-                @RenderOrderPicker("Services",
-                    [.. VisibleCoreServices.Select(s => new PickerItem(s.ToString(), $"{ServiceIcon(s)} {s}"))],
-                    [.. AllCoreServices.Select(s => new PickerItem(s.ToString(), $"{ServiceIcon(s)} {s}"))],
-                    "No services.",
-                    ToggleCoreService,
-                    MoveCoreService)
+                <div class="kiosk-picker-options">
+                    <div class="kiosk-select-row">
+                        <span>Visible sensors (2 / row)</span>
+                        <div class="kiosk-seg" role="group" aria-label="Core visible sensors">
+                            @foreach (int count in VisibleSensorChoices)
+                            {
+                                <button type="button"
+                                        class="kiosk-seg-btn @(NormalizeVisibleSensors(_prefs.CoreVisibleSensors, 4) == count ? "is-active" : "")"
+                                        @onclick="() => SetCoreVisibleSensors(count)">@count</button>
+                            }
+                        </div>
+                    </div>
+                </div>
 
                 @RenderOrderPicker("Raspberry sensors",
                     [.. VisibleCoreSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
@@ -965,13 +1026,6 @@
                     "No registered Raspberry sensors yet.",
                     ToggleCoreSensor,
                     MoveCoreSensor)
-
-                @RenderOrderPicker("Raspberry info",
-                    [.. VisibleCoreFacts.Select(f => new PickerItem(f.Id, f.Label, f.Icon))],
-                    [.. AllCoreFacts.Select(f => new PickerItem(f.Id, f.Label, f.Icon))],
-                    "No Raspberry system info yet.",
-                    ToggleCoreFact,
-                    MoveCoreFact)
             }
         </div>
     </ChildContent>
@@ -980,11 +1034,11 @@
         {
             <button type="button" class="btn btn-ghost" @onclick="ResetHome">Follow dashboard</button>
         }
-        else if (_customTab == KioskView.Pc && (_prefs.PcSensors is not null || _prefs.PcFacts is not null))
+        else if (_customTab == KioskView.Pc && _prefs.PcSensors is not null)
         {
             <button type="button" class="btn btn-ghost" @onclick="ResetPc">Reset PC</button>
         }
-        else if (_customTab == KioskView.Core && (_prefs.CoreSensors is not null || _prefs.CoreServices is not null || _prefs.CoreFacts is not null))
+        else if (_customTab == KioskView.Core && _prefs.CoreSensors is not null)
         {
             <button type="button" class="btn btn-ghost" @onclick="ResetCore">Reset Core</button>
         }
@@ -995,6 +1049,7 @@
 @code {
     private enum KioskView { Pc = 0, Home = 1, Core = 2 }
     private enum InboxFilter { All, Alerts, Jobs }
+    private enum ProcSort { None, Cpu, Gpu, Ram }
 
     private sealed record KioskPrefs(
         string[]? Devices = null,
@@ -1010,12 +1065,14 @@
         string[]? CoreFacts = null,
         bool AutoSwitchPc = true,
         bool StickyUrgentAlerts = true,
-        string[]? PcPinnedDevices = null);
+        string[]? PcPinnedDevices = null,
+        int PcVisibleSensors = 6,
+        int HomeVisibleSensors = 6,
+        int HomeVisibleDevices = 6,
+        int CoreVisibleSensors = 4);
 
     private sealed record PcCommandTile(string Id, string Label, string Icon, ComputerCommand Command,
         string Argument = "", bool RequiresCapability = false, string? Tone = null, string? Confirmation = null);
-
-    private sealed record FactTile(string Id, string Label, string Value, string Icon);
 
     private sealed record PickerItem(string Id, string Label, string? SvgIcon = null);
 
@@ -1023,9 +1080,11 @@
 
     private sealed record AmbientPill(string Text, bool Alert);
 
-    private sealed record ProcTile(string Name, double CpuPercent, int RamMb);
+    private sealed record ProcTile(string Name, double CpuPercent, double GpuPercent, int RamMb);
 
     private sealed record HardwareIcon(string Name, string Css);
+
+    private sealed record ServiceLogLine(ServiceId Service, DateTimeOffset? At, string TimeText, string Message, bool IsError, bool IsWarning);
 
     private static readonly PcCommandTile[] PowerPcCommands =
     [
@@ -1036,15 +1095,12 @@
     ];
 
     private static readonly ServiceId[] AllCoreServices = Enum.GetValues<ServiceId>();
-
-    private static readonly (string Key, string Label, string Icon)[] SystemFields =
-        [("os", "OS", "computer"), ("uptime", "Uptime", "clock"), ("memory", "Memory", "ram"), ("disk", "Disk", "disk")];
-
-    private const string DiskPrefix = "disk:";
+    private static readonly int[] VisibleSensorChoices = [2, 4, 6];
 
     private KioskView _view = KioskView.Home;
     private KioskView _customTab = KioskView.Home;
     private InboxFilter _inboxFilter = InboxFilter.All;
+    private ProcSort _procSort = ProcSort.None;
     private DashboardLayout _dashboardLayout = new([], []);
     private KioskPrefs _prefs = new();
     private bool _prefsLoaded;
@@ -1057,6 +1113,12 @@
     private bool _inboxBusy;
     private bool _pcPowerOpen;
     private bool _mediaModalOpen;
+    private bool _logsModalOpen;
+    private bool _logsBusy;
+    private ServiceId _logsTab = ServiceId.Kernel;
+    private ServiceLogLine? _latestServiceLog;
+    private IReadOnlyList<ServiceLogLine> _activeServiceLogs = [];
+    private DateTimeOffset _lastServiceLogFetch = DateTimeOffset.MinValue;
     private bool _dimmed;
     private bool _wakeShield;
     private int? _lastHardwareBrightness;
@@ -1066,6 +1128,7 @@
     private const int SleepPeekBrightness = 25;
     private static readonly TimeSpan SleepWakeTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan PcOfflineGrace = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan CoreLogPollInterval = TimeSpan.FromSeconds(20);
     private SensorView? _historySensor;
     private ServiceId? _serviceModal;
     private ConfirmAction? _confirm;
@@ -1093,7 +1156,7 @@
 
     private NotificationEntry? CurrentBanner => _bannerQueue.Count > 0 ? _bannerQueue[0] : null;
     private int _unreadCount => _unreadKeys.Count;
-    private bool HasOpenModal => _customizing || _inboxOpen || _pcPowerOpen || _mediaModalOpen || _serviceModal is not null || _confirm is not null || _historySensor is not null;
+    private bool HasOpenModal => _customizing || _inboxOpen || _pcPowerOpen || _mediaModalOpen || _logsModalOpen || _serviceModal is not null || _confirm is not null || _historySensor is not null;
 
     private IReadOnlyList<DeviceView> AllDevices => State.Snapshot?.Devices ?? [];
     private IReadOnlyList<SensorView> AllSensors => State.Snapshot?.Sensors ?? [];
@@ -1134,12 +1197,12 @@
     private IReadOnlyList<SensorView> VisiblePcSensors =>
         _prefs.PcSensors is { } custom
             ? OrderByIds(AllPcSensors, custom, sensor => sensor.Sensor)
-            : DefaultPcComputeSensors;
+            : DefaultPcSensors;
 
-    private IReadOnlyList<SensorView> VisiblePcComputeSensors =>
-        [.. VisiblePcSensors.Where(sensor => !IsRightPaneResourceSensor(sensor))];
+    private IReadOnlyList<SensorView> VisiblePcDisplaySensors =>
+        [.. VisiblePcSensors.Where(sensor => !(MatchesPcKind(sensor, "vram") && !sensor.Available))];
 
-    private IReadOnlyList<SensorView> DefaultPcComputeSensors
+    private IReadOnlyList<SensorView> DefaultPcSensors
     {
         get
         {
@@ -1148,36 +1211,30 @@
                 FindPcSensor("cpu"),
                 FindPcSensor("cpu_temp"),
                 FindPcSensor("gpu"),
-                FindPcSensor("gpu_temp")
+                FindPcSensor("gpu_temp"),
+                FindPcSensor("ram"),
+                FindPcSensor("vram")
             ];
             List<SensorView> found = [.. preferred.OfType<SensorView>()];
             return found.Count > 0 ? found : AllPcSensors;
         }
     }
 
-    private IReadOnlyList<FactTile> AllPcFacts => SystemFacts(State.Source(SourceIds.Computer));
-
-    private IReadOnlyList<FactTile> VisiblePcFacts =>
-        _prefs.PcFacts is { } custom
-            ? OrderByIds(AllPcFacts, custom, fact => fact.Id)
-            : [];
-
     private IReadOnlyList<SensorView> VisibleCoreSensors =>
         _prefs.CoreSensors is { } custom
             ? OrderByIds(AllCoreSensors, custom, sensor => sensor.Sensor)
             : AllCoreSensors;
 
-    private IReadOnlyList<ServiceId> VisibleCoreServices =>
-        _prefs.CoreServices is { } custom
-            ? OrderByIds(AllCoreServices, custom, service => service.ToString())
-            : AllCoreServices;
+    private static int NormalizeVisibleSensors(int count, int fallback) => count is 2 or 4 or 6 ? count : fallback;
 
-    private IReadOnlyList<FactTile> AllCoreFacts => RaspberryFacts(State.Source(SourceIds.Raspberry));
+    private static int NormalizeVisibleDevices(int count) => count is 4 or 6 ? count : 6;
 
-    private IReadOnlyList<FactTile> VisibleCoreFacts =>
-        _prefs.CoreFacts is { } custom
-            ? OrderByIds(AllCoreFacts, custom, fact => fact.Id)
-            : AllCoreFacts;
+    private static string SensorGridRowsClass(int visibleCount) => visibleCount switch
+    {
+        2 => "kiosk-grid-rows-1",
+        4 => "kiosk-grid-rows-2",
+        _ => "kiosk-grid-rows-3"
+    };
 
     private IReadOnlyList<NotificationEntry> FilteredNotifications => _inboxFilter switch
     {
@@ -1253,25 +1310,13 @@
     private IReadOnlyList<SensorView> MachineSensors(string source) =>
         [.. AllSensors.Where(view => view.Source.Equals(source, StringComparison.OrdinalIgnoreCase))];
 
-    private static string GridClassFor(int count) => count switch
-    {
-        <= 2 => "kiosk-device-grid-few",
-        <= 4 => "kiosk-device-grid-four",
-        <= 6 => "kiosk-device-grid-six",
-        _ => "kiosk-device-grid-many"
-    };
-
-    private RenderFragment RenderSensorTile(SensorView view, string? cornerBadge = null) => __builder =>
+    private RenderFragment RenderSensorTile(SensorView view, string? barNote = null) => __builder =>
     {
         HardwareIcon? hw = HardwareIconFor(view);
         <button type="button" class="kiosk-sensor @SensorStateClass(view)"
                 title="@($"{view.Name} · Tap for history")"
                 @key="view.Sensor"
                 @onclick="() => OpenHistory(view)">
-            @if (cornerBadge is { Length: > 0 })
-            {
-                <span class="kiosk-sensor-badge">@cornerBadge</span>
-            }
             <div class="kiosk-sensor-row">
                 <span class="kiosk-orb kiosk-sensor-orb @(hw?.Css ?? "") @ThermalClass(view)" aria-hidden="true">
                     @if (hw is not null)
@@ -1291,7 +1336,13 @@
                             <span class="kiosk-sensor-unit">@unit</span>
                         }
                     </strong>
-                    <span class="kiosk-sensor-label">@view.Name</span>
+                    <div class="kiosk-sensor-meta">
+                        <span class="kiosk-sensor-label">@view.Name</span>
+                        @if (barNote is { Length: > 0 })
+                        {
+                            <span class="kiosk-sensor-note @(barNote.EndsWith("W", StringComparison.Ordinal) ? "is-power" : "")">@barNote</span>
+                        }
+                    </div>
                 </div>
             </div>
             @if (view is { Min: not null, Max: not null })
@@ -1301,21 +1352,6 @@
                 </div>
             }
         </button>
-    };
-
-    private RenderFragment RenderFactTile(FactTile fact) => __builder =>
-    {
-        <div class="kiosk-sensor kiosk-fact-tile" title="@($"{fact.Label}: {fact.Value}")" @key="fact.Id">
-            <div class="kiosk-sensor-row">
-                <span class="kiosk-orb kiosk-sensor-orb kiosk-fact-orb" aria-hidden="true">
-                    <Icon Name="@fact.Icon" Size="20"/>
-                </span>
-                <div class="kiosk-sensor-body">
-                    <strong class="kiosk-fact-value">@fact.Value</strong>
-                    <span class="kiosk-sensor-label">@fact.Label</span>
-                </div>
-            </div>
-        </div>
     };
 
     private RenderFragment RenderOrderPicker(
@@ -1489,6 +1525,45 @@
         }
     };
 
+    private RenderFragment RenderCoreLogDock() => __builder =>
+    {
+        ServiceId? stopped = AllCoreServices.FirstOrDefault(service => !State.ServiceRunning(service));
+        bool anyStopped = AllCoreServices.Any(service => !State.ServiceRunning(service));
+        ServiceLogLine? latest = _latestServiceLog;
+
+        string dockClass = anyStopped || latest?.IsError == true
+            ? "kiosk-dock-alert kiosk-alert-messages"
+            : latest?.IsWarning == true
+                ? "kiosk-dock-alert kiosk-alert-warning"
+                : "is-clear";
+
+        <div class="kiosk-dock kiosk-home-inbox @dockClass" aria-label="Service logs">
+            <button type="button" class="kiosk-dock-main" title="Open service logs" @onclick="() => OpenServiceLogsAsync(anyStopped ? stopped : latest?.Service)">
+                <span class="kiosk-orb kiosk-dock-orb @(anyStopped || latest?.IsError == true || latest?.IsWarning == true ? "" : "kiosk-clear-orb")" aria-hidden="true">
+                    <Icon Name="logs" Size="19"/>
+                </span>
+                <div class="kiosk-dock-text">
+                    @if (latest is not null)
+                    {
+                        <span class="kiosk-dock-meta">
+                            <span class="kiosk-alert-source">@latest.Service</span>
+                            @if (!string.IsNullOrEmpty(latest.TimeText))
+                            {
+                                <time>@latest.TimeText</time>
+                            }
+                        </span>
+                        <strong>@latest.Message</strong>
+                    }
+                    else
+                    {
+                        <strong>@(anyStopped ? $"{stopped} stopped" : "Service logs")</strong>
+                        <span>@(anyStopped ? "Tap to inspect journal" : "All services running · Tap to view")</span>
+                    }
+                </div>
+            </button>
+        </div>
+    };
+
     protected override async Task OnInitializedAsync()
     {
         SyncBacklightOverlay();
@@ -1499,6 +1574,7 @@
         if (layout.IsOk) _dashboardLayout = layout.Value;
 
         await ReloadNotificationsAsync(force: true);
+        _ = InvokeAsync(RefreshCoreLogSummaryAsync);
     }
 
     private bool HasBacklight => TryGetBrightness(out _);
@@ -1568,6 +1644,9 @@
             _lastInboxVersion = version;
             await ReloadNotificationsAsync();
         }
+        if (_view == KioskView.Core && DateTimeOffset.UtcNow - _lastServiceLogFetch >= CoreLogPollInterval)
+            _ = InvokeAsync(RefreshCoreLogSummaryAsync);
+
         StateHasChanged();
     }
 
@@ -1775,6 +1854,8 @@
         _userSelectedView = true;
         CancelPcOfflineTimer();
         _view = view;
+        if (view == KioskView.Core && DateTimeOffset.UtcNow - _lastServiceLogFetch >= CoreLogPollInterval)
+            _ = InvokeAsync(RefreshCoreLogSummaryAsync);
     }
 
     [JSInvokable]
@@ -1786,6 +1867,8 @@
         CancelPcOfflineTimer();
         if (_view == next) return;
         _view = next;
+        if (next == KioskView.Core && DateTimeOffset.UtcNow - _lastServiceLogFetch >= CoreLogPollInterval)
+            _ = InvokeAsync(RefreshCoreLogSummaryAsync);
         StateHasChanged();
     }
 
@@ -2167,19 +2250,11 @@
             : Task.CompletedTask;
 
     private Task TogglePcSensor(string id, bool wanted) =>
-        SavePrefs(_prefs with { PcSensors = ToggleIn([.. VisiblePcComputeSensors.Select(s => s.Sensor)], id, wanted) });
+        SavePrefs(_prefs with { PcSensors = ToggleIn([.. VisiblePcSensors.Select(s => s.Sensor)], id, wanted) });
 
     private Task MovePcSensor(string id, int delta) =>
-        MoveIn([.. VisiblePcComputeSensors.Select(s => s.Sensor)], id, delta) is { } next
+        MoveIn([.. VisiblePcSensors.Select(s => s.Sensor)], id, delta) is { } next
             ? SavePrefs(_prefs with { PcSensors = next })
-            : Task.CompletedTask;
-
-    private Task TogglePcFact(string id, bool wanted) =>
-        SavePrefs(_prefs with { PcFacts = ToggleIn([.. VisiblePcFacts.Select(f => f.Id)], id, wanted) });
-
-    private Task MovePcFact(string id, int delta) =>
-        MoveIn([.. VisiblePcFacts.Select(f => f.Id)], id, delta) is { } next
-            ? SavePrefs(_prefs with { PcFacts = next })
             : Task.CompletedTask;
 
     private Task ToggleCoreSensor(string id, bool wanted) =>
@@ -2190,21 +2265,10 @@
             ? SavePrefs(_prefs with { CoreSensors = next })
             : Task.CompletedTask;
 
-    private Task ToggleCoreService(string id, bool wanted) =>
-        SavePrefs(_prefs with { CoreServices = ToggleIn([.. VisibleCoreServices.Select(s => s.ToString())], id, wanted) });
-
-    private Task MoveCoreService(string id, int delta) =>
-        MoveIn([.. VisibleCoreServices.Select(s => s.ToString())], id, delta) is { } next
-            ? SavePrefs(_prefs with { CoreServices = next })
-            : Task.CompletedTask;
-
-    private Task ToggleCoreFact(string id, bool wanted) =>
-        SavePrefs(_prefs with { CoreFacts = ToggleIn([.. VisibleCoreFacts.Select(f => f.Id)], id, wanted) });
-
-    private Task MoveCoreFact(string id, int delta) =>
-        MoveIn([.. VisibleCoreFacts.Select(f => f.Id)], id, delta) is { } next
-            ? SavePrefs(_prefs with { CoreFacts = next })
-            : Task.CompletedTask;
+    private Task SetPcVisibleSensors(int count) => SavePrefs(_prefs with { PcVisibleSensors = NormalizeVisibleSensors(count, 6) });
+    private Task SetHomeVisibleSensors(int count) => SavePrefs(_prefs with { HomeVisibleSensors = NormalizeVisibleSensors(count, 6) });
+    private Task SetHomeVisibleDevices(int count) => SavePrefs(_prefs with { HomeVisibleDevices = NormalizeVisibleDevices(count) });
+    private Task SetCoreVisibleSensors(int count) => SavePrefs(_prefs with { CoreVisibleSensors = NormalizeVisibleSensors(count, 4) });
 
     private static string[] ToggleIn(List<string> list, string id, bool wanted)
     {
@@ -2244,8 +2308,8 @@
         SavePrefs(_prefs with { NotificationPopups = string.IsNullOrWhiteSpace(mode) ? "Warning" : mode });
 
     private Task ResetHome() => SavePrefs(_prefs with { Devices = null, Sensors = null });
-    private Task ResetPc() => SavePrefs(_prefs with { PcSensors = null, PcFacts = null });
-    private Task ResetCore() => SavePrefs(_prefs with { CoreSensors = null, CoreServices = null, CoreFacts = null });
+    private Task ResetPc() => SavePrefs(_prefs with { PcSensors = null });
+    private Task ResetCore() => SavePrefs(_prefs with { CoreSensors = null });
 
     private async Task SavePrefs(KioskPrefs next)
     {
@@ -2324,33 +2388,6 @@
         ServiceId.Web => "🌐",
         _ => "⚙️"
     };
-
-    private static IReadOnlyList<FactTile> SystemFacts(SourceView? source)
-    {
-        if (source is null) return [];
-        List<FactTile> result = [];
-        foreach ((string key, string label, string icon) in SystemFields)
-        {
-            SourceFact? fact = source.Facts.FirstOrDefault(entry => entry.Key == key);
-            if (fact is { Value.Length: > 0 }) result.Add(new(key, label, fact.Value, icon));
-        }
-        foreach (SourceFact fact in source.Facts)
-        {
-            if (fact.Key.StartsWith(DiskPrefix, StringComparison.Ordinal) && fact.Value.Length > 0)
-                result.Add(new(fact.Key, $"Disk {fact.Key[DiskPrefix.Length..]}", fact.Value, "disk"));
-        }
-        return result;
-    }
-
-    private IReadOnlyList<FactTile> RaspberryFacts(SourceView? raspberry)
-    {
-        List<FactTile> result = [.. SystemFacts(raspberry)];
-        string location = State.HostInfo(RaspberryInfo.Location);
-        if (location != "-") result.Add(new("location", "Location", location, "pin"));
-        string publicIp = State.HostInfo(RaspberryInfo.PublicIp);
-        if (publicIp != "-") result.Add(new("public-ip", "Public IP", publicIp, "globe"));
-        return result;
-    }
 
     private static string EntryKey(NotificationEntry entry) =>
         $"{entry.Id}|{entry.Version}|{entry.Timestamp.UtcTicks}|{entry.Source}|{entry.Message}";
@@ -2446,25 +2483,24 @@
             "gpu" => !isTemp && !isPower && (id is "pc_gpu" or "gpu" || name == "gpu"),
             "gpu_temp" => isTemp && (id.Contains("gpu") || name.Contains("gpu")),
             "gpu_power" => isPower && (id.Contains("gpu") || name.Contains("gpu")),
-            "ram" => id.Contains("ram") || name == "ram" || name == "memory",
+            "vram" => id.Contains("vram") || name == "vram",
+            "ram" => !id.Contains("vram") && name != "vram" && (id.Contains("ram") || name == "ram" || name == "memory"),
             "disk" => id.Contains("disk") || name == "disk",
             _ => false
         };
     }
 
-    private static bool IsRightPaneResourceSensor(SensorView sensor) =>
-        MatchesPcKind(sensor, "ram") || MatchesPcKind(sensor, "disk");
-
-    private string? PowerBadgeFor(SensorView sensor)
+    private string? SensorNoteFor(SensorView sensor, SourceView? computer)
     {
-        SensorView? power = MatchesPcKind(sensor, "gpu")
-            ? FindPcSensor("gpu_power")
-            : MatchesPcKind(sensor, "cpu")
-                ? FindPcSensor("cpu_power")
-                : null;
-        return power is { Available: true, Reading: >= 1 }
-            ? $"{Math.Round(power.Reading.Value):0}W"
-            : null;
+        if (MatchesPcKind(sensor, "gpu"))
+            return FindPcSensor("gpu_power") is { Available: true, Reading: >= 1 } gp ? $"{Math.Round(gp.Reading.Value):0}W" : null;
+        if (MatchesPcKind(sensor, "cpu"))
+            return FindPcSensor("cpu_power") is { Available: true, Reading: >= 1 } cp ? $"{Math.Round(cp.Reading.Value):0}W" : null;
+        if (MatchesPcKind(sensor, "ram"))
+            return ReadFact(computer, "memory");
+        if (MatchesPcKind(sensor, "vram"))
+            return ReadFact(computer, "vram");
+        return null;
     }
 
     private static HardwareIcon? HardwareIconFor(SensorView sensor)
@@ -2482,11 +2518,27 @@
         if (isTemp && (id.Contains("cpu") || name.Contains("cpu"))) return new("thermo", "hw-cpu-temp");
         if (isTemp) return new("thermo", "hw-cpu-temp");
         if (isPower) return new("zap", "hw-power");
+        if (id.Contains("vram") || name == "vram") return new("gpu", "hw-gpu");
         if (id.Contains("gpu") || name.Contains("gpu")) return new("gpu", "hw-gpu");
         if (id.Contains("cpu") || name.Contains("cpu")) return new("cpu", "hw-cpu");
         if (id.Contains("ram") || name == "ram" || name == "memory") return new("ram", "hw-ram");
         if (id.Contains("disk") || name == "disk") return new("disk", "hw-disk");
         return null;
+    }
+
+    private void ToggleProcSort(ProcSort sort) =>
+        _procSort = _procSort == sort ? ProcSort.None : sort;
+
+    private IReadOnlyList<ProcTile> SortedPcProcesses(SourceView? computer)
+    {
+        IReadOnlyList<ProcTile> raw = PcTopProcesses(computer);
+        return _procSort switch
+        {
+            ProcSort.Cpu => [.. raw.OrderByDescending(p => p.CpuPercent).ThenByDescending(p => p.RamMb)],
+            ProcSort.Gpu => [.. raw.OrderByDescending(p => p.GpuPercent).ThenByDescending(p => p.CpuPercent)],
+            ProcSort.Ram => [.. raw.OrderByDescending(p => p.RamMb).ThenByDescending(p => p.CpuPercent)],
+            _ => raw
+        };
     }
 
     private static IReadOnlyList<ProcTile> PcTopProcesses(SourceView? computer)
@@ -2502,31 +2554,142 @@
             string name = parts[0].Trim();
             if (name.Length == 0) continue;
             double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double cpu);
-            int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ramMb);
-            result.Add(new ProcTile(name, Math.Clamp(cpu, 0, 100), Math.Max(0, ramMb)));
+            double gpu = 0;
+            int ramMb = 0;
+            if (parts.Length >= 4)
+            {
+                double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out gpu);
+                int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out ramMb);
+            }
+            else
+            {
+                int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out ramMb);
+            }
+            result.Add(new ProcTile(name, Math.Clamp(cpu, 0, 100), Math.Clamp(gpu, 0, 100), Math.Max(0, ramMb)));
         }
         return result;
+    }
+
+    private static string PiHostTitle(SourceView? raspberry) =>
+        ReadFact(raspberry, "name") is { Length: > 0 } host ? host : "Raspberry Pi";
+
+    private static string? ShortOsName(string? os)
+    {
+        if (string.IsNullOrWhiteSpace(os)) return null;
+        string trimmed = os.Trim();
+        int paren = trimmed.IndexOf('(');
+        if (paren > 0) trimmed = trimmed[..paren].Trim();
+        return trimmed.Replace("GNU/Linux", "", StringComparison.OrdinalIgnoreCase).Trim();
+    }
+
+    private async Task OpenServiceLogsAsync(ServiceId? initial = null)
+    {
+        _logsTab = initial ?? _latestServiceLog?.Service ?? ServiceId.Kernel;
+        _logsModalOpen = true;
+        await LoadServiceLogsAsync(_logsTab);
+    }
+
+    private Task SelectServiceLogsTabAsync(ServiceId service)
+    {
+        _logsTab = service;
+        return LoadServiceLogsAsync(service);
+    }
+
+    private async Task LoadServiceLogsAsync(ServiceId service)
+    {
+        if (_logsBusy) return;
+        _logsBusy = true;
+        try
+        {
+            string raw = await State.Journal(service, 50);
+            _activeServiceLogs = ParseServiceLogs(service, raw);
+            if (_activeServiceLogs.Count > 0 && (_latestServiceLog is null || (_activeServiceLogs[0].At ?? DateTimeOffset.MinValue) >= (_latestServiceLog.At ?? DateTimeOffset.MinValue)))
+                _latestServiceLog = _activeServiceLogs[0];
+        }
+        finally
+        {
+            _logsBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RefreshCoreLogSummaryAsync()
+    {
+        if (!State.Online) return;
+        _lastServiceLogFetch = DateTimeOffset.UtcNow;
+        try
+        {
+            Task<(ServiceId Service, string Text)>[] tasks =
+                [.. AllCoreServices.Select(async svc => (svc, await State.Journal(svc, 10)))];
+            var results = await Task.WhenAll(tasks);
+
+            ServiceLogLine? newest = null;
+            foreach ((ServiceId svc, string text) in results)
+            {
+                ServiceLogLine? first = ParseServiceLogs(svc, text).FirstOrDefault();
+                if (first is null) continue;
+                if (newest is null || (first.At ?? DateTimeOffset.MinValue) > (newest.At ?? DateTimeOffset.MinValue))
+                    newest = first;
+            }
+            if (newest is not null)
+            {
+                _latestServiceLog = newest;
+                StateHasChanged();
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static IReadOnlyList<ServiceLogLine> ParseServiceLogs(ServiceId service, string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || raw.Equals("No journal entries", StringComparison.OrdinalIgnoreCase))
+            return [];
+
+        List<ServiceLogLine> lines = [];
+        foreach (string entry in raw.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (entry.StartsWith("Cortana is offline", StringComparison.OrdinalIgnoreCase)
+                || entry.StartsWith("Could not read", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            DateTimeOffset? at = null;
+            string timeText = "";
+            string body = entry;
+
+            int firstSpace = entry.IndexOf(' ');
+            if (firstSpace > 10 && DateTimeOffset.TryParse(entry[..firstSpace], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset parsed))
+            {
+                at = parsed;
+                timeText = parsed.ToLocalTime().ToString("HH:mm");
+                body = entry[(firstSpace + 1)..].TrimStart();
+            }
+
+            // Strip "<host> <process>[<pid>]: " prefix from systemd short-iso output
+            int colonSpace = body.IndexOf(": ", StringComparison.Ordinal);
+            if (colonSpace > 0 && colonSpace < 64 && (body[..colonSpace].Contains('[') || body[..colonSpace].Contains(' ')))
+                body = body[(colonSpace + 2)..].TrimStart();
+
+            if (body.StartsWith("info: ", StringComparison.OrdinalIgnoreCase))
+                body = body[6..].TrimStart();
+
+            bool isError = body.Contains("fail:", StringComparison.OrdinalIgnoreCase)
+                || body.Contains("error", StringComparison.OrdinalIgnoreCase)
+                || body.Contains("exception", StringComparison.OrdinalIgnoreCase)
+                || body.Contains("failed", StringComparison.OrdinalIgnoreCase);
+            bool isWarning = !isError && (body.Contains("warn:", StringComparison.OrdinalIgnoreCase)
+                || body.Contains("warning", StringComparison.OrdinalIgnoreCase)
+                || body.Contains("stopped", StringComparison.OrdinalIgnoreCase));
+
+            lines.Add(new ServiceLogLine(service, at, timeText, body, isError, isWarning));
+        }
+        return lines;
     }
 
     private static string FormatProcRam(int ramMb) => ramMb >= 1024
         ? $"{ramMb / 1024.0:0.0} GB"
         : $"{ramMb} MB";
-
-    private static string ResourceFillClass(double pct) =>
-        pct >= 90 ? "metric-hot" : pct >= 80 ? "metric-warm" : "";
-
-    private static string? ActivitySubtitle(bool online, DesktopActivity? activity, NowPlaying? playing)
-    {
-        if (!online) return null;
-        if (playing is { Title.Length: > 0 } track)
-        {
-            string icon = track.Paused ? "⏸" : "♪";
-            return track.Artist is { Length: > 0 } artist && activity?.Category is ActivityCategory.Media or ActivityCategory.Idle
-                ? $"{icon} {track.Title} · {artist}"
-                : $"{icon} {track.Title}";
-        }
-        return activity?.Subject is { Length: > 0 } subject ? subject : null;
-    }
 
     private bool IsErrorMessage => LooksLikeError(Message);
 

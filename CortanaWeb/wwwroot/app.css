@@ -1490,17 +1490,14 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-status-dot.is-bad { background: var(--bad); }
 
 .kiosk-clock time {
-    font-size: 1.38rem;
+    display: inline-flex;
+    align-items: center;
+    height: 1.7rem;
+    font-size: 1.36rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
     line-height: 1;
-}
-
-.kiosk-clock span {
-    font-size: 0.78rem;
-    color: var(--text-muted);
-    white-space: nowrap;
 }
 
 .kiosk-switcher {
@@ -1539,8 +1536,9 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-bar-pill {
     display: inline-flex;
     align-items: center;
-    padding: 0.24rem 0.62rem;
-    margin-left: 0.1rem;
+    height: 1.7rem;
+    padding: 0 0.62rem;
+    margin: 0 0 0 0.05rem;
     border-radius: 999px;
     border: 1px solid var(--border);
     background: var(--bg-raised);
@@ -1550,7 +1548,7 @@ html.kiosk-touch * { cursor: none !important; }
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    line-height: 1.15;
+    line-height: 1;
 }
 
 .kiosk-ambient-pill {
@@ -1699,6 +1697,7 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-scroll {
     flex: 1 1 0;
     min-height: 0;
+    container-type: size;
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
@@ -1726,9 +1725,27 @@ html.kiosk-touch * { cursor: none !important; }
     gap: 0.55rem;
 }
 
-.kiosk-sensor-grid-fill {
-    height: 100%;
-    grid-auto-rows: 1fr;
+.kiosk-grid-rows-1 {
+    grid-auto-rows: 100cqh;
+}
+
+.kiosk-grid-rows-2 {
+    grid-auto-rows: calc((100cqh - 0.55rem) / 2);
+}
+
+.kiosk-grid-rows-3 {
+    grid-auto-rows: calc((100cqh - 1.1rem) / 3);
+}
+
+.kiosk-grid-rows-1 .kiosk-sensor-value,
+.kiosk-grid-rows-2 .kiosk-sensor-value {
+    font-size: 1.72rem;
+}
+
+.kiosk-grid-rows-1 .kiosk-sensor-orb,
+.kiosk-grid-rows-2 .kiosk-sensor-orb {
+    width: 3.15rem;
+    height: 3.15rem;
 }
 
 .kiosk-sensor {
@@ -1738,8 +1755,8 @@ html.kiosk-touch * { cursor: none !important; }
     flex-direction: column;
     justify-content: center;
     gap: 0.5rem;
-    min-height: 5.5rem;
-    padding: 0.75rem 0.8rem;
+    min-height: 0;
+    padding: 0.65rem 0.8rem;
     background: var(--bg-raised);
     border: 1px solid var(--border);
     border-radius: 20px;
@@ -1750,27 +1767,26 @@ html.kiosk-touch * { cursor: none !important; }
     transition: border-color 0.15s ease, background 0.15s ease, transform 0.08s ease;
 }
 
-.kiosk-sensor-badge {
-    position: absolute;
-    top: 0.55rem;
-    right: 0.65rem;
-    padding: 0.1rem 0.38rem;
-    border-radius: 999px;
-    background: rgba(251, 191, 36, 0.14);
-    color: #fbbf24;
-    font-size: 0.66rem;
-    font-weight: 700;
+.kiosk-sensor-meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.kiosk-sensor-note {
+    flex: 0 0 auto;
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--text-muted);
     font-variant-numeric: tabular-nums;
-    line-height: 1.2;
+    white-space: nowrap;
 }
 
-.kiosk-pc-grid-four .kiosk-sensor-value {
-    font-size: 1.72rem;
-}
-
-.kiosk-pc-grid-four .kiosk-sensor-orb {
-    width: 3.15rem;
-    height: 3.15rem;
+.kiosk-sensor-note.is-power {
+    color: #fbbf24;
+    font-weight: 700;
 }
 
 /* Coloured hardware SVG icons & meters */
@@ -2003,25 +2019,19 @@ html.kiosk-touch * { cursor: none !important; }
     gap: 0.55rem;
 }
 
-.kiosk-device-grid-few,
-.kiosk-device-grid-four {
-    height: 100%;
-    grid-auto-rows: 1fr;
+.kiosk-dev-layout-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: calc((100cqh - 0.55rem) / 2);
 }
 
-.kiosk-device-grid-six {
+.kiosk-dev-layout-6 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    height: 100%;
-    grid-auto-rows: 1fr;
-}
-
-.kiosk-device-grid-many {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: calc((100cqh - 0.55rem) / 2);
 }
 
 .quick.kiosk-device {
     justify-content: center;
-    min-height: 5.4rem;
+    min-height: 0;
     padding: 0.55rem 0.4rem;
     gap: 0.35rem;
     border-radius: 20px;
@@ -2684,12 +2694,13 @@ html.kiosk-touch * { cursor: none !important; }
 
 .kiosk-pc-host-main {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 0.45rem;
     min-width: 0;
 }
 
 .kiosk-pc-host-dot {
+    align-self: center;
     width: 0.48rem;
     height: 0.48rem;
     border-radius: 50%;
@@ -2705,6 +2716,7 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-pc-host-main strong {
     font-size: 0.88rem;
     font-weight: 700;
+    line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2712,6 +2724,7 @@ html.kiosk-touch * { cursor: none !important; }
 
 .kiosk-pc-host-os {
     font-size: 0.74rem;
+    line-height: 1.2;
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
@@ -2758,40 +2771,69 @@ html.kiosk-touch * { cursor: none !important; }
     min-height: 0;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 0.45rem;
-    padding: 0.65rem 0.78rem;
+    gap: 0.42rem;
+    padding: 0.58rem 0.75rem;
     background: var(--bg-raised);
     border: 1px solid var(--border);
     border-radius: 20px;
     overflow: hidden;
 }
 
-.kiosk-procs-list {
+.kiosk-mem-stack {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.34rem;
+}
+
+.kiosk-res-static { cursor: default; }
+
+.kiosk-procs-section {
     flex: 1 1 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    justify-content: space-evenly;
-    gap: 0.35rem;
-    padding-top: 0.4rem;
+    gap: 0.34rem;
+    padding-top: 0.38rem;
     border-top: 1px solid rgba(138, 164, 192, 0.14);
 }
 
 .kiosk-procs-head {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.4rem;
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+}
+
+.kiosk-proc-sorts {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.kiosk-sort-chip {
+    padding: 0.16rem 0.48rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(11, 21, 34, 0.55);
     color: var(--text-dim);
+    font: inherit;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.kiosk-sort-chip.is-active {
+    background: rgba(81, 209, 246, 0.16);
+    border-color: rgba(81, 209, 246, 0.55);
+    color: var(--accent-strong);
 }
 
 .kiosk-disk-chip {
-    padding: 0.12rem 0.45rem;
+    padding: 0.16rem 0.48rem;
     border-radius: 999px;
     border: 1px solid var(--border);
     background: rgba(96, 165, 250, 0.1);
@@ -2799,28 +2841,39 @@ html.kiosk-touch * { cursor: none !important; }
     font: inherit;
     font-size: 0.66rem;
     font-weight: 600;
-    letter-spacing: 0;
-    text-transform: none;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
 }
 
-.kiosk-proc-row {
+.kiosk-procs-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
     display: flex;
     flex-direction: column;
-    gap: 0.24rem;
+    gap: 0.22rem;
+    padding-right: 0.15rem;
 }
 
-.kiosk-proc-top {
+.kiosk-proc-row {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     gap: 0.42rem;
+    padding: 0.24rem 0.35rem;
+    border-radius: 10px;
+    background: rgba(11, 21, 34, 0.42);
     min-width: 0;
 }
 
 .kiosk-proc-dot {
-    width: 0.42rem;
-    height: 0.42rem;
+    width: 0.4rem;
+    height: 0.4rem;
     border-radius: 50%;
     background: var(--accent);
     flex-shrink: 0;
@@ -2832,7 +2885,7 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-proc-name {
     flex: 1 1 auto;
     min-width: 0;
-    font-size: 0.82rem;
+    font-size: 0.79rem;
     font-weight: 600;
     color: var(--text);
     white-space: nowrap;
@@ -2840,35 +2893,71 @@ html.kiosk-touch * { cursor: none !important; }
     text-overflow: ellipsis;
 }
 
+.kiosk-proc-gpu {
+    flex: 0 0 auto;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: #c4b5fd;
+    font-variant-numeric: tabular-nums;
+}
+
 .kiosk-proc-ram {
     flex: 0 0 auto;
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
 
 .kiosk-proc-cpu {
     flex: 0 0 auto;
-    min-width: 2.9rem;
+    min-width: 2.75rem;
     text-align: right;
-    font-size: 0.82rem;
+    font-size: 0.79rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     color: var(--text);
 }
 
 .kiosk-proc-cpu span {
-    font-size: 0.68rem;
+    font-size: 0.66rem;
     font-weight: 500;
     color: var(--text-muted);
-    margin-left: 0.06rem;
+    margin-left: 0.05rem;
 }
 
-.kiosk-proc-meter {
-    height: 0.24rem;
+.kiosk-proc-gpu.is-primary { color: #d8b4fe; font-weight: 700; }
+.kiosk-proc-ram.is-primary { color: #34d399; font-weight: 700; }
+.kiosk-proc-cpu.is-primary { color: var(--accent-strong); }
+
+/* Core Right Deck */
+.kiosk-core-deck {
+    gap: 0.55rem;
 }
 
-/* Home Inbox Dock */
+.kiosk-core-services {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+.kiosk-core-actions {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+}
+
+.quick.kiosk-pc-action.kiosk-cmd-warn .kiosk-pc-action-orb {
+    background: rgba(216, 164, 92, 0.18);
+    color: #d8a45c;
+}
+
+.kiosk-log-msg {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    line-height: 1.38;
+}
+
+/* Home Inbox & Core Logs Dock */
 .kiosk-home-inbox.is-clear {
     border-color: rgba(79, 214, 232, 0.28);
 }
@@ -3577,6 +3666,8 @@ html.kiosk-touch * { cursor: none !important; }
     .kiosk-viewport { overflow-x: hidden; overflow-y: visible; }
     .kiosk-slide { grid-template-columns: minmax(0, 1fr); }
     .kiosk-controls-pane { order: -1; }
-    .kiosk-scroll { overflow: visible; }
+    .kiosk-scroll { overflow: visible; container-type: normal; }
+    .kiosk-grid-rows-1, .kiosk-grid-rows-2, .kiosk-grid-rows-3,
+    .kiosk-dev-layout-4, .kiosk-dev-layout-6 { grid-auto-rows: minmax(5.4rem, auto); }
     .kiosk-alert-overlay { position: fixed; top: 0.65rem; }
 }

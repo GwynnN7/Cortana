@@ -57,11 +57,12 @@ internal static class Agent
 			try
 			{
 				MachineSample sample = MachineMetrics.Collect();
-				SourceHello hello = await Hello(sample);
+				(double UsedGb, double TotalGb)? vram = MachineMetrics.Vram();
+				SourceHello hello = await Hello(sample, vram);
 				using var deadline = new CancellationTokenSource(ConnectTimeout);
 				await socket.ConnectAsync(endpoint, deadline.Token);
 				peer.Send(JsonSerializer.Serialize(hello, CortanaEnvironment.WireJson));
-				peer.Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, Readings(sample)), CortanaEnvironment.WireJson));
+				peer.Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, Readings(sample, vram)), CortanaEnvironment.WireJson));
 			}
 			catch
 			{
@@ -155,7 +156,7 @@ internal static class Agent
 		});
 	}
 
-	private static async Task<SourceHello> Hello(MachineSample sample)
+	private static async Task<SourceHello> Hello(MachineSample sample, (double UsedGb, double TotalGb)? vram)
 	{
 		Task<IReadOnlyList<string>> media = MediaControl.Local.Capabilities();
 		Task<IReadOnlyList<string>> audio = AudioControl.Local.Capabilities();
@@ -173,13 +174,22 @@ internal static class Agent
 		_lastAudio = await audioState;
 		_lastKeepAwake = await keepAwakeState;
 
+		List<string> inputs = ["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked", "gaming", "fullscreen", SensorIds.DesktopConnected];
+		if (vram is { TotalGb: > 0 }) inputs.Add("vram");
+
 		return new SourceHello(Wire.Hello, Wire.Magic, Wire.Version, SourceIds.Computer, SourceKind.Computer,
-			[DeviceIds.Computer], ["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked", "gaming", "fullscreen", SensorIds.DesktopConnected],
-			Facts(sample, _lastAudio, _lastKeepAwake, ProcessMonitor.FormatTopProcesses(), ProcessMonitor.FormatNetworkRates()), capabilities);
+			[DeviceIds.Computer], inputs,
+			Facts(sample, _lastAudio, _lastKeepAwake, ProcessMonitor.FormatTopProcesses(), MachineMetrics.NetworkRates(), vram), capabilities);
 	}
 
 	/// The slow things that describe this machine rather than measure it
-	private static Dictionary<string, string> Facts(MachineSample sample, AudioSnapshot? audio, bool? keepAwake, string? topProcs = null, (string Down, string Up)? net = null)
+	private static Dictionary<string, string> Facts(
+		MachineSample sample,
+		AudioSnapshot? audio,
+		bool? keepAwake,
+		string? topProcs = null,
+		(string Down, string Up)? net = null,
+		(double UsedGb, double TotalGb)? vram = null)
 	{
 		var facts = new Dictionary<string, string>(
 		[
@@ -201,6 +211,11 @@ internal static class Agent
 		{
 			facts["net_down"] = n.Down;
 			facts["net_up"] = n.Up;
+		}
+		if (vram is { TotalGb: > 0 } v)
+		{
+			facts["vram"] = $"{v.UsedGb:F1}/{v.TotalGb:F1} GB";
+			facts["vram_pct"] = Math.Clamp(Math.Round(v.UsedGb / v.TotalGb * 100, 1), 0, 100).ToString("0.0", CultureInfo.InvariantCulture);
 		}
 		return facts;
 	}
@@ -235,18 +250,24 @@ internal static class Agent
 		}
 	}
 
-	private static Dictionary<string, double> Readings(MachineSample sample) => new()
+	private static Dictionary<string, double> Readings(MachineSample sample, (double UsedGb, double TotalGb)? vram)
 	{
-		[SensorIds.DesktopConnected] = 1,
-		["cpu"] = Math.Round(sample.CpuLoad, 1),
-		["cpu_temp"] = Math.Round(sample.CpuTemp, 1),
-		["cpu_power"] = Math.Round(sample.CpuPower, 1),
-		["gpu"] = Math.Round(sample.GpuLoad, 1),
-		["gpu_temp"] = Math.Round(sample.GpuTemp, 1),
-		["gpu_power"] = Math.Round(sample.GpuPower, 1),
-		["ram"] = sample.MemoryTotal > 0 ? Math.Round(sample.MemoryUsed / sample.MemoryTotal * 100, 1) : 0,
-		["disk"] = sample.DiskTotal > 0 ? Math.Round(sample.DiskUsed / sample.DiskTotal * 100, 1) : 0
-	};
+		var readings = new Dictionary<string, double>
+		{
+			[SensorIds.DesktopConnected] = 1,
+			["cpu"] = Math.Round(sample.CpuLoad, 1),
+			["cpu_temp"] = Math.Round(sample.CpuTemp, 1),
+			["cpu_power"] = Math.Round(sample.CpuPower, 1),
+			["gpu"] = Math.Round(sample.GpuLoad, 1),
+			["gpu_temp"] = Math.Round(sample.GpuTemp, 1),
+			["gpu_power"] = Math.Round(sample.GpuPower, 1),
+			["ram"] = sample.MemoryTotal > 0 ? Math.Round(sample.MemoryUsed / sample.MemoryTotal * 100, 1) : 0,
+			["disk"] = sample.DiskTotal > 0 ? Math.Round(sample.DiskUsed / sample.DiskTotal * 100, 1) : 0
+		};
+		if (vram is { TotalGb: > 0 } v)
+			readings["vram"] = Math.Clamp(Math.Round(v.UsedGb / v.TotalGb * 100, 1), 0, 100);
+		return readings;
+	}
 
 	private static void Report(DesktopActivity activity)
 	{
@@ -296,14 +317,15 @@ internal static class Agent
 				}
 				if (peer is null) continue;
 
-				Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, Readings(sample)), CortanaEnvironment.WireJson), peer);
+				(double UsedGb, double TotalGb)? vram = MachineMetrics.Vram();
+				Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, Readings(sample, vram)), CortanaEnvironment.WireJson), peer);
 				// Old Kernels read v1 facts as doubles. Initial hello facts still work there.
 				if (typedFacts)
 				{
 					AudioSnapshot? audio = await AudioControl.Local.ReadSnapshot();
 					bool? keepAwake = await KeepAwake.IsEnabled();
 					string topProcs = ProcessMonitor.FormatTopProcesses();
-					(string Down, string Up)? net = ProcessMonitor.FormatNetworkRates();
+					(string Down, string Up)? net = MachineMetrics.NetworkRates();
 					bool dueFullFacts = DateTimeOffset.UtcNow - lastFullFacts >= FactsInterval;
 					_lastAudio = audio;
 					_lastKeepAwake = keepAwake;
@@ -311,7 +333,7 @@ internal static class Agent
 					if (dueFullFacts)
 					{
 						lastFullFacts = DateTimeOffset.UtcNow;
-						Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, Facts(sample, audio, keepAwake, topProcs, net)), CortanaEnvironment.WireJson), peer);
+						Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, Facts(sample, audio, keepAwake, topProcs, net, vram)), CortanaEnvironment.WireJson), peer);
 					}
 					else
 					{
@@ -328,6 +350,11 @@ internal static class Agent
 						{
 							liveFacts["net_down"] = n.Down;
 							liveFacts["net_up"] = n.Up;
+						}
+						if (vram is { TotalGb: > 0 } v)
+						{
+							liveFacts["vram"] = $"{v.UsedGb:F1}/{v.TotalGb:F1} GB";
+							liveFacts["vram_pct"] = Math.Clamp(Math.Round(v.UsedGb / v.TotalGb * 100, 1), 0, 100).ToString("0.0", CultureInfo.InvariantCulture);
 						}
 						if (liveFacts.Count > 0)
 							Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, liveFacts), CortanaEnvironment.WireJson), peer);

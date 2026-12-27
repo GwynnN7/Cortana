@@ -68,7 +68,7 @@ export function attachSwipe(viewportEl, trackEl, dotNetRef, tabCount) {
 
     function hasVerticalOverflow(target) {
         if (!(target instanceof Element)) return false;
-        const scroller = target.closest('.kiosk-scroll');
+        const scroller = target.closest('.kiosk-scroll, .kiosk-procs-scroll');
         return !!scroller && scroller.scrollHeight > scroller.clientHeight + 2;
     }
 

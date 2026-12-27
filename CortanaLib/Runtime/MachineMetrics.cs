@@ -12,6 +12,88 @@ public static class MachineMetrics
 
 	private static (ulong Idle, ulong Total) _previous;
 	private static (long Ticks, double Microjoules) _energy;
+	private static readonly Lock NetGate = new();
+	private static (long Ticks, ulong Rx, ulong Tx) _prevNet;
+
+	public static (double UsedGb, double TotalGb)? Vram()
+	{
+		if (!OperatingSystem.IsLinux()) return null;
+
+		try
+		{
+			double usedBytes = 0;
+			double totalBytes = 0;
+
+			foreach (string card in Directory.EnumerateDirectories("/sys/class/drm", "card?"))
+			{
+				string device = Path.Combine(card, "device");
+				if (ReadNumber(Path.Combine(device, "mem_info_vram_total")) is not { } total || total <= 0) continue;
+				double used = ReadNumber(Path.Combine(device, "mem_info_vram_used")) ?? 0;
+				totalBytes += total;
+				usedBytes += Math.Clamp(used, 0, total);
+			}
+
+			if (totalBytes <= 0) return null;
+			const double gb = 1024d * 1024 * 1024;
+			return (usedBytes / gb, totalBytes / gb);
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	public static (string Down, string Up)? NetworkRates()
+	{
+		if (!OperatingSystem.IsLinux()) return null;
+
+		try
+		{
+			ulong rx = 0;
+			ulong tx = 0;
+			foreach (string line in File.ReadLines("/proc/net/dev").Skip(2))
+			{
+				int colon = line.IndexOf(':');
+				if (colon <= 0) continue;
+				string iface = line[..colon].Trim();
+				if (iface == "lo" || iface.StartsWith("docker", StringComparison.Ordinal)
+					|| iface.StartsWith("veth", StringComparison.Ordinal)
+					|| iface.StartsWith("br-", StringComparison.Ordinal))
+					continue;
+
+				string[] cols = line[(colon + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+				if (cols.Length < 10) continue;
+				if (ulong.TryParse(cols[0], NumberStyles.None, CultureInfo.InvariantCulture, out ulong r)) rx += r;
+				if (ulong.TryParse(cols[8], NumberStyles.None, CultureInfo.InvariantCulture, out ulong t)) tx += t;
+			}
+
+			long nowTicks = Environment.TickCount64;
+			lock (NetGate)
+			{
+				var prev = _prevNet;
+				_prevNet = (nowTicks, rx, tx);
+				if (prev.Ticks == 0 || nowTicks <= prev.Ticks) return ("0K/s", "0K/s");
+
+				double seconds = (nowTicks - prev.Ticks) / 1000.0;
+				double down = rx >= prev.Rx ? (rx - prev.Rx) / seconds : 0;
+				double up = tx >= prev.Tx ? (tx - prev.Tx) / seconds : 0;
+				return (FormatRate(down), FormatRate(up));
+			}
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	public static string FormatRate(double bytesPerSec) => bytesPerSec switch
+	{
+		>= 1024 * 1024 * 10 => $"{bytesPerSec / (1024 * 1024):0}M/s",
+		>= 1024 * 1024 => $"{bytesPerSec / (1024 * 1024):0.0}M/s",
+		>= 1024 * 10 => $"{bytesPerSec / 1024:0}K/s",
+		>= 1024 => $"{bytesPerSec / 1024:0.0}K/s",
+		_ => "0K/s"
+	};
 
 	public static MachineSample Collect()
 	{

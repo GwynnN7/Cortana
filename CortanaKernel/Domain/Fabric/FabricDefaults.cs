@@ -12,7 +12,7 @@ public static class FabricDefaults
 			[SensorIds.Motion, SensorIds.Light, SensorIds.Temperature, SensorIds.Humidity, SensorIds.Co2, SensorIds.Tvoc, "air_temperature"]),
 		new(SourceIds.Kernel, SourceKind.Host, [], [SensorIds.Night, SensorIds.Sleep]),
 		new(SourceIds.Computer, SourceKind.Computer, [],
-			["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked", "gaming", "fullscreen"])
+			["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "vram", "disk", "at_desk", "locked", "gaming", "fullscreen"])
 	];
 
 	public static readonly Registrations Registered = new(
@@ -37,6 +37,7 @@ public static class FabricDefaults
 		new VirtualSensor("pc_gpu_temp", "GPU Temp", SourceIds.Computer, "gpu_temp", "°C", ReadingKind.Number, "🔥", "🌡", Min: 30, Max: 100),
 		new VirtualSensor("pc_gpu_power", "GPU Power", SourceIds.Computer, "gpu_power", " W", ReadingKind.Number, "⚡", "🔌", Min: 0, Max: 180),
 		new VirtualSensor("pc_ram", "RAM", SourceIds.Computer, "ram", " %", ReadingKind.Number, "🔥", "🧠", Min: 0, Max: 100),
+		new VirtualSensor("pc_vram", "VRAM", SourceIds.Computer, "vram", " %", ReadingKind.Number, "🔥", "🎮", Min: 0, Max: 100),
 		new VirtualSensor("pi_cpu", "CPU", SourceIds.Raspberry, "cpu", " %", ReadingKind.Number, "🔥", "🍓", Min: 0, Max: 100),
 		new VirtualSensor("pi_cpu_temp", "CPU Temp", SourceIds.Raspberry, "cpu_temp", "°C", ReadingKind.Number, "🔥", "🌡", Min: 25, Max: 100),
 		new VirtualSensor("pi_ram", "RAM", SourceIds.Raspberry, "ram", " %", ReadingKind.Number, "🔥", "🧠", Min: 0, Max: 100),
