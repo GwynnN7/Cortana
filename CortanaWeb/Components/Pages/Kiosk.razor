@@ -158,7 +158,7 @@
         <div class="kiosk-track" @ref="_track">
             @{
                 SourceView? computer = State.Source(SourceIds.Computer);
-                IReadOnlyList<SensorView> pcSensors = VisiblePcSensors;
+                IReadOnlyList<SensorView> pcSensors = VisiblePcComputeSensors;
                 IReadOnlyList<FactTile> pcFacts = VisiblePcFacts;
                 int pcTileCount = pcSensors.Count + pcFacts.Count;
                 DesktopLinkView? desktop = computer?.Desktop;
@@ -170,8 +170,10 @@
                 int? pcVolume = PcVolume(computer);
                 bool pcMuted = PcMuted(computer);
                 bool pcMicMuted = PcMicMuted(computer);
-                IReadOnlyList<DeviceView> pinnedDevices = VisiblePcPinnedDevices;
                 DeviceView? pcDevice = ComputerDevice;
+                SensorView? pcRam = FindPcSensor("ram");
+                SensorView? pcDisk = FindPcSensor("disk");
+                IReadOnlyList<DiskUsage> pcDrives = PcDrives(computer);
 
                 IReadOnlyList<SensorView> piSensors = VisibleCoreSensors;
                 IReadOnlyList<ServiceId> services = VisibleCoreServices;
@@ -180,14 +182,14 @@
             }
 
             <div class="kiosk-slide" aria-hidden="@(_view != KioskView.Pc)" inert="@(_view != KioskView.Pc)">
-                <section class="kiosk-pane kiosk-sensors-pane" aria-label="PC status and sensors">
+                <section class="kiosk-pane kiosk-sensors-pane" aria-label="PC compute monitor">
                     <div class="kiosk-scroll">
                         @if (pcTileCount > 0)
                         {
-                            <div class="kiosk-sensor-grid @(pcTileCount <= 6 ? "kiosk-sensor-grid-fill" : "")">
+                            <div class="kiosk-sensor-grid @(pcTileCount <= 4 ? "kiosk-sensor-grid-fill kiosk-pc-grid-four" : pcTileCount <= 6 ? "kiosk-sensor-grid-fill" : "")">
                                 @foreach (SensorView view in pcSensors)
                                 {
-                                    @RenderSensorTile(view)
+                                    @RenderSensorTile(view, PowerBadgeFor(view))
                                 }
                                 @foreach (FactTile fact in pcFacts)
                                 {
@@ -207,142 +209,119 @@
                         }
                     </div>
 
-                    @RenderPcSessionDock(pcOnline, pcActivity, pcDevice)
+                    @RenderPcActivityTracker(pcOnline, pcActivity, playing, hasAudio, pcVolume, pcMuted, pcMicMuted, pcDevice)
                 </section>
 
-                <section class="kiosk-pane kiosk-controls-pane kiosk-pc-deck" aria-label="PC companion controls">
-                    <div class="kiosk-media-card @(playing is { Paused: false } ? "is-playing" : playing is not null ? "is-paused" : "") @(!pcOnline ? "is-offline" : "")">
-                        @if (playing is not null)
+                <section class="kiosk-pane kiosk-controls-pane kiosk-pc-deck" aria-label="PC system monitor and controls">
+                    <div class="kiosk-pc-host @(!pcOnline ? "is-offline" : "")">
+                        <div class="kiosk-pc-host-main">
+                            <span class="kiosk-pc-host-dot @(pcOnline ? "is-ok" : "")" aria-hidden="true"></span>
+                            <strong>@(pcOnline ? PcHostTitle(computer) : "PC Offline")</strong>
+                            @if (pcOnline && ReadFact(computer, "os") is { Length: > 0 } hostOs)
+                            {
+                                <span class="kiosk-pc-host-os">@hostOs</span>
+                            }
+                        </div>
+                        @if (pcOnline && ReadFact(computer, "uptime") is { Length: > 0 } uptime)
                         {
-                            <div class="kiosk-media-head">
-                                <span class="kiosk-orb kiosk-media-orb" aria-hidden="true">
-                                    <Icon Name="music" Size="20"/>
-                                </span>
-                                <div class="kiosk-media-copy">
-                                    <strong class="kiosk-media-title">@(string.IsNullOrWhiteSpace(playing.Title) ? "Now Playing" : playing.Title)</strong>
-                                    <span class="kiosk-media-artist">
-                                        @(!string.IsNullOrWhiteSpace(playing.Artist) ? playing.Artist : (playing.Paused ? "Paused" : "Playing"))
-                                    </span>
-                                </div>
-                                <span class="kiosk-media-pill @(playing.Paused ? "" : "is-live")">
-                                    @(playing.Paused ? "Paused" : "Live")
-                                </span>
-                            </div>
-                            <div class="kiosk-media-transport">
-                                @if (SupportsCapability(desktop, ComputerCommand.PreviousTrack))
-                                {
-                                    <button type="button" class="btn btn-ghost kiosk-transport-btn"
-                                            disabled="@(Busy || !State.Online || !pcOnline)"
-                                            title="Previous track" aria-label="Previous track"
-                                            @onclick="() => RunSilentPcCommand(ComputerCommand.PreviousTrack)">
-                                        <Icon Name="skip-back" Size="18"/>
-                                    </button>
-                                }
-                                <button type="button" class="btn kiosk-transport-btn kiosk-transport-primary"
-                                        disabled="@(Busy || !State.Online || !pcOnline || !SupportsCapability(desktop, playing.Paused ? ComputerCommand.PlayMedia : ComputerCommand.PauseMedia))"
-                                        title="@(playing.Paused ? "Play" : "Pause")" aria-label="@(playing.Paused ? "Play" : "Pause")"
-                                        @onclick="() => RunSilentPcCommand(playing.Paused ? ComputerCommand.PlayMedia : ComputerCommand.PauseMedia)">
-                                    <Icon Name="@(playing.Paused ? "play" : "pause")" Size="20"/>
-                                    <span>@(playing.Paused ? "Play" : "Pause")</span>
-                                </button>
-                                @if (SupportsCapability(desktop, ComputerCommand.NextTrack))
-                                {
-                                    <button type="button" class="btn btn-ghost kiosk-transport-btn"
-                                            disabled="@(Busy || !State.Online || !pcOnline)"
-                                            title="Next track" aria-label="Next track"
-                                            @onclick="() => RunSilentPcCommand(ComputerCommand.NextTrack)">
-                                        <Icon Name="skip-forward" Size="18"/>
-                                    </button>
-                                }
-                            </div>
+                            <span class="kiosk-pc-uptime">Up @uptime</span>
                         }
-                        else
+                        else if (!pcOnline && pcDevice is { Offline: false })
                         {
-                            <div class="kiosk-media-head kiosk-media-idle">
-                                <span class="kiosk-orb kiosk-media-orb" aria-hidden="true">
-                                    <Icon Name="computer" Size="20"/>
-                                </span>
-                                <div class="kiosk-media-copy">
-                                    <strong class="kiosk-media-title">@(pcOnline ? PcHostTitle(computer) : "PC Offline")</strong>
-                                    <span class="kiosk-media-artist">@PcHostSubtitle(computer, pcOnline)</span>
-                                </div>
-                                @if (pcOnline && SupportsCapability(desktop, ComputerCommand.PlayMedia))
-                                {
-                                    <button type="button" class="btn btn-ghost kiosk-transport-btn"
-                                            disabled="@(Busy || !State.Online)"
-                                            title="Resume media" aria-label="Resume media"
-                                            @onclick="() => RunSilentPcCommand(ComputerCommand.PlayMedia)">
-                                        <Icon Name="play" Size="18"/>
-                                    </button>
-                                }
-                                else if (!pcOnline && pcDevice is { Offline: false })
-                                {
-                                    <button type="button" class="btn kiosk-transport-btn kiosk-transport-primary"
-                                            disabled="@(Busy || !State.Online || pcDevice.PulsePending)"
-                                            title="Turn on PC"
-                                            @onclick="() => RunWithAutoClear(() => State.SwitchDevice(pcDevice.Device, SwitchAction.On))">
-                                        <Icon Name="power" Size="18"/>
-                                        <span>Power on</span>
-                                    </button>
-                                }
-                            </div>
+                            <button type="button" class="btn btn-small kiosk-pc-wake-btn"
+                                    disabled="@(Busy || !State.Online || pcDevice.PulsePending)"
+                                    @onclick="() => RunWithAutoClear(() => State.SwitchDevice(pcDevice.Device, SwitchAction.On))">
+                                Power on
+                            </button>
                         }
                     </div>
 
-                    @if (pcOnline && hasAudio)
-                    {
-                        <div class="kiosk-audio-strip" aria-label="PC audio">
-                            <button type="button" class="btn btn-ghost kiosk-audio-step"
-                                    disabled="@(Busy || !State.Online || !SupportsCapability(desktop, ComputerCommand.VolumeDown))"
-                                    title="Volume down" aria-label="Volume down"
-                                    @onclick="() => RunSilentPcCommand(ComputerCommand.VolumeDown)">−</button>
-
-                            <button type="button" class="kiosk-volume-pill @(pcMuted ? "is-muted" : "")"
-                                    disabled="@(Busy || !State.Online || !SupportsCapability(desktop, ComputerCommand.ToggleMute))"
-                                    title="@(pcMuted ? "Unmute audio" : "Mute audio")"
-                                    @onclick="() => RunSilentPcCommand(ComputerCommand.ToggleMute)">
-                                <span class="kiosk-volume-row">
-                                    <Icon Name="@(pcMuted ? "volume-x" : "volume")" Size="16"/>
-                                    <strong>@(pcMuted ? "Muted" : pcVolume is { } v ? $"{v}%" : "Audio")</strong>
-                                </span>
-                                @if (pcVolume is { } vol)
-                                {
-                                    <span class="kiosk-volume-meter" aria-hidden="true">
-                                        <span class="kiosk-volume-fill" style="width: @(pcMuted ? 0 : Math.Clamp(vol, 0, 100))%"></span>
+                    <div class="kiosk-resources-card" aria-label="Memory and storage">
+                        @if (pcRam is not null)
+                        {
+                            double ramPct = Percent(pcRam);
+                            string? memFact = ReadFact(computer, "memory");
+                            <button type="button" class="kiosk-res-row"
+                                    title="RAM · Tap for history"
+                                    @onclick="() => OpenHistory(pcRam)">
+                                <div class="kiosk-res-head">
+                                    <span class="kiosk-orb kiosk-res-orb hw-ram" aria-hidden="true">
+                                        <Icon Name="ram" Size="16"/>
                                     </span>
+                                    <span class="kiosk-res-name">RAM</span>
+                                    @if (memFact is { Length: > 0 })
+                                    {
+                                        <span class="kiosk-res-detail">@memFact</span>
+                                    }
+                                    <strong class="kiosk-res-val">@ReadingValue(pcRam)<span>%</span></strong>
+                                </div>
+                                <div class="kiosk-meter kiosk-res-meter" aria-hidden="true">
+                                    <span class="kiosk-meter-fill @ResourceFillClass(ramPct)" style="width: @ramPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                                </div>
+                            </button>
+                        }
+
+                        @if (pcDrives.Count > 0)
+                        {
+                            <div class="kiosk-drives-list">
+                                @foreach (DiskUsage drive in pcDrives)
+                                {
+                                    <button type="button" class="kiosk-res-row kiosk-drive-row"
+                                            title="@($"{drive.Name} · {drive.Detail}")"
+                                            disabled="@(pcDisk is null)"
+                                            @onclick="() => { if (pcDisk is not null) OpenHistory(pcDisk); }">
+                                        <div class="kiosk-res-head">
+                                            <span class="kiosk-orb kiosk-res-orb hw-disk" aria-hidden="true">
+                                                <Icon Name="disk" Size="15"/>
+                                            </span>
+                                            <span class="kiosk-res-name">@drive.Name</span>
+                                            <span class="kiosk-res-detail">@drive.Detail</span>
+                                            <strong class="kiosk-res-val">@drive.Percent.ToString("0", CultureInfo.InvariantCulture)<span>%</span></strong>
+                                        </div>
+                                        <div class="kiosk-meter kiosk-res-meter" aria-hidden="true">
+                                            <span class="kiosk-meter-fill @ResourceFillClass(drive.Percent)" style="width: @drive.Percent.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                                        </div>
+                                    </button>
                                 }
+                            </div>
+                        }
+                        else if (pcDisk is not null)
+                        {
+                            double diskPct = Percent(pcDisk);
+                            <button type="button" class="kiosk-res-row"
+                                    title="Disk · Tap for history"
+                                    @onclick="() => OpenHistory(pcDisk)">
+                                <div class="kiosk-res-head">
+                                    <span class="kiosk-orb kiosk-res-orb hw-disk" aria-hidden="true">
+                                        <Icon Name="disk" Size="16"/>
+                                    </span>
+                                    <span class="kiosk-res-name">Disk</span>
+                                    <strong class="kiosk-res-val">@ReadingValue(pcDisk)<span>%</span></strong>
+                                </div>
+                                <div class="kiosk-meter kiosk-res-meter" aria-hidden="true">
+                                    <span class="kiosk-meter-fill @ResourceFillClass(diskPct)" style="width: @diskPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                                </div>
                             </button>
-
-                            <button type="button" class="btn btn-ghost kiosk-audio-step"
-                                    disabled="@(Busy || !State.Online || !SupportsCapability(desktop, ComputerCommand.VolumeUp))"
-                                    title="Volume up" aria-label="Volume up"
-                                    @onclick="() => RunSilentPcCommand(ComputerCommand.VolumeUp)">+</button>
-
-                            <button type="button"
-                                    class="btn btn-ghost kiosk-mic-btn @(pcMicMuted ? "is-muted" : "")"
-                                    disabled="@(Busy || !State.Online || !SupportsCapability(desktop, ComputerCommand.ToggleMicMute))"
-                                    title="@(pcMicMuted ? "Unmute microphone" : "Mute microphone")"
-                                    aria-label="@(pcMicMuted ? "Unmute microphone" : "Mute microphone")"
-                                    @onclick="() => RunSilentPcCommand(ComputerCommand.ToggleMicMute)">
-                                <Icon Name="@(pcMicMuted ? "mic-off" : "mic")" Size="18"/>
-                                <span>@(pcMicMuted ? "Muted" : "Mic")</span>
-                            </button>
-                        </div>
-                    }
+                        }
+                        else if (pcRam is null)
+                        {
+                            <div class="kiosk-empty">
+                                <p>@(pcOnline ? "Waiting for system resources…" : "PC offline")</p>
+                            </div>
+                        }
+                    </div>
 
                     <div class="kiosk-pc-actions" aria-label="PC quick actions">
                         <button type="button"
                                 class="quick kiosk-pc-action kiosk-cmd-awake @(keepAwakeOn ? "quick-active" : "")"
                                 disabled="@(Busy || !State.Online || !pcOnline || !SupportsCapability(desktop, ComputerCommand.KeepAwake))"
                                 title="@(keepAwakeOn ? "Keep awake is on · Tap to allow idle" : "Allowing idle · Tap to keep awake")"
+                                aria-pressed="@keepAwakeOn"
                                 @onclick="() => ToggleKeepAwakeAsync(keepAwakeOn)">
                             <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
                                 <Icon Name="@(keepAwakeOn ? "sun" : "bed")" Size="20"/>
                             </span>
-                            <div class="kiosk-pc-action-copy">
-                                <strong>Awake</strong>
-                                <small>@(keepAwakeOn ? "On" : "Idle")</small>
-                            </div>
+                            <strong class="kiosk-pc-action-label">Awake</strong>
                         </button>
 
                         <button type="button"
@@ -353,10 +332,7 @@
                             <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
                                 <Icon Name="lock" Size="20"/>
                             </span>
-                            <div class="kiosk-pc-action-copy">
-                                <strong>Lock</strong>
-                                <small>@(pcActivity?.Locked == true ? "Locked" : "Screen")</small>
-                            </div>
+                            <strong class="kiosk-pc-action-label">Lock</strong>
                         </button>
 
                         <button type="button"
@@ -367,30 +343,9 @@
                             <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
                                 <Icon Name="power" Size="20"/>
                             </span>
-                            <div class="kiosk-pc-action-copy">
-                                <strong>Power</strong>
-                                <small>Options</small>
-                            </div>
+                            <strong class="kiosk-pc-action-label">Power</strong>
                         </button>
                     </div>
-
-                    @if (pinnedDevices.Count > 0)
-                    {
-                        <div class="kiosk-pinned-row" aria-label="Pinned room controls">
-                            @foreach (DeviceView device in pinnedDevices)
-                            {
-                                <button type="button"
-                                        class="quick kiosk-pinned-tile @(device.Partial ? "quick-partial" : device.State == PowerState.On ? "quick-active" : "") @(device.Offline ? "device-offline" : "")"
-                                        disabled="@(Busy || !State.Online || device.Offline || device.PulsePending)"
-                                        title="@($"{device.Name}: {DeviceDetail(device)}")"
-                                        @key="device.Device"
-                                        @onclick="() => RunWithAutoClear(() => State.SwitchDevice(device.Device, SwitchAction.Toggle))">
-                                    <span class="kiosk-orb kiosk-pinned-orb" aria-hidden="true">@device.Icon</span>
-                                    <span class="kiosk-pinned-name">@device.Name</span>
-                                </button>
-                            }
-                        </div>
-                    }
                 </section>
             </div>
 
@@ -605,6 +560,137 @@
 </div>
 
 <SensorHistoryModal Sensor="_historySensor" OnClose="() => _historySensor = null"/>
+
+<Modal Open="@_mediaModalOpen" Title="Media & Audio" OnClose="() => _mediaModalOpen = false">
+    <HeaderContent>
+        @if (PcConnected && State.Activity is { } modalActivity)
+        {
+            <span class="badge badge-ok">@ActivityTitle(true, modalActivity)@(SessionDurationBadge(modalActivity) is { } dur ? $" · {dur}" : "")</span>
+        }
+    </HeaderContent>
+    <ChildContent>
+        @{
+            SourceView? modalPc = State.Source(SourceIds.Computer);
+            DesktopLinkView? modalDesktop = modalPc?.Desktop;
+            bool modalOnline = PcConnected;
+            NowPlaying? modalTrack = modalOnline ? State.Activity?.Playing : null;
+            bool modalAudio = HasAudioControls(modalDesktop);
+            int? modalVol = PcVolume(modalPc);
+            bool modalMuted = PcMuted(modalPc);
+            bool modalMicMuted = PcMicMuted(modalPc);
+        }
+        <div class="kiosk-media-modal">
+            <div class="kiosk-media-modal-card @(modalTrack is { Paused: false } ? "is-playing" : modalTrack is not null ? "is-paused" : "")">
+                @if (modalTrack is not null)
+                {
+                    <div class="kiosk-media-head">
+                        <span class="kiosk-orb kiosk-media-modal-orb" aria-hidden="true">
+                            <Icon Name="music" Size="24"/>
+                        </span>
+                        <div class="kiosk-media-copy">
+                            <strong class="kiosk-media-modal-title">@(string.IsNullOrWhiteSpace(modalTrack.Title) ? "Now Playing" : modalTrack.Title)</strong>
+                            <span class="kiosk-media-artist">
+                                @MediaSubtitle(modalTrack)
+                            </span>
+                        </div>
+                        <span class="kiosk-media-pill @(modalTrack.Paused ? "" : "is-live")">
+                            @(modalTrack.Paused ? "Paused" : "Live")
+                        </span>
+                    </div>
+                    <div class="kiosk-media-transport kiosk-media-modal-transport">
+                        @if (SupportsCapability(modalDesktop, ComputerCommand.PreviousTrack))
+                        {
+                            <button type="button" class="btn btn-ghost kiosk-transport-btn"
+                                    disabled="@(Busy || !State.Online || !modalOnline)"
+                                    title="Previous track" aria-label="Previous track"
+                                    @onclick="() => RunSilentPcCommand(ComputerCommand.PreviousTrack)">
+                                <Icon Name="skip-back" Size="20"/>
+                            </button>
+                        }
+                        <button type="button" class="btn kiosk-transport-btn kiosk-transport-primary"
+                                disabled="@(Busy || !State.Online || !modalOnline || !SupportsCapability(modalDesktop, modalTrack.Paused ? ComputerCommand.PlayMedia : ComputerCommand.PauseMedia))"
+                                title="@(modalTrack.Paused ? "Play" : "Pause")" aria-label="@(modalTrack.Paused ? "Play" : "Pause")"
+                                @onclick="() => RunSilentPcCommand(modalTrack.Paused ? ComputerCommand.PlayMedia : ComputerCommand.PauseMedia)">
+                            <Icon Name="@(modalTrack.Paused ? "play" : "pause")" Size="22"/>
+                            <span>@(modalTrack.Paused ? "Play" : "Pause")</span>
+                        </button>
+                        @if (SupportsCapability(modalDesktop, ComputerCommand.NextTrack))
+                        {
+                            <button type="button" class="btn btn-ghost kiosk-transport-btn"
+                                    disabled="@(Busy || !State.Online || !modalOnline)"
+                                    title="Next track" aria-label="Next track"
+                                    @onclick="() => RunSilentPcCommand(ComputerCommand.NextTrack)">
+                                <Icon Name="skip-forward" Size="20"/>
+                            </button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="kiosk-media-head">
+                        <span class="kiosk-orb kiosk-media-modal-orb" aria-hidden="true">
+                            <Icon Name="music" Size="24"/>
+                        </span>
+                        <div class="kiosk-media-copy">
+                            <strong class="kiosk-media-modal-title">@(modalOnline ? "Nothing playing" : "PC Offline")</strong>
+                            <span class="kiosk-media-artist">@(modalOnline ? "Start or resume a player on your PC" : "Connect the desktop agent to control media")</span>
+                        </div>
+                        @if (modalOnline && SupportsCapability(modalDesktop, ComputerCommand.PlayMedia))
+                        {
+                            <button type="button" class="btn kiosk-transport-btn kiosk-transport-primary kiosk-media-resume"
+                                    disabled="@(Busy || !State.Online)"
+                                    @onclick="() => RunSilentPcCommand(ComputerCommand.PlayMedia)">
+                                <Icon Name="play" Size="18"/>
+                                <span>Play</span>
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (modalOnline && modalAudio)
+            {
+                <div class="kiosk-audio-strip kiosk-audio-modal-strip" aria-label="PC audio">
+                    <button type="button" class="btn btn-ghost kiosk-audio-step"
+                            disabled="@(Busy || !State.Online || !SupportsCapability(modalDesktop, ComputerCommand.VolumeDown))"
+                            title="Volume down" aria-label="Volume down"
+                            @onclick="() => RunSilentPcCommand(ComputerCommand.VolumeDown)">−</button>
+
+                    <button type="button" class="kiosk-volume-pill @(modalMuted ? "is-muted" : "")"
+                            disabled="@(Busy || !State.Online || !SupportsCapability(modalDesktop, ComputerCommand.ToggleMute))"
+                            title="@(modalMuted ? "Unmute audio" : "Mute audio")"
+                            @onclick="() => RunSilentPcCommand(ComputerCommand.ToggleMute)">
+                        <span class="kiosk-volume-row">
+                            <Icon Name="@(modalMuted ? "volume-x" : "volume")" Size="18"/>
+                            <strong>@(modalMuted ? "Muted" : modalVol is { } v ? $"{v}%" : "Audio")</strong>
+                        </span>
+                        @if (modalVol is { } vol)
+                        {
+                            <span class="kiosk-volume-meter" aria-hidden="true">
+                                <span class="kiosk-volume-fill" style="width: @(modalMuted ? 0 : Math.Clamp(vol, 0, 100))%"></span>
+                            </span>
+                        }
+                    </button>
+
+                    <button type="button" class="btn btn-ghost kiosk-audio-step"
+                            disabled="@(Busy || !State.Online || !SupportsCapability(modalDesktop, ComputerCommand.VolumeUp))"
+                            title="Volume up" aria-label="Volume up"
+                            @onclick="() => RunSilentPcCommand(ComputerCommand.VolumeUp)">+</button>
+
+                    <button type="button"
+                            class="btn btn-ghost kiosk-mic-btn @(modalMicMuted ? "is-muted" : "")"
+                            disabled="@(Busy || !State.Online || !SupportsCapability(modalDesktop, ComputerCommand.ToggleMicMute))"
+                            title="@(modalMicMuted ? "Unmute microphone" : "Mute microphone")"
+                            aria-label="@(modalMicMuted ? "Unmute microphone" : "Mute microphone")"
+                            @onclick="() => RunSilentPcCommand(ComputerCommand.ToggleMicMute)">
+                        <Icon Name="@(modalMicMuted ? "mic-off" : "mic")" Size="18"/>
+                        <span>@(modalMicMuted ? "Mic muted" : "Mic live")</span>
+                    </button>
+                </div>
+            }
+        </div>
+    </ChildContent>
+</Modal>
 
 <Modal Open="@_pcPowerOpen" Title="PC Power" OnClose="() => _pcPowerOpen = false">
     <ChildContent>
@@ -830,15 +916,8 @@
                     </label>
                 </div>
 
-                @RenderOrderPicker("Pinned room controls",
-                    [.. VisiblePcPinnedDevices.Select(d => new PickerItem(d.Device, $"{d.Icon} {d.Name}"))],
-                    [.. AllDevices.Select(d => new PickerItem(d.Device, $"{d.Icon} {d.Name}"))],
-                    "No registered devices yet.",
-                    TogglePcPinnedDevice,
-                    MovePcPinnedDevice)
-
-                @RenderOrderPicker("PC sensors",
-                    [.. VisiblePcSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
+                @RenderOrderPicker("PC compute sensors",
+                    [.. VisiblePcComputeSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
                     [.. AllPcSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
                     "No registered PC sensors yet.",
                     TogglePcSensor,
@@ -881,7 +960,7 @@
         {
             <button type="button" class="btn btn-ghost" @onclick="ResetHome">Follow dashboard</button>
         }
-        else if (_customTab == KioskView.Pc && (_prefs.PcSensors is not null || _prefs.PcPinnedDevices is not null || _prefs.PcFacts is not null))
+        else if (_customTab == KioskView.Pc && (_prefs.PcSensors is not null || _prefs.PcFacts is not null))
         {
             <button type="button" class="btn btn-ghost" @onclick="ResetPc">Reset PC</button>
         }
@@ -924,6 +1003,10 @@
 
     private sealed record AmbientPill(string Text, bool Alert);
 
+    private sealed record DiskUsage(string Name, string Detail, double Percent);
+
+    private sealed record HardwareIcon(string Name, string Css);
+
     private static readonly PcCommandTile[] PowerPcCommands =
     [
         new("suspend", "Suspend", "moon", ComputerCommand.Suspend, Tone: "sleep", Confirmation: "Suspend the PC now?"),
@@ -938,7 +1021,6 @@
         [("os", "OS", "computer"), ("uptime", "Uptime", "clock"), ("memory", "Memory", "ram"), ("disk", "Disk", "disk")];
 
     private const string DiskPrefix = "disk:";
-    private const int DefaultPinnedDeviceCount = 3;
 
     private KioskView _view = KioskView.Home;
     private KioskView _customTab = KioskView.Home;
@@ -954,6 +1036,7 @@
     private bool _inboxOpen;
     private bool _inboxBusy;
     private bool _pcPowerOpen;
+    private bool _mediaModalOpen;
     private bool _dimmed;
     private bool _wakeShield;
     private int? _lastHardwareBrightness;
@@ -990,7 +1073,7 @@
 
     private NotificationEntry? CurrentBanner => _bannerQueue.Count > 0 ? _bannerQueue[0] : null;
     private int _unreadCount => _unreadKeys.Count;
-    private bool HasOpenModal => _customizing || _inboxOpen || _pcPowerOpen || _serviceModal is not null || _confirm is not null || _historySensor is not null;
+    private bool HasOpenModal => _customizing || _inboxOpen || _pcPowerOpen || _mediaModalOpen || _serviceModal is not null || _confirm is not null || _historySensor is not null;
 
     private IReadOnlyList<DeviceView> AllDevices => State.Snapshot?.Devices ?? [];
     private IReadOnlyList<SensorView> AllSensors => State.Snapshot?.Sensors ?? [];
@@ -1025,27 +1108,39 @@
     private IReadOnlyList<DeviceView> VisibleDevices =>
         OrderByIds(AllDevices, SelectedDeviceOrder, device => device.Device);
 
-    private IReadOnlyList<DeviceView> VisiblePcPinnedDevices =>
-        _prefs.PcPinnedDevices is { } custom
-            ? OrderByIds(AllDevices, custom, device => device.Device)
-            : [.. VisibleDevices
-                .Where(device => !device.Device.Equals(DeviceIds.Computer, StringComparison.OrdinalIgnoreCase))
-                .Take(DefaultPinnedDeviceCount)];
-
     private IReadOnlyList<SensorView> VisibleSensors =>
         OrderByIds(AllSensors, SelectedSensorOrder, sensor => sensor.Sensor);
 
     private IReadOnlyList<SensorView> VisiblePcSensors =>
         _prefs.PcSensors is { } custom
             ? OrderByIds(AllPcSensors, custom, sensor => sensor.Sensor)
-            : AllPcSensors;
+            : DefaultPcComputeSensors;
+
+    private IReadOnlyList<SensorView> VisiblePcComputeSensors =>
+        [.. VisiblePcSensors.Where(sensor => !IsRightPaneResourceSensor(sensor))];
+
+    private IReadOnlyList<SensorView> DefaultPcComputeSensors
+    {
+        get
+        {
+            SensorView?[] preferred =
+            [
+                FindPcSensor("cpu"),
+                FindPcSensor("cpu_temp"),
+                FindPcSensor("gpu"),
+                FindPcSensor("gpu_temp")
+            ];
+            List<SensorView> found = [.. preferred.Where(sensor => sensor is not null)!];
+            return found.Count > 0 ? found : AllPcSensors;
+        }
+    }
 
     private IReadOnlyList<FactTile> AllPcFacts => SystemFacts(State.Source(SourceIds.Computer));
 
     private IReadOnlyList<FactTile> VisiblePcFacts =>
         _prefs.PcFacts is { } custom
             ? OrderByIds(AllPcFacts, custom, fact => fact.Id)
-            : AllPcFacts;
+            : [];
 
     private IReadOnlyList<SensorView> VisibleCoreSensors =>
         _prefs.CoreSensors is { } custom
@@ -1080,12 +1175,18 @@
         get
         {
             SensorView? temp = State.Sensor(SensorIds.Temperature);
-            SensorView? co2 = State.Sensor(SensorIds.Co2);
+            SensorView? humidity = State.Sensor(SensorIds.Humidity);
             List<string> parts = [];
             if (temp is { Available: true, Value.Length: > 0 }) parts.Add($"{temp.Value}{temp.Unit.Trim()}");
-            if (co2 is { Available: true, Value.Length: > 0 }) parts.Add($"{co2.Value} {co2.Unit.Trim()}");
+            if (humidity is { Available: true, Value.Length: > 0 })
+            {
+                string humText = humidity.Reading is { } h
+                    ? $"{h:0}%"
+                    : $"{humidity.Value}{humidity.Unit.Trim()}";
+                parts.Add(humText);
+            }
             if (parts.Count == 0) return null;
-            bool alert = State.Automation.WarningActive || (co2?.Reading is >= 1000);
+            bool alert = State.Automation.WarningActive;
             return new AmbientPill(string.Join(" · ", parts), alert);
         }
     }
@@ -1140,14 +1241,28 @@
         _ => "kiosk-device-grid-many"
     };
 
-    private RenderFragment RenderSensorTile(SensorView view) => __builder =>
+    private RenderFragment RenderSensorTile(SensorView view, string? cornerBadge = null) => __builder =>
     {
+        HardwareIcon? hw = HardwareIconFor(view);
         <button type="button" class="kiosk-sensor @SensorStateClass(view)"
                 title="@($"{view.Name} · Tap for history")"
                 @key="view.Sensor"
                 @onclick="() => OpenHistory(view)">
+            @if (cornerBadge is { Length: > 0 })
+            {
+                <span class="kiosk-sensor-badge">@cornerBadge</span>
+            }
             <div class="kiosk-sensor-row">
-                <span class="kiosk-orb kiosk-sensor-orb @ThermalClass(view)" aria-hidden="true">@view.Icon</span>
+                <span class="kiosk-orb kiosk-sensor-orb @(hw?.Css ?? "") @ThermalClass(view)" aria-hidden="true">
+                    @if (hw is not null)
+                    {
+                        <Icon Name="@hw.Name" Size="24"/>
+                    }
+                    else
+                    {
+                        @view.Icon
+                    }
+                </span>
                 <div class="kiosk-sensor-body">
                     <strong class="kiosk-sensor-value">
                         <span>@ReadingValue(view)</span>
@@ -1162,7 +1277,7 @@
             @if (view is { Min: not null, Max: not null })
             {
                 <div class="kiosk-meter" aria-hidden="true">
-                    <span class="kiosk-meter-fill @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                    <span class="kiosk-meter-fill @(hw?.Css ?? "") @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
                 </div>
             }
         </button>
@@ -1243,32 +1358,67 @@
         </div>
     };
 
-    private RenderFragment RenderPcSessionDock(bool pcOnline, DesktopActivity? activity, DeviceView? pcDevice) => __builder =>
+    private RenderFragment RenderPcActivityTracker(
+        bool pcOnline,
+        DesktopActivity? activity,
+        NowPlaying? playing,
+        bool hasAudio,
+        int? volume,
+        bool muted,
+        bool micMuted,
+        DeviceView? pcDevice) => __builder =>
     {
-        <div class="kiosk-dock @DockActivityClass(pcOnline, activity)" aria-label="PC session">
-            <div class="kiosk-dock-main kiosk-dock-static">
-                <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@ActivityIcon(pcOnline, activity)</span>
-                <div class="kiosk-dock-text">
+        string? duration = pcOnline && activity is not null ? SessionDurationBadge(activity) : null;
+        string? secondary = ActivityTrackerSubtitle(pcOnline, activity, playing);
+
+        <button type="button"
+                class="kiosk-dock kiosk-activity-tracker @DockActivityClass(pcOnline, activity) @(playing is { Paused: false } ? "has-live-media" : "")"
+                title="Tap for media and audio controls"
+                aria-label="Open media and audio controls"
+                @onclick="() => _mediaModalOpen = true">
+            <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@ActivityIcon(pcOnline, activity)</span>
+            <div class="kiosk-dock-text">
+                <div class="kiosk-activity-headline">
                     <strong>@ActivityTitle(pcOnline, activity)</strong>
-                    @if (SessionSubtitle(pcOnline, activity) is { } subtitle)
+                    @if (duration is { Length: > 0 })
                     {
-                        <span>@subtitle</span>
+                        <span class="kiosk-activity-dur">@duration</span>
+                    }
+                    @if (pcOnline && activity?.Fullscreen == true)
+                    {
+                        <span class="kiosk-dock-tag">Full</span>
                     }
                 </div>
+                @if (secondary is { Length: > 0 })
+                {
+                    <span class="kiosk-activity-sub @(playing is not null ? "is-media" : "")">@secondary</span>
+                }
             </div>
-            @if (pcOnline && activity?.Fullscreen == true)
-            {
-                <span class="kiosk-dock-tag">Fullscreen</span>
-            }
-            else if (!pcOnline && pcDevice is { Offline: false })
-            {
-                <button type="button" class="btn media-action"
-                        disabled="@(Busy || !State.Online || pcDevice.PulsePending)"
-                        @onclick="() => RunWithAutoClear(() => State.SwitchDevice(pcDevice.Device, SwitchAction.On))">
-                    Turn on
-                </button>
-            }
-        </div>
+            <div class="kiosk-activity-chips" aria-hidden="true">
+                @if (playing is not null)
+                {
+                    <span class="kiosk-activity-chip @(playing.Paused ? "is-paused" : "is-live")">
+                        <Icon Name="@(playing.Paused ? "pause" : "play")" Size="13"/>
+                    </span>
+                }
+                @if (pcOnline && hasAudio)
+                {
+                    <span class="kiosk-activity-chip @(muted ? "is-warn" : "")">
+                        <Icon Name="@(muted ? "volume-x" : "volume")" Size="13"/>
+                        @if (!muted && volume is { } v)
+                        {
+                            <span>@v%</span>
+                        }
+                    </span>
+                }
+                @if (pcOnline && hasAudio && micMuted)
+                {
+                    <span class="kiosk-activity-chip is-bad">
+                        <Icon Name="mic-off" Size="13"/>
+                    </span>
+                }
+            </div>
+        </button>
     };
 
     private RenderFragment RenderHomeStatusDock() => __builder =>
@@ -1975,19 +2125,11 @@
             ? SavePrefs(_prefs with { Sensors = next })
             : Task.CompletedTask;
 
-    private Task TogglePcPinnedDevice(string id, bool wanted) =>
-        SavePrefs(_prefs with { PcPinnedDevices = ToggleIn([.. VisiblePcPinnedDevices.Select(d => d.Device)], id, wanted) });
-
-    private Task MovePcPinnedDevice(string id, int delta) =>
-        MoveIn([.. VisiblePcPinnedDevices.Select(d => d.Device)], id, delta) is { } next
-            ? SavePrefs(_prefs with { PcPinnedDevices = next })
-            : Task.CompletedTask;
-
     private Task TogglePcSensor(string id, bool wanted) =>
-        SavePrefs(_prefs with { PcSensors = ToggleIn([.. VisiblePcSensors.Select(s => s.Sensor)], id, wanted) });
+        SavePrefs(_prefs with { PcSensors = ToggleIn([.. VisiblePcComputeSensors.Select(s => s.Sensor)], id, wanted) });
 
     private Task MovePcSensor(string id, int delta) =>
-        MoveIn([.. VisiblePcSensors.Select(s => s.Sensor)], id, delta) is { } next
+        MoveIn([.. VisiblePcComputeSensors.Select(s => s.Sensor)], id, delta) is { } next
             ? SavePrefs(_prefs with { PcSensors = next })
             : Task.CompletedTask;
 
@@ -2061,7 +2203,7 @@
         SavePrefs(_prefs with { NotificationPopups = string.IsNullOrWhiteSpace(mode) ? "Warning" : mode });
 
     private Task ResetHome() => SavePrefs(_prefs with { Devices = null, Sensors = null });
-    private Task ResetPc() => SavePrefs(_prefs with { PcSensors = null, PcPinnedDevices = null, PcFacts = null });
+    private Task ResetPc() => SavePrefs(_prefs with { PcSensors = null, PcFacts = null });
     private Task ResetCore() => SavePrefs(_prefs with { CoreSensors = null, CoreServices = null, CoreFacts = null });
 
     private async Task SavePrefs(KioskPrefs next)
@@ -2214,21 +2356,125 @@
             _ => activity.Category.ToString()
         };
 
-    private string? SessionSubtitle(bool online, DesktopActivity? activity)
+    private string? SessionDurationBadge(DesktopActivity activity)
     {
-        if (!online) return "Waiting for desktop agent";
-        if (activity is null) return "Connected";
-        List<string> parts = [];
-        if (activity.Subject is { Length: > 0 } subject) parts.Add(subject);
         TimeSpan elapsed = _now - activity.Since;
-        if (elapsed >= TimeSpan.FromMinutes(1))
-            parts.Add(FormatSessionDuration(elapsed));
-        return parts.Count > 0 ? string.Join(" · ", parts) : "Active now";
+        return elapsed >= TimeSpan.FromMinutes(1) ? FormatSessionDuration(elapsed) : null;
+    }
+
+    private static string ActivityTrackerSubtitle(bool online, DesktopActivity? activity, NowPlaying? playing)
+    {
+        if (!online) return "Tap to view · PC offline";
+        if (playing is { Title.Length: > 0 } track)
+        {
+            string icon = track.Paused ? "⏸" : "♪";
+            return track.Artist is { Length: > 0 } artist
+                ? $"{icon} {track.Title} · {artist}"
+                : $"{icon} {track.Title}";
+        }
+        if (activity?.Subject is { Length: > 0 } subject) return subject;
+        return "Tap for audio & media";
+    }
+
+    private static string MediaSubtitle(NowPlaying track)
+    {
+        List<string> parts = [];
+        if (!string.IsNullOrWhiteSpace(track.Artist)) parts.Add(track.Artist);
+        if (!string.IsNullOrWhiteSpace(track.Album)) parts.Add(track.Album);
+        return parts.Count > 0 ? string.Join(" · ", parts) : (track.Paused ? "Paused" : "Playing");
     }
 
     private static string FormatSessionDuration(TimeSpan duration) => duration.TotalHours >= 1
         ? $"{(int)duration.TotalHours}h {duration.Minutes}m"
         : $"{Math.Max(1, (int)duration.TotalMinutes)}m";
+
+    private SensorView? FindPcSensor(string kind) => AllPcSensors.FirstOrDefault(sensor => MatchesPcKind(sensor, kind));
+
+    private static bool MatchesPcKind(SensorView sensor, string kind)
+    {
+        string id = sensor.Sensor.ToLowerInvariant();
+        string name = sensor.Name.ToLowerInvariant();
+        bool isTemp = sensor.Unit.Contains("°C") || id.Contains("temp") || name.Contains("temp");
+        bool isPower = sensor.Unit.Contains('W') || id.Contains("power") || name.Contains("power");
+
+        return kind switch
+        {
+            "cpu" => !isTemp && !isPower && (id is "pc_cpu" or "cpu" || name == "cpu"),
+            "cpu_temp" => isTemp && (id.Contains("cpu") || name.Contains("cpu")),
+            "cpu_power" => isPower && (id.Contains("cpu") || name.Contains("cpu")),
+            "gpu" => !isTemp && !isPower && (id is "pc_gpu" or "gpu" || name == "gpu"),
+            "gpu_temp" => isTemp && (id.Contains("gpu") || name.Contains("gpu")),
+            "gpu_power" => isPower && (id.Contains("gpu") || name.Contains("gpu")),
+            "ram" => id.Contains("ram") || name == "ram" || name == "memory",
+            "disk" => id.Contains("disk") || name == "disk",
+            _ => false
+        };
+    }
+
+    private static bool IsRightPaneResourceSensor(SensorView sensor) =>
+        MatchesPcKind(sensor, "ram") || MatchesPcKind(sensor, "disk");
+
+    private string? PowerBadgeFor(SensorView sensor)
+    {
+        SensorView? power = MatchesPcKind(sensor, "gpu")
+            ? FindPcSensor("gpu_power")
+            : MatchesPcKind(sensor, "cpu")
+                ? FindPcSensor("cpu_power")
+                : null;
+        return power is { Available: true, Reading: >= 1 }
+            ? $"{Math.Round(power.Reading.Value):0}W"
+            : null;
+    }
+
+    private static HardwareIcon? HardwareIconFor(SensorView sensor)
+    {
+        if (!sensor.Source.Equals(SourceIds.Computer, StringComparison.OrdinalIgnoreCase)
+            && !sensor.Source.Equals(SourceIds.Raspberry, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        string id = sensor.Sensor.ToLowerInvariant();
+        string name = sensor.Name.ToLowerInvariant();
+        bool isTemp = sensor.Unit.Contains("°C") || id.Contains("temp") || name.Contains("temp");
+        bool isPower = sensor.Unit.Contains('W') || id.Contains("power") || name.Contains("power");
+
+        if (isTemp && (id.Contains("gpu") || name.Contains("gpu"))) return new("thermo", "hw-gpu-temp");
+        if (isTemp && (id.Contains("cpu") || name.Contains("cpu"))) return new("thermo", "hw-cpu-temp");
+        if (isTemp) return new("thermo", "hw-cpu-temp");
+        if (isPower) return new("zap", "hw-power");
+        if (id.Contains("gpu") || name.Contains("gpu")) return new("gpu", "hw-gpu");
+        if (id.Contains("cpu") || name.Contains("cpu")) return new("cpu", "hw-cpu");
+        if (id.Contains("ram") || name == "ram" || name == "memory") return new("ram", "hw-ram");
+        if (id.Contains("disk") || name == "disk") return new("disk", "hw-disk");
+        return null;
+    }
+
+    private static IReadOnlyList<DiskUsage> PcDrives(SourceView? computer)
+    {
+        if (computer is null) return [];
+        List<DiskUsage> drives = [];
+        foreach (SourceFact fact in computer.Facts)
+        {
+            if (!fact.Key.StartsWith(DiskPrefix, StringComparison.Ordinal) || fact.Value.Length == 0) continue;
+            string name = fact.Key[DiskPrefix.Length..];
+            double pct = ParseUsagePercent(fact.Value);
+            drives.Add(new DiskUsage(name, fact.Value, pct));
+        }
+        return drives;
+    }
+
+    private static double ParseUsagePercent(string text)
+    {
+        int slash = text.IndexOf('/');
+        if (slash <= 0) return 0;
+        string left = text[..slash].Trim();
+        string right = text[(slash + 1)..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        if (!double.TryParse(left, NumberStyles.Float, CultureInfo.InvariantCulture, out double used)) return 0;
+        if (!double.TryParse(right, NumberStyles.Float, CultureInfo.InvariantCulture, out double total) || total <= 0) return 0;
+        return Math.Clamp(used / total * 100, 0, 100);
+    }
+
+    private static string ResourceFillClass(double pct) =>
+        pct >= 90 ? "metric-hot" : pct >= 80 ? "metric-warm" : "";
 
     private static string? ActivitySubtitle(bool online, DesktopActivity? activity, NowPlaying? playing)
     {
