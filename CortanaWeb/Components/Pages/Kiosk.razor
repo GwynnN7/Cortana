@@ -201,6 +201,8 @@
                         @if (pcOnline && pcProcs.Count > 0)
                         {
                             bool hasVram = pcProcs.Any(p => p.VramMb > 0) || ReadFact(computer, "vram") is { Length: > 0 };
+                            bool showGpuCol = hasVram || _procSort == ProcSort.Gpu || pcProcs.Any(p => p.GpuPercent >= 0.5);
+                            bool showVramCol = hasVram || _procSort == ProcSort.Vram;
                             <div class="kiosk-procs-head">
                                 <div class="kiosk-proc-sorts" role="group" aria-label="Sort processes by">
                                     <button type="button"
@@ -235,6 +237,8 @@
                             <div class="kiosk-procs-scroll">
                                 @foreach (ProcTile proc in pcProcs)
                                 {
+                                    bool showGpu = _procSort == ProcSort.Gpu || proc.GpuPercent >= 0.5;
+                                    bool showVram = _procSort == ProcSort.Vram || proc.VramMb >= 64;
                                     <button type="button" class="kiosk-proc-row"
                                             title="@($"{proc.Name} · Tap for details and actions")"
                                             @key="proc.Name"
@@ -242,13 +246,13 @@
                                         <span class="kiosk-proc-dot @(proc.CpuPercent >= 20 || proc.GpuPercent >= 25 ? "is-hot" : proc.CpuPercent >= 5 || proc.GpuPercent >= 5 ? "is-busy" : "")" aria-hidden="true"></span>
                                         <span class="kiosk-proc-name">@proc.Name</span>
                                         <span class="kiosk-proc-metrics">
-                                            @if (_procSort == ProcSort.Gpu || proc.GpuPercent >= 0.5)
+                                            @if (showGpuCol)
                                             {
-                                                <span class="kiosk-proc-gpu @(_procSort == ProcSort.Gpu ? "is-primary" : "")">@proc.GpuPercent.ToString("0.0", CultureInfo.InvariantCulture)%</span>
+                                                <span class="kiosk-proc-gpu @(_procSort == ProcSort.Gpu ? "is-primary" : "")">@(showGpu ? $"{proc.GpuPercent.ToString("0.0", CultureInfo.InvariantCulture)}%" : "")</span>
                                             }
-                                            @if (_procSort == ProcSort.Vram || proc.VramMb >= 64)
+                                            @if (showVramCol)
                                             {
-                                                <span class="kiosk-proc-vram @(_procSort == ProcSort.Vram ? "is-primary" : "")">@FormatProcRam(proc.VramMb)</span>
+                                                <span class="kiosk-proc-vram @(_procSort == ProcSort.Vram ? "is-primary" : "")">@(showVram ? FormatProcRam(proc.VramMb) : "")</span>
                                             }
                                             <span class="kiosk-proc-ram @(_procSort == ProcSort.Ram ? "is-primary" : "")">@FormatProcRam(proc.RamMb)</span>
                                             <strong class="kiosk-proc-cpu @(_procSort == ProcSort.Cpu ? "is-primary" : "")">@proc.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)<span>%</span></strong>
