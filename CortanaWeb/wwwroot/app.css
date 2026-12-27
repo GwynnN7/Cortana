@@ -1785,30 +1785,18 @@ html.kiosk-touch * { cursor: none !important; }
     transition: border-color 0.15s ease, background 0.15s ease, transform 0.08s ease;
 }
 
-.kiosk-sensor-value.is-compact-value {
-    font-size: 1.16rem;
-    letter-spacing: -0.025em;
-}
-
-.kiosk-grid-rows-1 .kiosk-sensor-value.is-compact-value,
-.kiosk-grid-rows-2 .kiosk-sensor-value.is-compact-value {
-    font-size: 1.32rem;
-}
-
-.kiosk-meter-row {
+.kiosk-sensor-meta {
     display: flex;
-    align-items: center;
-    gap: 0.45rem;
-}
-
-.kiosk-meter-row .kiosk-meter {
-    flex: 1 1 auto;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.35rem;
+    width: 100%;
     min-width: 0;
 }
 
 .kiosk-meter-power {
     flex: 0 0 auto;
-    font-size: 0.68rem;
+    font-size: 0.72rem;
     font-weight: 700;
     color: #fbbf24;
     font-variant-numeric: tabular-nums;
@@ -1865,6 +1853,7 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-sensor-orb.metric-hot { background: rgba(255, 107, 107, 0.24); }
 
 .kiosk-sensor-body {
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
     min-width: 0;

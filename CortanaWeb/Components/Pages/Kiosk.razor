@@ -119,49 +119,6 @@
         </div>
     </header>
 
-    @if (CurrentBanner is { } alert && !_dimmed)
-    {
-        <div class="kiosk-alert-overlay kiosk-alert-@alert.Level.ToString().ToLowerInvariant()" role="status" @key="EntryKey(alert)">
-            <button type="button" class="kiosk-alert-body" @onclick="OpenInbox">
-                <span class="kiosk-orb kiosk-alert-orb" aria-hidden="true">@AlertIcon(alert.Level)</span>
-                <div class="kiosk-alert-copy">
-                    <span class="kiosk-alert-meta">
-                        <span class="kiosk-alert-source">@NotificationSettings.Label(alert.Source)</span>
-                        <time>@alert.Timestamp.ToLocalTime().ToString("HH:mm")</time>
-                        @if (_bannerQueue.Count > 1)
-                        {
-                            <span class="kiosk-alert-count">1 / @_bannerQueue.Count</span>
-                        }
-                    </span>
-                    <strong>@alert.Message</strong>
-                    @if (!string.IsNullOrWhiteSpace(alert.Reason))
-                    {
-                        <span class="kiosk-alert-reason">@alert.Reason</span>
-                    }
-                </div>
-            </button>
-            <div class="kiosk-alert-actions">
-                @if (_bannerQueue.Count > 1)
-                {
-                    <button type="button" class="btn btn-ghost btn-small kiosk-alert-btn"
-                            title="Next notification" @onclick="NextBanner">Next</button>
-                }
-                @if (CanDismiss(alert))
-                {
-                    <button type="button" class="btn btn-ghost btn-small kiosk-alert-btn kiosk-alert-dismiss"
-                            disabled="@_inboxBusy"
-                            title="Dismiss notification" aria-label="Dismiss notification"
-                            @onclick="() => DismissEntryAsync(alert)">
-                        <Icon Name="check" Size="15"/>
-                    </button>
-                }
-                <button type="button" class="kiosk-alert-close"
-                        title="Hide popup" aria-label="Hide popup"
-                        @onclick="HideBanner">×</button>
-            </div>
-        </div>
-    }
-
     <main class="kiosk-viewport kiosk-at-@ViewIndex" data-index="@ViewIndex" @ref="_viewport">
         <div class="kiosk-track" @ref="_track">
             @{
@@ -1008,22 +965,6 @@
                         <span>Show small names under device icons</span>
                     </label>
 
-                    <label class="kiosk-select-row">
-                        <span>Incoming notification popups</span>
-                        <select value="@_prefs.NotificationPopups" @onchange="args => SetNotificationPopups(args.Value?.ToString())">
-                            <option value="Off">Off (badge only)</option>
-                            <option value="Messages">Messages only</option>
-                            <option value="Warning">Warnings &amp; Messages</option>
-                            <option value="Info">All notifications</option>
-                        </select>
-                    </label>
-
-                    <label class="kiosk-check kiosk-check-wide">
-                        <input type="checkbox" checked="@_prefs.StickyUrgentAlerts"
-                               @onchange="args => SetStickyUrgentAlerts(args.Value is true)"/>
-                        <span>Keep Messages alerts pinned until dismissed</span>
-                    </label>
-
                     <label class="kiosk-check kiosk-check-wide">
                         <input type="checkbox" checked="@_prefs.ReDimAfterWake"
                                @onchange="args => SetReDimAfterWake(args.Value is true)"/>
@@ -1203,7 +1144,6 @@
     private DotNetObjectReference<Kiosk>? _selfRef;
     private CancellationTokenSource? _clockCts;
     private CancellationTokenSource? _toastCts;
-    private CancellationTokenSource? _bannerCts;
     private CancellationTokenSource? _sleepRedimCts;
     private CancellationTokenSource? _wakeShieldCts;
     private CancellationTokenSource? _pcOfflineCts;
@@ -1214,9 +1154,7 @@
     private readonly HashSet<string> _seenNotifications = [];
     private readonly HashSet<string> _unreadKeys = [];
     private IReadOnlyList<NotificationEntry> _notifications = [];
-    private readonly List<NotificationEntry> _bannerQueue = [];
 
-    private NotificationEntry? CurrentBanner => _bannerQueue.Count > 0 ? _bannerQueue[0] : null;
     private int _unreadCount => _unreadKeys.Count;
     private bool HasOpenModal => _customizing || _inboxOpen || _pcPowerOpen || _mediaModalOpen || _logsModalOpen || _selectedProcName is not null || _serviceModal is not null || _confirm is not null || _historySensor is not null;
 
@@ -1377,12 +1315,12 @@
     private IReadOnlyList<SensorView> MachineSensors(string source) =>
         [.. AllSensors.Where(view => view.Source.Equals(source, StringComparison.OrdinalIgnoreCase))];
 
-    private RenderFragment RenderSensorTile(SensorView view, string? barPower = null, (string Value, string Unit)? valueOverride = null) => __builder =>
+    private RenderFragment RenderSensorTile(SensorView view, string? barPower = null, (string Value, string Unit, string Label)? valueOverride = null) => __builder =>
     {
         HardwareIcon? hw = HardwareIconFor(view);
         string displayVal = valueOverride?.Value ?? ReadingValue(view);
         string? displayUnit = valueOverride is { } ov ? ov.Unit : ReadingUnit(view);
-        bool compactValue = valueOverride is not null;
+        string displayLabel = valueOverride?.Label ?? view.Name;
 
         <button type="button" class="kiosk-sensor @SensorStateClass(view)"
                 title="@($"{view.Name} · Tap for history")"
@@ -1400,26 +1338,26 @@
                     }
                 </span>
                 <div class="kiosk-sensor-body">
-                    <strong class="kiosk-sensor-value @(compactValue ? "is-compact-value" : "")">
+                    <strong class="kiosk-sensor-value">
                         <span>@displayVal</span>
                         @if (displayUnit is { Length: > 0 })
                         {
                             <span class="kiosk-sensor-unit">@displayUnit</span>
                         }
                     </strong>
-                    <span class="kiosk-sensor-label">@view.Name</span>
+                    <div class="kiosk-sensor-meta">
+                        <span class="kiosk-sensor-label">@displayLabel</span>
+                        @if (barPower is { Length: > 0 })
+                        {
+                            <span class="kiosk-meter-power">@barPower</span>
+                        }
+                    </div>
                 </div>
             </div>
             @if (view is { Min: not null, Max: not null })
             {
-                <div class="kiosk-meter-row">
-                    <div class="kiosk-meter" aria-hidden="true">
-                        <span class="kiosk-meter-fill @(hw?.Css ?? "") @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
-                    </div>
-                    @if (barPower is { Length: > 0 })
-                    {
-                        <span class="kiosk-meter-power">@barPower</span>
-                    }
+                <div class="kiosk-meter" aria-hidden="true">
+                    <span class="kiosk-meter-fill @(hw?.Css ?? "") @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
                 </div>
             }
         </button>
@@ -1497,8 +1435,7 @@
                 <Icon Name="@(bad ? "close" : "check")" Size="19"/>
             </span>
             <div class="kiosk-dock-text">
-                <strong>@(bad ? "Action failed" : "Done")</strong>
-                <span>@Message</span>
+                <strong>@Message</strong>
             </div>
         </button>
     };
@@ -2108,7 +2045,6 @@
         _notifications = entries;
         HashSet<string> liveKeys = [.. entries.Select(EntryKey)];
         _unreadKeys.IntersectWith(liveKeys);
-        _bannerQueue.RemoveAll(item => !liveKeys.Contains(EntryKey(item)));
 
         if (!_notificationsPrimed)
         {
@@ -2123,98 +2059,12 @@
             if (_seenNotifications.Add(EntryKey(entry))) fresh.Add(entry);
         }
 
-        if (fresh.Count == 0) return;
-
-        if (_inboxOpen) return;
+        if (fresh.Count == 0 || _inboxOpen) return;
 
         foreach (NotificationEntry entry in fresh)
         {
             _unreadKeys.Add(EntryKey(entry));
         }
-
-        // Queue fresh popups oldest-first so concurrent alerts play in arrival order
-        fresh.Reverse();
-        foreach (NotificationEntry entry in fresh)
-        {
-            if (ShouldPopup(entry)) EnqueueBanner(entry);
-        }
-    }
-
-    private bool ShouldPopup(NotificationEntry entry) => _prefs.NotificationPopups switch
-    {
-        "Off" => false,
-        "Messages" => entry.Level >= NotificationLevel.Messages,
-        "Info" => true,
-        _ => entry.Level >= NotificationLevel.Warning
-    };
-
-    private void EnqueueBanner(NotificationEntry entry)
-    {
-        string key = EntryKey(entry);
-        if (_bannerQueue.Any(existing => EntryKey(existing) == key)) return;
-        _bannerQueue.Add(entry);
-        if (_bannerQueue.Count == 1) ScheduleActiveBanner();
-    }
-
-    private void ScheduleActiveBanner()
-    {
-        _bannerCts?.Cancel();
-        _bannerCts?.Dispose();
-        _bannerCts = null;
-
-        if (CurrentBanner is not { } active) return;
-        if (active.Level == NotificationLevel.Messages && _prefs.StickyUrgentAlerts) return;
-
-        _bannerCts = new CancellationTokenSource();
-        CancellationToken token = _bannerCts.Token;
-        TimeSpan duration = active.Level switch
-        {
-            NotificationLevel.Messages => TimeSpan.FromSeconds(14),
-            NotificationLevel.Warning => TimeSpan.FromSeconds(10),
-            _ => TimeSpan.FromSeconds(6)
-        };
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(duration, token);
-                await InvokeAsync(() =>
-                {
-                    if (_bannerQueue.Count > 0 && ReferenceEquals(_bannerQueue[0], active))
-                    {
-                        _bannerQueue.RemoveAt(0);
-                        ScheduleActiveBanner();
-                        StateHasChanged();
-                    }
-                });
-            }
-            catch (OperationCanceledException)
-            {
-            }
-        }, token);
-    }
-
-    private void NextBanner()
-    {
-        if (_bannerQueue.Count <= 1) return;
-        NotificationEntry first = _bannerQueue[0];
-        _bannerQueue.RemoveAt(0);
-        _bannerQueue.Add(first);
-        ScheduleActiveBanner();
-    }
-
-    private void HideBanner()
-    {
-        if (_bannerQueue.Count == 0) return;
-        _bannerQueue.RemoveAt(0);
-        ScheduleActiveBanner();
-    }
-
-    private void ClearBanners()
-    {
-        _bannerCts?.Cancel();
-        _bannerQueue.Clear();
     }
 
     private static bool CanDismiss(NotificationEntry entry) =>
@@ -2229,8 +2079,6 @@
             string result = await State.DismissNotification(entry.Id!, entry.Version!);
             string key = EntryKey(entry);
             _unreadKeys.Remove(key);
-            _bannerQueue.RemoveAll(item => EntryKey(item) == key);
-            ScheduleActiveBanner();
             if (LooksLikeError(result))
             {
                 Message = result;
@@ -2246,7 +2094,6 @@
 
     private async Task OpenInbox()
     {
-        ClearBanners();
         _inboxOpen = true;
         await ReloadNotificationsAsync(force: true);
     }
@@ -2269,7 +2116,6 @@
             ScheduleToastClear();
             _unreadKeys.Clear();
             _seenNotifications.Clear();
-            ClearBanners();
             await ReloadNotificationsAsync(force: true);
         }
         finally
@@ -2403,11 +2249,6 @@
         return SavePrefs(_prefs with { AutoSwitchPc = autoSwitch });
     }
 
-    private Task SetStickyUrgentAlerts(bool sticky) => SavePrefs(_prefs with { StickyUrgentAlerts = sticky });
-
-    private Task SetNotificationPopups(string? mode) =>
-        SavePrefs(_prefs with { NotificationPopups = string.IsNullOrWhiteSpace(mode) ? "Warning" : mode });
-
     private Task ResetHome() => SavePrefs(_prefs with { Devices = null, Sensors = null });
     private Task ResetPc() => SavePrefs(_prefs with { PcSensors = null });
     private Task ResetCore() => SavePrefs(_prefs with { CoreSensors = null });
@@ -2437,11 +2278,6 @@
         {
             await _toastCts.CancelAsync();
             _toastCts.Dispose();
-        }
-        if (_bannerCts is not null)
-        {
-            await _bannerCts.CancelAsync();
-            _bannerCts.Dispose();
         }
         if (_sleepRedimCts is not null)
         {
@@ -2600,7 +2436,7 @@
         return null;
     }
 
-    private static (string Value, string Unit)? UsageOverrideFor(SensorView sensor, SourceView? computer)
+    private static (string Value, string Unit, string Label)? UsageOverrideFor(SensorView sensor, SourceView? computer)
     {
         string? raw = MatchesPcKind(sensor, "ram")
             ? ReadFact(computer, "memory")
@@ -2608,8 +2444,19 @@
                 ? ReadFact(computer, "vram")
                 : null;
         if (string.IsNullOrWhiteSpace(raw)) return null;
+
         string[] parts = raw.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length == 2 ? (parts[0], parts[1]) : (parts[0], "");
+        string unit = parts.Length == 2 ? parts[1] : "GB";
+        string[] pair = parts[0].Split('/');
+        if (pair.Length == 2
+            && double.TryParse(pair[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double used)
+            && double.TryParse(pair[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double total)
+            && total > 0)
+        {
+            int roundedTotal = (int)Math.Round(total, MidpointRounding.AwayFromZero);
+            return (used.ToString("0.0", CultureInfo.InvariantCulture), unit, $"{sensor.Name} {roundedTotal}{unit}");
+        }
+        return (parts[0], unit, sensor.Name);
     }
 
     private async Task QuitProcessAsync(ProcTile proc, bool force)
