@@ -1816,6 +1816,7 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-orb.hw-co2, .entity-icon.hw-co2 { background: rgba(45, 212, 191, 0.18); color: #2dd4bf; }
 .kiosk-orb.hw-tvoc, .entity-icon.hw-tvoc { background: rgba(163, 230, 53, 0.18); color: #a3e635; }
 .kiosk-orb.hw-amp, .entity-icon.hw-amp { background: rgba(251, 146, 60, 0.18); color: #fb923c; }
+.kiosk-orb.hw-kernel, .entity-icon.hw-kernel { background: rgba(244, 114, 182, 0.22); color: #f472b6; }
 .kiosk-orb.hw-alert, .entity-icon.hw-alert { background: rgba(255, 107, 107, 0.2); color: #ff6b6b; }
 .kiosk-orb.hw-muted, .entity-icon.hw-muted { background: rgba(138, 164, 192, 0.14); color: var(--text-muted); }
 
@@ -3695,6 +3696,7 @@ html.kiosk-touch * { cursor: none !important; }
     color: #b4a9ff;
 }
 
+.quick.kiosk-cmd-awake { border-color: rgba(235, 195, 92, 0.38); }
 .quick.kiosk-cmd-awake .kiosk-device-orb,
 .quick.kiosk-cmd-awake .kiosk-service-action-orb {
     background: rgba(235, 195, 92, 0.18);
@@ -3772,13 +3774,31 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .kiosk-service-orb {
-    background: rgba(138, 164, 192, 0.12);
-    color: var(--text-muted);
+    opacity: 0.5;
 }
 
 .kiosk-service-tile.is-running .kiosk-service-orb {
-    background: rgba(79, 214, 232, 0.22);
-    color: var(--accent-strong);
+    opacity: 1;
+}
+
+.kiosk-service-tile.is-running .kiosk-service-orb.hw-kernel {
+    background: rgba(244, 114, 182, 0.26);
+    color: #f472b6;
+}
+
+.kiosk-service-tile.is-running .kiosk-service-orb.hw-disk {
+    background: rgba(56, 189, 248, 0.28);
+    color: #38bdf8;
+}
+
+.kiosk-service-tile.is-running .kiosk-service-orb.hw-gpu {
+    background: rgba(129, 140, 248, 0.3);
+    color: #a5b4fc;
+}
+
+.kiosk-service-tile.is-running .kiosk-service-orb.hw-ram {
+    background: rgba(52, 211, 153, 0.28);
+    color: #34d399;
 }
 
 .kiosk-service-name {
@@ -3918,8 +3938,18 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 /* Prevent sticky hover/focus border highlights on touchscreens inside the kiosk */
-.kiosk .quick:hover:not(:disabled):not(.quick-active):not(.quick-partial):not(.quick-hold):not(.kiosk-pi-reboot-card):not(.kiosk-pi-shutdown-card):not(.kiosk-cmd-warn):not(.kiosk-cmd-danger) {
+.kiosk .quick:hover:not(:disabled):not(.quick-active):not(.quick-partial):not(.quick-hold):not(.kiosk-pi-reboot-card):not(.kiosk-pi-shutdown-card):not(.kiosk-cmd-warn):not(.kiosk-cmd-danger):not(.kiosk-cmd-awake):not(.kiosk-cmd-sleep) {
     border-color: var(--border);
+    background: var(--bg-raised);
+}
+
+.kiosk .quick.kiosk-cmd-awake:hover:not(:disabled):not(.quick-active) {
+    border-color: rgba(235, 195, 92, 0.38);
+    background: var(--bg-raised);
+}
+
+.kiosk .quick.kiosk-cmd-sleep:hover:not(:disabled):not(.quick-active) {
+    border-color: rgba(154, 146, 240, 0.38);
     background: var(--bg-raised);
 }
 

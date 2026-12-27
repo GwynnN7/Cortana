@@ -35,8 +35,8 @@ public static class EntityIcons
 		new("drop",       "Humidity",   "drop",       "hw-disk",     "💧"),
 		new("sun",        "Light",      "sun",        "hw-power",    "☀️"),
 		new("moon",       "Night",      "moon",       "hw-gpu",      "🌙"),
-		new("co2",        "CO₂",        "cloud",      "hw-co2",      "☁️"),
-		new("tvoc",       "TVOC",       "wind",       "hw-tvoc",     "☣️"),
+		new("co2",        "CO₂",        "co2",        "hw-co2",      "☁️"),
+		new("tvoc",       "TVOC",       "tvoc",       "hw-tvoc",     "☣️"),
 		new("motion",     "Motion",     "motion",     "hw-cpu",      "💠"),
 		new("air-alert",  "Air Alert",  "wind",       "hw-alert",    "💨"),
 		new("flask",      "Lab",        "flask",      "hw-ram",      "🧪"),
@@ -67,7 +67,7 @@ public static class EntityIcons
 		new("bell",       "Alert",      "bell",       "hw-alert",    "🔔"),
 
 		// Services
-		new("kernel",     "Kernel",     "brain",      "hw-cpu",      "🧠"),
+		new("kernel",     "Kernel",     "brain",      "hw-kernel",   "🧠"),
 		new("telegram",   "Telegram",   "send",       "hw-disk",     "✈️"),
 		new("discord",    "Discord",    "chat",       "hw-gpu",      "💬"),
 		new("web",        "Web",        "globe",      "hw-ram",      "🌐")

@@ -2352,7 +2352,7 @@
 
     private static (string Icon, string Tone) ServiceIconSpec(ServiceId service) => service switch
     {
-        ServiceId.Kernel => ("brain", "hw-cpu"),
+        ServiceId.Kernel => ("brain", "hw-kernel"),
         ServiceId.Telegram => ("send", "hw-disk"),
         ServiceId.Discord => ("chat", "hw-gpu"),
         ServiceId.Web => ("globe", "hw-ram"),
