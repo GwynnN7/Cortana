@@ -15,16 +15,19 @@
         <div class="kiosk-clock">
             <span class="kiosk-status-dot @(State.Online ? "is-ok" : "is-bad")" title="@OnlineTitle" aria-label="@(State.Online ? "Online" : "Offline")"></span>
             <time datetime="@_now.ToString("yyyy-MM-ddTHH:mm")">@_now.ToString("HH:mm")</time>
-            <span class="kiosk-date">@_now.ToString("ddd d MMM")</span>
 
             @if (_view == KioskView.Pc && AmbientSummary is { } ambient)
             {
                 <button type="button"
-                        class="kiosk-ambient-pill @(ambient.Alert ? "is-alert" : "")"
+                        class="kiosk-bar-pill kiosk-ambient-pill @(ambient.Alert ? "is-alert" : "")"
                         title="Room climate · Tap for Home"
                         @onclick="() => SelectView(KioskView.Home)">
                     @ambient.Text
                 </button>
+            }
+            else
+            {
+                <span class="kiosk-bar-pill kiosk-date-pill">@_now.ToString("ddd d MMM")</span>
             }
         </div>
 
@@ -173,7 +176,9 @@
                 DeviceView? pcDevice = ComputerDevice;
                 SensorView? pcRam = FindPcSensor("ram");
                 SensorView? pcDisk = FindPcSensor("disk");
-                IReadOnlyList<DiskUsage> pcDrives = PcDrives(computer);
+                IReadOnlyList<ProcTile> pcProcs = PcTopProcesses(computer);
+                string? netDown = ReadFact(computer, "net_down");
+                string? netUp = ReadFact(computer, "net_up");
 
                 IReadOnlyList<SensorView> piSensors = VisibleCoreSensors;
                 IReadOnlyList<ServiceId> services = VisibleCoreServices;
@@ -222,21 +227,27 @@
                                 <span class="kiosk-pc-host-os">@hostOs</span>
                             }
                         </div>
-                        @if (pcOnline && ReadFact(computer, "uptime") is { Length: > 0 } uptime)
-                        {
-                            <span class="kiosk-pc-uptime">Up @uptime</span>
-                        }
-                        else if (!pcOnline && pcDevice is { Offline: false })
-                        {
-                            <button type="button" class="btn btn-small kiosk-pc-wake-btn"
-                                    disabled="@(Busy || !State.Online || pcDevice.PulsePending)"
-                                    @onclick="() => RunWithAutoClear(() => State.SwitchDevice(pcDevice.Device, SwitchAction.On))">
-                                Power on
-                            </button>
-                        }
+                        <div class="kiosk-pc-host-right">
+                            @if (pcOnline && netDown is { Length: > 0 } && netUp is { Length: > 0 })
+                            {
+                                <span class="kiosk-pc-net" title="Network throughput">↓ @netDown · ↑ @netUp</span>
+                            }
+                            @if (pcOnline && ReadFact(computer, "uptime") is { Length: > 0 } uptime)
+                            {
+                                <span class="kiosk-pc-uptime">Up @uptime</span>
+                            }
+                            else if (!pcOnline && pcDevice is { Offline: false })
+                            {
+                                <button type="button" class="btn btn-small kiosk-pc-wake-btn"
+                                        disabled="@(Busy || !State.Online || pcDevice.PulsePending)"
+                                        @onclick="() => RunWithAutoClear(() => State.SwitchDevice(pcDevice.Device, SwitchAction.On))">
+                                    Power on
+                                </button>
+                            }
+                        </div>
                     </div>
 
-                    <div class="kiosk-resources-card" aria-label="Memory and storage">
+                    <div class="kiosk-resources-card" aria-label="Memory and top processes">
                         @if (pcRam is not null)
                         {
                             double ramPct = Percent(pcRam);
@@ -256,32 +267,41 @@
                                     <strong class="kiosk-res-val">@ReadingValue(pcRam)<span>%</span></strong>
                                 </div>
                                 <div class="kiosk-meter kiosk-res-meter" aria-hidden="true">
-                                    <span class="kiosk-meter-fill @ResourceFillClass(ramPct)" style="width: @ramPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                                    <span class="kiosk-meter-fill hw-ram @ResourceFillClass(ramPct)" style="width: @ramPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
                                 </div>
                             </button>
                         }
 
-                        @if (pcDrives.Count > 0)
+                        @if (pcOnline && pcProcs.Count > 0)
                         {
-                            <div class="kiosk-drives-list">
-                                @foreach (DiskUsage drive in pcDrives)
+                            <div class="kiosk-procs-list" aria-label="Top processes">
+                                <div class="kiosk-procs-head">
+                                    <span>Top processes</span>
+                                    @if (pcDisk is { Available: true })
+                                    {
+                                        <button type="button" class="kiosk-disk-chip"
+                                                title="Root disk usage · Tap for history"
+                                                @onclick="() => OpenHistory(pcDisk)">
+                                            Disk @ReadingValue(pcDisk)%
+                                        </button>
+                                    }
+                                </div>
+                                @foreach (ProcTile proc in pcProcs)
                                 {
-                                    <button type="button" class="kiosk-res-row kiosk-drive-row"
-                                            title="@($"{drive.Name} · {drive.Detail}")"
-                                            disabled="@(pcDisk is null)"
-                                            @onclick="() => { if (pcDisk is not null) OpenHistory(pcDisk); }">
-                                        <div class="kiosk-res-head">
-                                            <span class="kiosk-orb kiosk-res-orb hw-disk" aria-hidden="true">
-                                                <Icon Name="disk" Size="15"/>
-                                            </span>
-                                            <span class="kiosk-res-name">@drive.Name</span>
-                                            <span class="kiosk-res-detail">@drive.Detail</span>
-                                            <strong class="kiosk-res-val">@drive.Percent.ToString("0", CultureInfo.InvariantCulture)<span>%</span></strong>
+                                    double barPct = proc.CpuPercent >= 1
+                                        ? Math.Clamp(proc.CpuPercent, 4, 100)
+                                        : Math.Clamp(proc.RamMb / 40.0, 4, 100);
+                                    <div class="kiosk-proc-row" @key="proc.Name">
+                                        <div class="kiosk-proc-top">
+                                            <span class="kiosk-proc-dot @(proc.CpuPercent >= 20 ? "is-hot" : proc.CpuPercent >= 5 ? "is-busy" : "")" aria-hidden="true"></span>
+                                            <span class="kiosk-proc-name">@proc.Name</span>
+                                            <span class="kiosk-proc-ram">@FormatProcRam(proc.RamMb)</span>
+                                            <strong class="kiosk-proc-cpu">@proc.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)<span>%</span></strong>
                                         </div>
-                                        <div class="kiosk-meter kiosk-res-meter" aria-hidden="true">
-                                            <span class="kiosk-meter-fill @ResourceFillClass(drive.Percent)" style="width: @drive.Percent.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                                        <div class="kiosk-meter kiosk-proc-meter" aria-hidden="true">
+                                            <span class="kiosk-meter-fill @(proc.CpuPercent >= 25 ? "metric-warm" : "")" style="width: @barPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
                                         </div>
-                                    </button>
+                                    </div>
                                 }
                             </div>
                         }
@@ -299,7 +319,7 @@
                                     <strong class="kiosk-res-val">@ReadingValue(pcDisk)<span>%</span></strong>
                                 </div>
                                 <div class="kiosk-meter kiosk-res-meter" aria-hidden="true">
-                                    <span class="kiosk-meter-fill @ResourceFillClass(diskPct)" style="width: @diskPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                                    <span class="kiosk-meter-fill hw-disk @ResourceFillClass(diskPct)" style="width: @diskPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
                                 </div>
                             </button>
                         }
@@ -373,7 +393,7 @@
                         }
                     </div>
 
-                    @RenderHomeStatusDock()
+                    @RenderHomeInboxDock()
                 </section>
 
                 <section class="kiosk-pane kiosk-controls-pane" aria-label="Controls">
@@ -1003,7 +1023,7 @@
 
     private sealed record AmbientPill(string Text, bool Alert);
 
-    private sealed record DiskUsage(string Name, string Detail, double Percent);
+    private sealed record ProcTile(string Name, double CpuPercent, int RamMb);
 
     private sealed record HardwareIcon(string Name, string Css);
 
@@ -1130,7 +1150,7 @@
                 FindPcSensor("gpu"),
                 FindPcSensor("gpu_temp")
             ];
-            List<SensorView> found = [.. preferred.Where(sensor => sensor is not null)!];
+            List<SensorView> found = [.. preferred.OfType<SensorView>()];
             return found.Count > 0 ? found : AllPcSensors;
         }
     }
@@ -1421,31 +1441,52 @@
         </button>
     };
 
-    private RenderFragment RenderHomeStatusDock() => __builder =>
+    private RenderFragment RenderHomeInboxDock() => __builder =>
     {
-        SourceView? computer = State.Source(SourceIds.Computer);
-        bool pcOnline = PcConnected;
-        DesktopActivity? activity = pcOnline ? State.Activity : null;
-        NowPlaying? playing = pcOnline ? activity?.Playing : null;
-
-        <div class="kiosk-dock @DockActivityClass(pcOnline, activity)" aria-label="PC status">
-            <button type="button" class="kiosk-dock-main"
-                    title="@(pcOnline ? "Open PC tab" : "PC status")"
-                    @onclick="() => SelectView(KioskView.Pc)">
-                <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@ActivityIcon(pcOnline, activity)</span>
-                <div class="kiosk-dock-text">
-                    <strong>@ActivityTitle(pcOnline, activity)</strong>
-                    @if (ActivitySubtitle(pcOnline, activity, playing) is { } subtitle)
-                    {
-                        <span>@subtitle</span>
-                    }
-                </div>
-            </button>
-            @if (playing is not null)
-            {
-                <MediaControls Link="computer?.Desktop" Playing="playing" Disabled="Busy"/>
-            }
-        </div>
+        NotificationEntry? latest = _notifications.Count > 0 ? _notifications[0] : null;
+        if (latest is null)
+        {
+            <div class="kiosk-dock kiosk-home-inbox is-clear" aria-label="Notifications">
+                <button type="button" class="kiosk-dock-main" title="Open notifications" @onclick="OpenInbox">
+                    <span class="kiosk-orb kiosk-dock-orb kiosk-clear-orb" aria-hidden="true">
+                        <Icon Name="check" Size="20"/>
+                    </span>
+                    <div class="kiosk-dock-text">
+                        <strong>All clear</strong>
+                        <span>No notifications</span>
+                    </div>
+                </button>
+            </div>
+        }
+        else
+        {
+            int more = _notifications.Count - 1;
+            <div class="kiosk-dock kiosk-home-inbox kiosk-dock-alert kiosk-alert-@latest.Level.ToString().ToLowerInvariant()" aria-label="Latest notification">
+                <button type="button" class="kiosk-dock-main" title="Open notifications" @onclick="OpenInbox">
+                    <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@AlertIcon(latest.Level)</span>
+                    <div class="kiosk-dock-text">
+                        <span class="kiosk-dock-meta">
+                            <span class="kiosk-alert-source">@NotificationSettings.Label(latest.Source)</span>
+                            <time>@latest.Timestamp.ToLocalTime().ToString("HH:mm")</time>
+                            @if (more > 0)
+                            {
+                                <span class="kiosk-alert-count">+@more</span>
+                            }
+                        </span>
+                        <strong>@latest.Message</strong>
+                    </div>
+                </button>
+                @if (CanDismiss(latest))
+                {
+                    <button type="button" class="btn btn-ghost kiosk-alert-btn kiosk-alert-dismiss"
+                            disabled="@_inboxBusy"
+                            title="Dismiss notification" aria-label="Dismiss notification"
+                            @onclick="() => DismissEntryAsync(latest)">
+                        <Icon Name="check" Size="16"/>
+                    </button>
+                }
+            </div>
+        }
     };
 
     protected override async Task OnInitializedAsync()
@@ -2448,30 +2489,28 @@
         return null;
     }
 
-    private static IReadOnlyList<DiskUsage> PcDrives(SourceView? computer)
+    private static IReadOnlyList<ProcTile> PcTopProcesses(SourceView? computer)
     {
-        if (computer is null) return [];
-        List<DiskUsage> drives = [];
-        foreach (SourceFact fact in computer.Facts)
+        string? raw = ReadFact(computer, "top_procs");
+        if (string.IsNullOrWhiteSpace(raw)) return [];
+
+        List<ProcTile> result = [];
+        foreach (string item in raw.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
-            if (!fact.Key.StartsWith(DiskPrefix, StringComparison.Ordinal) || fact.Value.Length == 0) continue;
-            string name = fact.Key[DiskPrefix.Length..];
-            double pct = ParseUsagePercent(fact.Value);
-            drives.Add(new DiskUsage(name, fact.Value, pct));
+            string[] parts = item.Split('|');
+            if (parts.Length < 3) continue;
+            string name = parts[0].Trim();
+            if (name.Length == 0) continue;
+            double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double cpu);
+            int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ramMb);
+            result.Add(new ProcTile(name, Math.Clamp(cpu, 0, 100), Math.Max(0, ramMb)));
         }
-        return drives;
+        return result;
     }
 
-    private static double ParseUsagePercent(string text)
-    {
-        int slash = text.IndexOf('/');
-        if (slash <= 0) return 0;
-        string left = text[..slash].Trim();
-        string right = text[(slash + 1)..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-        if (!double.TryParse(left, NumberStyles.Float, CultureInfo.InvariantCulture, out double used)) return 0;
-        if (!double.TryParse(right, NumberStyles.Float, CultureInfo.InvariantCulture, out double total) || total <= 0) return 0;
-        return Math.Clamp(used / total * 100, 0, 100);
-    }
+    private static string FormatProcRam(int ramMb) => ramMb >= 1024
+        ? $"{ramMb / 1024.0:0.0} GB"
+        : $"{ramMb} MB";
 
     private static string ResourceFillClass(double pct) =>
         pct >= 90 ? "metric-hot" : pct >= 80 ? "metric-warm" : "";

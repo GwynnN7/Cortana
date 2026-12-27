@@ -175,11 +175,11 @@ internal static class Agent
 
 		return new SourceHello(Wire.Hello, Wire.Magic, Wire.Version, SourceIds.Computer, SourceKind.Computer,
 			[DeviceIds.Computer], ["cpu", "cpu_temp", "cpu_power", "gpu", "gpu_temp", "gpu_power", "ram", "disk", "at_desk", "locked", "gaming", "fullscreen", SensorIds.DesktopConnected],
-			Facts(sample, _lastAudio, _lastKeepAwake), capabilities);
+			Facts(sample, _lastAudio, _lastKeepAwake, ProcessMonitor.FormatTopProcesses(), ProcessMonitor.FormatNetworkRates()), capabilities);
 	}
 
 	/// The slow things that describe this machine rather than measure it
-	private static Dictionary<string, string> Facts(MachineSample sample, AudioSnapshot? audio, bool? keepAwake)
+	private static Dictionary<string, string> Facts(MachineSample sample, AudioSnapshot? audio, bool? keepAwake, string? topProcs = null, (string Down, string Up)? net = null)
 	{
 		var facts = new Dictionary<string, string>(
 		[
@@ -195,6 +195,12 @@ internal static class Agent
 			facts["volume"] = a.Volume.ToString(CultureInfo.InvariantCulture);
 			facts["muted"] = a.Muted ? "true" : "false";
 			facts["mic_muted"] = a.MicMuted ? "true" : "false";
+		}
+		if (!string.IsNullOrEmpty(topProcs)) facts["top_procs"] = topProcs;
+		if (net is { } n)
+		{
+			facts["net_down"] = n.Down;
+			facts["net_up"] = n.Up;
 		}
 		return facts;
 	}
@@ -296,14 +302,35 @@ internal static class Agent
 				{
 					AudioSnapshot? audio = await AudioControl.Local.ReadSnapshot();
 					bool? keepAwake = await KeepAwake.IsEnabled();
-					bool controlChanged = audio != _lastAudio || keepAwake != _lastKeepAwake;
+					string topProcs = ProcessMonitor.FormatTopProcesses();
+					(string Down, string Up)? net = ProcessMonitor.FormatNetworkRates();
 					bool dueFullFacts = DateTimeOffset.UtcNow - lastFullFacts >= FactsInterval;
-					if (controlChanged || dueFullFacts)
+					_lastAudio = audio;
+					_lastKeepAwake = keepAwake;
+
+					if (dueFullFacts)
 					{
-						_lastAudio = audio;
-						_lastKeepAwake = keepAwake;
-						if (dueFullFacts) lastFullFacts = DateTimeOffset.UtcNow;
-						Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, Facts(sample, audio, keepAwake)), CortanaEnvironment.WireJson), peer);
+						lastFullFacts = DateTimeOffset.UtcNow;
+						Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, Facts(sample, audio, keepAwake, topProcs, net)), CortanaEnvironment.WireJson), peer);
+					}
+					else
+					{
+						var liveFacts = new Dictionary<string, string>();
+						if (keepAwake is { } awake) liveFacts["keep_awake"] = awake ? "on" : "off";
+						if (audio is { } a)
+						{
+							liveFacts["volume"] = a.Volume.ToString(CultureInfo.InvariantCulture);
+							liveFacts["muted"] = a.Muted ? "true" : "false";
+							liveFacts["mic_muted"] = a.MicMuted ? "true" : "false";
+						}
+						if (!string.IsNullOrEmpty(topProcs)) liveFacts["top_procs"] = topProcs;
+						if (net is { } n)
+						{
+							liveFacts["net_down"] = n.Down;
+							liveFacts["net_up"] = n.Up;
+						}
+						if (liveFacts.Count > 0)
+							Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, liveFacts), CortanaEnvironment.WireJson), peer);
 					}
 				}
 			}
