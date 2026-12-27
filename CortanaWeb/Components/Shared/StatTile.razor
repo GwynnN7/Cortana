@@ -2,7 +2,7 @@
 {
     <button type="button" class="tile tile-interactive @(Muted ? "tile-muted" : "")"
             title="@($"{Label} · View history")" @onclick="OnClick">
-        <span class="tile-icon" aria-hidden="true">@Icon</span>
+        <span class="tile-icon" aria-hidden="true"><EntityIcon Value="@Icon" Size="22"/></span>
         <div class="tile-body">
             <span class="tile-label">@Label</span>
             <span class="tile-value">@Value</span>
@@ -12,7 +12,7 @@
 else
 {
     <div class="tile @(Muted ? "tile-muted" : "")">
-        <span class="tile-icon" aria-hidden="true">@Icon</span>
+        <span class="tile-icon" aria-hidden="true"><EntityIcon Value="@Icon" Size="22"/></span>
         <div class="tile-body">
             <span class="tile-label">@Label</span>
             <span class="tile-value">@Value</span>

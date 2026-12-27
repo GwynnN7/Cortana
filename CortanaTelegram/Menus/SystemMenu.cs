@@ -56,7 +56,7 @@ public sealed class SystemMenu : Menu
 
 		string readings = string.Join("\n", state.Sensors
 			.Where(sensor => sensor.Source == source && sensor.Available)
-			.Select(sensor => $"{sensor.Icon} • <b>{sensor.Name}</b>: {sensor.Value}{sensor.Unit}"));
+			.Select(sensor => $"{EntityIcons.ToPlainText(sensor.Icon)} • <b>{sensor.Name}</b>: {sensor.Value}{sensor.Unit}"));
 
 		return $"\n{emoji} <b>{name}</b>\n================\n" +
 			(facts.Length > 0 ? facts + "\n" : "") +

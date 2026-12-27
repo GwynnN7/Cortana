@@ -341,6 +341,7 @@
                             <div class="kiosk-device-grid @(homeDevicesVisible == 4 ? "kiosk-dev-layout-4" : "kiosk-dev-layout-6")">
                                 @foreach (DeviceView device in VisibleDevices)
                                 {
+                                    bool deviceVector = EntityIcons.TryResolve(device.Icon, out EntityIconSpec? deviceIconSpec);
                                     <button type="button"
                                             class="quick kiosk-device @(_prefs.ShowDeviceNames ? "" : "kiosk-device-icon-only") @(device.Partial ? "quick-partial" : device.State == PowerState.On ? "quick-active" : "") @(device.Offline ? "device-offline" : "")"
                                             disabled="@(Busy || !State.Online || device.Offline || device.PulsePending)"
@@ -348,7 +349,16 @@
                                             aria-label="@($"{device.Name}: {DeviceDetail(device)}")"
                                             @key="device.Device"
                                             @onclick="() => RunWithAutoClear(() => State.SwitchDevice(device.Device, SwitchAction.Toggle))">
-                                        <span class="kiosk-orb kiosk-device-orb" aria-hidden="true">@device.Icon</span>
+                                        <span class="kiosk-orb kiosk-device-orb @(deviceVector ? deviceIconSpec!.Tone : "")" aria-hidden="true">
+                                            @if (deviceVector)
+                                            {
+                                                <Icon Name="@deviceIconSpec!.SvgName" Size="24"/>
+                                            }
+                                            else
+                                            {
+                                                @device.Icon
+                                            }
+                                        </span>
                                         @if (_prefs.ShowDeviceNames)
                                         {
                                             <span class="kiosk-device-name">@device.Name</span>
@@ -965,15 +975,15 @@
                 </div>
 
                 @RenderOrderPicker("Devices",
-                    [.. VisibleDevices.Select(d => new PickerItem(d.Device, $"{d.Icon} {d.Name}"))],
-                    [.. AllDevices.Select(d => new PickerItem(d.Device, $"{d.Icon} {d.Name}"))],
+                    [.. VisibleDevices.Select(d => new PickerItem(d.Device, d.Name, d.Icon))],
+                    [.. AllDevices.Select(d => new PickerItem(d.Device, d.Name, d.Icon))],
                     "No registered devices yet.",
                     ToggleDevice,
                     MoveDevice)
 
                 @RenderOrderPicker("Sensors",
-                    [.. VisibleSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
-                    [.. AllSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
+                    [.. VisibleSensors.Select(s => new PickerItem(s.Sensor, s.Name, s.Icon))],
+                    [.. AllSensors.Select(s => new PickerItem(s.Sensor, s.Name, s.Icon))],
                     "No registered sensors yet.",
                     ToggleSensor,
                     MoveSensor)
@@ -1020,8 +1030,8 @@
                 </div>
 
                 @RenderOrderPicker("PC sensors",
-                    [.. VisiblePcSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
-                    [.. AllPcSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
+                    [.. VisiblePcSensors.Select(s => new PickerItem(s.Sensor, s.Name, s.Icon))],
+                    [.. AllPcSensors.Select(s => new PickerItem(s.Sensor, s.Name, s.Icon))],
                     "No registered PC sensors yet.",
                     TogglePcSensor,
                     MovePcSensor)
@@ -1043,8 +1053,8 @@
                 </div>
 
                 @RenderOrderPicker("Raspberry sensors",
-                    [.. VisibleCoreSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
-                    [.. AllCoreSensors.Select(s => new PickerItem(s.Sensor, $"{s.Icon} {s.Name}"))],
+                    [.. VisibleCoreSensors.Select(s => new PickerItem(s.Sensor, s.Name, s.Icon))],
+                    [.. AllCoreSensors.Select(s => new PickerItem(s.Sensor, s.Name, s.Icon))],
                     "No registered Raspberry sensors yet.",
                     ToggleCoreSensor,
                     MoveCoreSensor)
@@ -1096,15 +1106,13 @@
     private sealed record PcCommandTile(string Id, string Label, string Icon, ComputerCommand Command,
         string Argument = "", bool RequiresCapability = false, string? Tone = null, string? Confirmation = null);
 
-    private sealed record PickerItem(string Id, string Label, string? SvgIcon = null);
+    private sealed record PickerItem(string Id, string Label, string? IconValue = null);
 
     private sealed record ConfirmAction(string Title, string Prompt, string ConfirmLabel, bool Danger, Func<Task<string>> Action);
 
     private sealed record AmbientPill(string Text, bool Alert);
 
     private sealed record ProcTile(string Name, double CpuPercent, double GpuPercent, int RamMb, int VramMb, int Count, string RawName);
-
-    private sealed record HardwareIcon(string Name, string Css);
 
     private sealed record ServiceLogLine(ServiceId Service, DateTimeOffset? At, string TimeText, string Message, bool IsError, bool IsWarning);
 
@@ -1337,7 +1345,8 @@
 
     private RenderFragment RenderSensorTile(SensorView view, string? barPower = null, (string Value, string Unit, string Label)? valueOverride = null) => __builder =>
     {
-        HardwareIcon? hw = HardwareIconFor(view);
+        bool isVector = EntityIcons.TryResolve(view.Icon, out EntityIconSpec? iconSpec);
+        string tone = isVector ? iconSpec!.Tone : "";
         string displayVal = valueOverride?.Value ?? ReadingValue(view);
         string? displayUnit = valueOverride is { } ov ? ov.Unit : ReadingUnit(view);
         string displayLabel = valueOverride?.Label ?? view.Name;
@@ -1347,10 +1356,10 @@
                 @key="view.Sensor"
                 @onclick="() => OpenHistory(view)">
             <div class="kiosk-sensor-row">
-                <span class="kiosk-orb kiosk-sensor-orb @(hw?.Css ?? "") @ThermalClass(view)" aria-hidden="true">
-                    @if (hw is not null)
+                <span class="kiosk-orb kiosk-sensor-orb @tone @ThermalClass(view)" aria-hidden="true">
+                    @if (isVector)
                     {
-                        <Icon Name="@hw.Name" Size="24"/>
+                        <Icon Name="@iconSpec!.SvgName" Size="24"/>
                     }
                     else
                     {
@@ -1377,7 +1386,7 @@
             @if (view is { Min: not null, Max: not null })
             {
                 <div class="kiosk-meter" aria-hidden="true">
-                    <span class="kiosk-meter-fill @(hw?.Css ?? "") @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                    <span class="kiosk-meter-fill @tone @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
                 </div>
             }
         </button>
@@ -1403,9 +1412,9 @@
                         <label class="kiosk-order-check">
                             <input type="checkbox" checked
                                    @onchange="args => onToggle(item.Id, args.Value is true)"/>
-                            @if (item.SvgIcon is { } icon)
+                            @if (!string.IsNullOrWhiteSpace(item.IconValue))
                             {
-                                <Icon Name="@icon" Size="16"/>
+                                <EntityIcon Value="@item.IconValue" Size="16"/>
                             }
                             <span>@item.Label</span>
                         </label>
@@ -1427,9 +1436,9 @@
                         <label class="kiosk-order-check">
                             <input type="checkbox"
                                    @onchange="args => onToggle(item.Id, args.Value is true)"/>
-                            @if (item.SvgIcon is { } icon)
+                            @if (!string.IsNullOrWhiteSpace(item.IconValue))
                             {
-                                <Icon Name="@icon" Size="16"/>
+                                <EntityIcon Value="@item.IconValue" Size="16"/>
                             }
                             <span>@item.Label</span>
                         </label>
@@ -2490,29 +2499,6 @@
             "Force close",
             true,
             () => State.ComputerCommand(ComputerCommand.CloseApplication, $"force:{proc.RawName}"));
-    }
-
-    private static HardwareIcon? HardwareIconFor(SensorView sensor)
-    {
-        if (!sensor.Source.Equals(SourceIds.Computer, StringComparison.OrdinalIgnoreCase)
-            && !sensor.Source.Equals(SourceIds.Raspberry, StringComparison.OrdinalIgnoreCase))
-            return null;
-
-        string id = sensor.Sensor.ToLowerInvariant();
-        string name = sensor.Name.ToLowerInvariant();
-        bool isTemp = sensor.Unit.Contains("°C") || id.Contains("temp") || name.Contains("temp");
-        bool isPower = sensor.Unit.Contains('W') || id.Contains("power") || name.Contains("power");
-
-        if (isTemp && (id.Contains("gpu") || name.Contains("gpu"))) return new("thermo", "hw-gpu-temp");
-        if (isTemp && (id.Contains("cpu") || name.Contains("cpu"))) return new("thermo", "hw-cpu-temp");
-        if (isTemp) return new("thermo", "hw-cpu-temp");
-        if (isPower) return new("zap", "hw-power");
-        if (id.Contains("vram") || name == "vram") return new("gpu", "hw-gpu");
-        if (id.Contains("gpu") || name.Contains("gpu")) return new("gpu", "hw-gpu");
-        if (id.Contains("cpu") || name.Contains("cpu")) return new("cpu", "hw-cpu");
-        if (id.Contains("ram") || name == "ram" || name == "memory") return new("ram", "hw-ram");
-        if (id.Contains("disk") || name == "disk") return new("disk", "hw-disk");
-        return null;
     }
 
     private void ToggleProcSort(ProcSort sort) =>

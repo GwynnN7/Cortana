@@ -1,0 +1,65 @@
+<div class="icon-picker @(Compact ? "is-compact" : "")">
+    <div class="icon-picker-input">
+        <button type="button"
+                class="icon-picker-trigger @(EntityIcons.IsToken(Value) ? "is-vector" : "")"
+                disabled="@Disabled"
+                title="Choose a built-in vector icon"
+                aria-expanded="@_open"
+                @onclick="() => _open = !_open">
+            @if (!string.IsNullOrWhiteSpace(Value))
+            {
+                <EntityIcon Value="@Value" Size="18"/>
+            }
+            else
+            {
+                <span class="icon-picker-empty" aria-hidden="true">✦</span>
+            }
+        </button>
+        <input type="text"
+               value="@Value"
+               placeholder="@Placeholder"
+               disabled="@Disabled"
+               @oninput="OnInput"/>
+    </div>
+
+    @if (_open)
+    {
+        <div class="icon-picker-grid" role="listbox" aria-label="Built-in icons">
+            @foreach (EntityIconSpec spec in EntityIcons.All)
+            {
+                bool active = string.Equals(Value?.Trim(), spec.Token, StringComparison.OrdinalIgnoreCase);
+                <button type="button"
+                        class="icon-picker-swatch @(active ? "is-active" : "")"
+                        title="@spec.Label"
+                        aria-label="@spec.Label"
+                        aria-selected="@active"
+                        disabled="@Disabled"
+                        @onclick="() => Pick(spec.Token)">
+                    <span class="entity-icon @spec.Tone" aria-hidden="true">
+                        <Icon Name="@spec.SvgName" Size="18"/>
+                    </span>
+                    <span class="icon-picker-name">@spec.Label</span>
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Emoji or icon";
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool Compact { get; set; }
+
+    private bool _open;
+
+    private Task OnInput(ChangeEventArgs args) =>
+        ValueChanged.InvokeAsync(args.Value?.ToString() ?? "");
+
+    private async Task Pick(string token)
+    {
+        _open = false;
+        await ValueChanged.InvokeAsync(token);
+    }
+}

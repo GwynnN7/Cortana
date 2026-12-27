@@ -2,7 +2,7 @@
 @inject IJSRuntime Js
 @implements IAsyncDisposable
 
-<Modal Open="@(Sensor is not null)" Title="@ModalTitle" OnClose="OnClose">
+<Modal Open="@(Sensor is not null)" Title="@ModalTitle" TitleIcon="@Sensor?.Icon" OnClose="OnClose">
     <HeaderContent>
         @if (Sensor is not null)
         {
@@ -73,7 +73,7 @@
     private HistorySeries? _pendingInitial;
     private DateTimeOffset _anchorNow;
 
-    private string ModalTitle => Sensor is { } s ? $"{s.Icon} {s.Name}" : "History";
+    private string ModalTitle => Sensor is { } s ? s.Name : "History";
     private bool IsBinary => Sensor?.Kind == ReadingKind.Boolean;
 
     protected override async Task OnParametersSetAsync()

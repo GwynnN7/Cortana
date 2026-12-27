@@ -108,17 +108,18 @@ public sealed class PushService
 		SensorView[] readings = [.. _fabric.Sensors(inStatusOnly: true).Where(sensor => sensor.Available)];
 		string devices = string.Concat(_fabric.RegisteredDevices
 			.Where(device => device.InStatus && _fabric.IsOn(device.Id))
-			.Select(device => device.IconOn));
+			.Select(device => EntityIcons.ToPlainText(device.IconOn)));
 		if (activity?.Playing is { Paused: false }) devices += "♪";
 		if (automation.SleepMode) devices += "💤";
 		if (devices.Length > 0) parts.Add(devices);
 
-		string sensors = string.Concat(readings.Where(sensor => sensor.Kind == ReadingKind.Boolean).Select(sensor => sensor.Icon));
+		string sensors = string.Concat(readings.Where(sensor => sensor.Kind == ReadingKind.Boolean)
+			.Select(sensor => EntityIcons.ToPlainText(sensor.Icon)));
 		if (sensors.Length > 0) parts.Add(sensors);
 
 		string alerts = string.Concat(_warnings.All()
 			.Where(warning => warning is { Enabled: true, InStatus: true } && _warningState.IsActive(warning.Id))
-			.Select(warning => warning.Icon));
+			.Select(warning => EntityIcons.ToPlainText(warning.Icon)));
 		if (alerts.Length > 0) parts.Add(alerts);
 
 		if (readings.FirstOrDefault(sensor => sensor.Sensor == SensorIds.Temperature) is { } temperature)

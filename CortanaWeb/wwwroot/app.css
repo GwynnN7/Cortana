@@ -1805,13 +1805,15 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 /* Coloured hardware SVG icons & meters */
-.kiosk-orb.hw-cpu { background: rgba(81, 209, 246, 0.18); color: #51d1f6; }
-.kiosk-orb.hw-gpu { background: rgba(167, 139, 250, 0.2); color: #a78bfa; }
-.kiosk-orb.hw-cpu-temp { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
-.kiosk-orb.hw-gpu-temp { background: rgba(192, 132, 252, 0.2); color: #c084fc; }
-.kiosk-orb.hw-ram { background: rgba(52, 211, 153, 0.18); color: #34d399; }
-.kiosk-orb.hw-disk { background: rgba(96, 165, 250, 0.18); color: #60a5fa; }
-.kiosk-orb.hw-power { background: rgba(251, 191, 36, 0.18); color: #fbbf24; }
+.kiosk-orb.hw-cpu, .entity-icon.hw-cpu { background: rgba(81, 209, 246, 0.18); color: #51d1f6; }
+.kiosk-orb.hw-gpu, .entity-icon.hw-gpu { background: rgba(167, 139, 250, 0.2); color: #a78bfa; }
+.kiosk-orb.hw-vram, .entity-icon.hw-vram { background: rgba(217, 70, 239, 0.18); color: #e879f9; }
+.kiosk-orb.hw-cpu-temp, .entity-icon.hw-cpu-temp { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+.kiosk-orb.hw-gpu-temp, .entity-icon.hw-gpu-temp { background: rgba(192, 132, 252, 0.2); color: #c084fc; }
+.kiosk-orb.hw-ram, .entity-icon.hw-ram { background: rgba(52, 211, 153, 0.18); color: #34d399; }
+.kiosk-orb.hw-disk, .entity-icon.hw-disk { background: rgba(96, 165, 250, 0.18); color: #60a5fa; }
+.kiosk-orb.hw-power, .entity-icon.hw-power { background: rgba(251, 191, 36, 0.18); color: #fbbf24; }
+.kiosk-orb.hw-alert, .entity-icon.hw-alert { background: rgba(255, 107, 107, 0.2); color: #ff6b6b; }
 
 .kiosk-orb.hw-cpu-temp.metric-warm,
 .kiosk-orb.hw-gpu-temp.metric-warm { background: rgba(240, 179, 90, 0.22); color: #f0b35a; }
@@ -1821,10 +1823,133 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-orb.hw-gpu-temp.metric-hot { background: rgba(255, 107, 107, 0.26); color: #ff6b6b; }
 
 .kiosk-meter-fill.hw-gpu { background: #a78bfa; }
+.kiosk-meter-fill.hw-vram { background: #e879f9; }
 .kiosk-meter-fill.hw-gpu-temp { background: #c084fc; }
 .kiosk-meter-fill.hw-ram { background: #34d399; }
 .kiosk-meter-fill.hw-disk { background: #60a5fa; }
 .kiosk-meter-fill.hw-power { background: #fbbf24; }
+.kiosk-meter-fill.hw-alert { background: #ff6b6b; }
+
+/* Shared vector entity icons & Hardware icon picker */
+.entity-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.65em;
+    height: 1.65em;
+    border-radius: 50%;
+    flex-shrink: 0;
+    vertical-align: middle;
+}
+
+.entity-icon-text {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+
+.entity-inline,
+.modal-title,
+.option-with-icon {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.icon-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    min-width: 0;
+}
+
+.icon-picker-input {
+    display: flex;
+    align-items: stretch;
+    gap: 0.38rem;
+}
+
+.icon-picker-input input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.icon-picker-trigger {
+    flex: 0 0 auto;
+    width: 2.35rem;
+    padding: 0;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.icon-picker-trigger:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background: var(--bg-raised);
+}
+
+.icon-picker-trigger.is-vector {
+    border-color: rgba(81, 209, 246, 0.4);
+}
+
+.icon-picker-empty {
+    font-size: 0.9rem;
+    color: var(--text-dim);
+}
+
+.icon-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr));
+    gap: 0.35rem;
+    padding: 0.45rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    max-height: 12rem;
+    overflow-y: auto;
+}
+
+.icon-picker-swatch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.4rem 0.25rem;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: var(--bg-elevated);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 0.68rem;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.icon-picker-swatch:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    color: var(--text);
+}
+
+.icon-picker-swatch.is-active {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+    color: var(--text);
+}
+
+.icon-picker-name {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 
 .kiosk-sensor:active { transform: scale(0.97); }
 
@@ -3021,13 +3146,14 @@ html.kiosk-touch * { cursor: none !important; }
     flex: 0 0 auto;
     display: inline-flex;
     align-items: baseline;
-    gap: 0.42rem;
+    gap: 0.45rem;
 }
 
 .kiosk-proc-gpu {
     flex: 0 0 auto;
-    width: 2.55rem;
+    width: 2.65rem;
     text-align: right;
+    white-space: nowrap;
     font-size: 0.72rem;
     font-weight: 600;
     color: #c4b5fd;
@@ -3036,8 +3162,9 @@ html.kiosk-touch * { cursor: none !important; }
 
 .kiosk-proc-vram {
     flex: 0 0 auto;
-    width: 2.35rem;
+    width: 3.2rem;
     text-align: right;
+    white-space: nowrap;
     font-size: 0.72rem;
     font-weight: 400;
     color: rgba(245, 208, 254, 0.56);
@@ -3046,8 +3173,9 @@ html.kiosk-touch * { cursor: none !important; }
 
 .kiosk-proc-ram {
     flex: 0 0 auto;
-    width: 2.35rem;
+    width: 3.2rem;
     text-align: right;
+    white-space: nowrap;
     font-size: 0.72rem;
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
@@ -3055,8 +3183,9 @@ html.kiosk-touch * { cursor: none !important; }
 
 .kiosk-proc-cpu {
     flex: 0 0 auto;
-    width: 2.85rem;
+    width: 2.95rem;
     text-align: right;
+    white-space: nowrap;
     font-size: 0.8rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;

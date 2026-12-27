@@ -40,7 +40,7 @@ public sealed class SensorMenu : Menu
 		CortanaSnapshot state = snapshot.Value;
 
 		string rows = string.Join("\n", state.Sensors.Select(view =>
-			$"{view.Icon} • <b>{view.Name}:</b> {Reading(view)}"));
+			$"{EntityIcons.ToPlainText(view.Icon)} • <b>{view.Name}:</b> {Reading(view)}"));
 
 		AutomationView automation = state.Automation;
 

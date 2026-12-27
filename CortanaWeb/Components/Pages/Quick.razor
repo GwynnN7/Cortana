@@ -7,7 +7,7 @@
 <PageTitle>@Title</PageTitle>
 
 <div class="quick-run">
-    <span class="quick-run-icon" aria-hidden="true">@Icon</span>
+    <span class="quick-run-icon" aria-hidden="true"><EntityIcon Value="@Icon" Size="40"/></span>
     <h1>@Title</h1>
     @if (State.Online && (IsSleep || Target is not null))
     {

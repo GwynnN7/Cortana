@@ -97,7 +97,7 @@ else if (_tab == "devices")
                     {
                         <article class="memory" @key="device.Id">
                             <div class="memory-main">
-                                <span class="memory-text">@device.IconOn @device.Name</span>
+                                <span class="memory-text entity-inline"><EntityIcon Value="@device.IconOn" Size="18"/><span>@device.Name</span></span>
                                 <span class="memory-meta">
                                     @string.Join(", ", device.Channels.Select(channel => $"{SourceName(channel.Source)} · {channel.Channel}"))
                                     @if (device.InStatus)
@@ -154,7 +154,7 @@ else if (_tab == "sensors")
                     {
                         <article class="memory" @key="sensor.Id">
                             <div class="memory-main">
-                                <span class="memory-text">@sensor.IconHigh @sensor.Name</span>
+                                <span class="memory-text entity-inline"><EntityIcon Value="@sensor.IconHigh" Size="18"/><span>@sensor.Name</span></span>
                                 <span class="memory-meta">
                                     @sensor.Channel @sensor.Unit
                                     @if (sensor is { Min: not null, Max: not null })
@@ -206,7 +206,7 @@ else if (_tab == "sensors")
             {
                 <article class="memory">
                     <div class="memory-main">
-                        <span class="memory-text">@composite.IconHigh @composite.Name</span>
+                        <span class="memory-text entity-inline"><EntityIcon Value="@composite.IconHigh" Size="18"/><span>@composite.Name</span></span>
                         <span class="memory-meta">
                             @string.Join(composite.Mode == BindMode.All ? " and " : " or ", composite.Inputs.Select(Describe))
                             <text> · holds @(composite.HoldSeconds is { } seconds ? $"{seconds}s" : "the motion timeout")</text>
@@ -295,7 +295,7 @@ else
             {
                 <article class="memory @(view.Warning.Enabled ? "" : "is-disabled")" @key="view.Warning.Id">
                     <div class="memory-main">
-                        <span class="memory-text">@view.Warning.Icon @view.Warning.Name</span>
+                        <span class="memory-text entity-inline"><EntityIcon Value="@view.Warning.Icon" Size="18"/><span>@view.Warning.Name</span></span>
                         <span class="memory-meta">@view.Warning.Message</span>
                         <span class="memory-meta">
                             @foreach (Trigger trigger in view.Warning.Triggers)
@@ -455,10 +455,10 @@ else
             <summary>Device icons</summary>
             <div class="hardware-fields">
                 <label>On icon
-                    <input type="text" placeholder="🟢" @bind="_iconHigh" @bind:event="oninput" disabled="@_busy"/>
+                    <EntityIconPicker @bind-Value="_iconHigh" Placeholder="🟢 or icon:lamp" Disabled="@_busy"/>
                 </label>
                 <label>Off icon
-                    <input type="text" placeholder="Same as On" @bind="_iconLow" @bind:event="oninput" disabled="@_busy"/>
+                    <EntityIconPicker @bind-Value="_iconLow" Placeholder="Same as On" Disabled="@_busy"/>
                 </label>
             </div>
         </details>
@@ -539,10 +539,14 @@ else
     <details class="hardware-display">
         <summary>Display</summary>
         <div class="hardware-fields">
-            <label>@(_kind == ReadingKind.Boolean ? "On icon" : "Icon") <input type="text" @bind="_iconHigh" @bind:event="oninput" disabled="@_busy"/></label>
+            <label>@(_kind == ReadingKind.Boolean ? "On icon" : "Icon")
+                <EntityIconPicker @bind-Value="_iconHigh" Placeholder="Emoji or icon:cpu" Disabled="@_busy"/>
+            </label>
             @if (_kind == ReadingKind.Boolean)
             {
-                <label>Off icon <input type="text" @bind="_iconLow" @bind:event="oninput" disabled="@_busy"/></label>
+                <label>Off icon
+                    <EntityIconPicker @bind-Value="_iconLow" Placeholder="Emoji or icon" Disabled="@_busy"/>
+                </label>
             }
             else
             {
@@ -658,8 +662,8 @@ else
     <div class="field-row">
         <input type="text" placeholder="Name" @bind="_name" @bind:event="oninput" disabled="@_busy"/>
         <div class="icon-pair">
-            <input type="text" placeholder="On" @bind="_iconHigh" @bind:event="oninput" disabled="@_busy" class="icon-field"/>
-            <input type="text" placeholder="Off" @bind="_iconLow" @bind:event="oninput" disabled="@_busy" class="icon-field"/>
+            <EntityIconPicker @bind-Value="_iconHigh" Placeholder="On" Disabled="@_busy" Compact="true"/>
+            <EntityIconPicker @bind-Value="_iconLow" Placeholder="Off" Disabled="@_busy" Compact="true"/>
         </div>
     </div>
 
@@ -727,7 +731,9 @@ else
             </select>
             <span class="section-hint">Messages opens a separate Android notification.</span>
         </label>
-        <label>Icon <input type="text" @bind="_iconHigh" @bind:event="oninput" disabled="@_busy"/></label>
+        <label>Icon
+            <EntityIconPicker @bind-Value="_iconHigh" Placeholder="Emoji or icon:bell" Disabled="@_busy"/>
+        </label>
         <label>Cooldown (min) <input type="text" inputmode="numeric" @bind="_cooldown" @bind:event="oninput" disabled="@_busy"/></label>
     </div>
 

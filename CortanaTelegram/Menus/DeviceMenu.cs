@@ -26,7 +26,7 @@ public sealed class DeviceMenu : Menu
 		_devices = snapshot.Value.Devices;
 
 		string rows = string.Join("\n", _devices.Select(view =>
-			$"{view.Icon} • <b>{view.Name}</b> {(view.State == PowerState.On ? "🟢" : "🔴")}"));
+			$"{EntityIcons.ToPlainText(view.Icon)} • <b>{view.Name}</b> {(view.State == PowerState.On ? "🟢" : "🔴")}"));
 
 		AutomationView automation = snapshot.Value.Automation;
 

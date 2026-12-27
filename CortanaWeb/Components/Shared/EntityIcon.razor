@@ -1,0 +1,16 @@
+@if (EntityIcons.TryResolve(Value, out EntityIconSpec spec))
+{
+    <span class="entity-icon @spec.Tone @Class" aria-hidden="true">
+        <Icon Name="@spec.SvgName" Size="@Size"/>
+    </span>
+}
+else if (!string.IsNullOrWhiteSpace(Value))
+{
+    <span class="entity-icon-text @Class" aria-hidden="true">@Value</span>
+}
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public int Size { get; set; } = 20;
+    [Parameter] public string Class { get; set; } = "";
+}

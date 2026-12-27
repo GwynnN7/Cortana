@@ -55,10 +55,10 @@
         <div class="options">
             @foreach (SensorView view in State.Snapshot?.Sensors ?? [])
             {
-                <label>
+                <label class="option-with-icon">
                     <input type="checkbox" disabled="@_layoutBusy" checked="@_layout.Sensors.Contains(view.Sensor)"
                            @onchange="args => ToggleSensor(view.Sensor, (bool)(args.Value ?? false))"/>
-                    @view.Icon @view.Name
+                    <EntityIcon Value="@view.Icon" Size="16"/> @view.Name
                 </label>
             }
         </div>
@@ -76,7 +76,7 @@
         {
             <button class="quick @(device.Partial ? "quick-partial" : device.State == PowerState.On ? "quick-active" : "") @(device.Offline ? "device-offline" : "")"
                     disabled="@(Busy || device.Offline || device.PulsePending)" @onclick="() => Run(() => State.SwitchDevice(device.Device, SwitchAction.Toggle))">
-                <span class="quick-emoji" aria-hidden="true">@device.Icon</span> @device.Name
+                <span class="quick-emoji" aria-hidden="true"><EntityIcon Value="@device.Icon" Size="20"/></span> @device.Name
                 <small>@(device.StatusDetail ?? (device.Uncertain && !device.Offline ? "Output state uncertain" : device.Partial ? "Partly on" : device.State.ToString()))</small>
             </button>
         }
@@ -87,10 +87,10 @@
         <div class="options">
             @foreach (DeviceView device in State.Snapshot?.Devices ?? [])
             {
-                <label>
+                <label class="option-with-icon">
                     <input type="checkbox" disabled="@_layoutBusy" checked="@_layout.Devices.Contains(device.Device)"
                            @onchange="args => ToggleDevice(device.Device, (bool)(args.Value ?? false))"/>
-                    @device.Icon @device.Name
+                    <EntityIcon Value="@device.Icon" Size="16"/> @device.Name
                 </label>
             }
         </div>
