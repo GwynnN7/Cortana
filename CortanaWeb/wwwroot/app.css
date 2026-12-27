@@ -3032,6 +3032,14 @@ html.kiosk-touch * { cursor: none !important; }
     font-variant-numeric: tabular-nums;
 }
 
+.kiosk-proc-vram {
+    flex: 0 0 auto;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #e879f9;
+    font-variant-numeric: tabular-nums;
+}
+
 .kiosk-proc-ram {
     flex: 0 0 auto;
     font-size: 0.72rem;
@@ -3055,6 +3063,7 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .kiosk-proc-gpu.is-primary { color: #d8b4fe; font-weight: 700; }
+.kiosk-proc-vram.is-primary { color: #f5d0fe; font-weight: 700; }
 .kiosk-proc-ram.is-primary { color: #34d399; font-weight: 700; }
 .kiosk-proc-cpu.is-primary { color: var(--accent-strong); }
 

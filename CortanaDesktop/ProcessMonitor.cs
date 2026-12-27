@@ -16,10 +16,12 @@ internal readonly record struct ProcessEntry(
 internal static class ProcessMonitor
 {
 	private static readonly Lock Gate = new();
-	private static readonly Dictionary<int, (string Name, ulong CpuJiffies, ulong GpuNs)> PrevProcs = [];
+	private static readonly Dictionary<int, (string Name, ulong StartTime, ulong CpuJiffies, ulong GpuNs)> PrevProcs = [];
 	private static ulong _prevTotalJiffies;
+	private static ulong _prevScanStartUptimeTicks;
 	private static long _prevTickMs;
 	private static readonly int PageSizeKb = Math.Max(1, Environment.SystemPageSize / 1024);
+	private const double ClockTicksPerSecond = 100.0;
 
 	private static readonly Dictionary<string, string> FriendlyNames = new(StringComparer.OrdinalIgnoreCase)
 	{
@@ -64,22 +66,23 @@ internal static class ProcessMonitor
 
 		try
 		{
+			ulong scanStartUptimeTicks = ReadUptimeTicks();
 			ulong totalJiffies = ReadTotalCpuJiffies();
 			long nowTickMs = Environment.TickCount64;
 			double gpuPowerFactor = MachineMetrics.GpuPowerFactor();
-			var current = new Dictionary<int, (string Name, string RawName, ulong CpuJiffies, ulong GpuNs, int RamMb, int VramMb)>();
+			var current = new Dictionary<int, (string Name, string RawName, ulong StartTime, ulong CpuJiffies, ulong GpuNs, int RamMb, int VramMb)>();
 
 			foreach (string dir in Directory.EnumerateDirectories("/proc"))
 			{
 				string fileName = Path.GetFileName(dir);
 				if (!int.TryParse(fileName, NumberStyles.None, CultureInfo.InvariantCulture, out int pid)) continue;
 
-				if (!TryReadProcess(dir, out string rawName, out ulong procJiffies, out int ramMb)) continue;
+				if (!TryReadProcess(dir, out string rawName, out ulong startTime, out ulong procJiffies, out int ramMb)) continue;
 				if (ramMb <= 0 && procJiffies == 0) continue;
 
 				(ulong gpuNs, int vramMb) = ReadProcessGpu(dir);
 				string name = FriendlyName(rawName);
-				current[pid] = (name, rawName, procJiffies, gpuNs, ramMb, vramMb);
+				current[pid] = (name, rawName, startTime, procJiffies, gpuNs, ramMb, vramMb);
 			}
 
 			var grouped = new Dictionary<string, (double Cpu, double Gpu, int Ram, int Vram, int Count, string PrimaryRaw, int PrimaryRam)>(StringComparer.OrdinalIgnoreCase);
@@ -91,23 +94,31 @@ internal static class ProcessMonitor
 				bool haveCpuBaseline = _prevTotalJiffies > 0 && totalDelta > 0;
 				double elapsedNs = elapsedMs * 1_000_000.0;
 
-				foreach ((int pid, (string name, string rawName, ulong jiffies, ulong gpuNs, int ramMb, int vramMb)) in current)
+				foreach ((int pid, (string name, string rawName, ulong startTime, ulong jiffies, ulong gpuNs, int ramMb, int vramMb)) in current)
 				{
 					double cpu = 0;
 					double gpu = 0;
-					if (PrevProcs.TryGetValue(pid, out var prev) && prev.Name == name)
+					if (PrevProcs.TryGetValue(pid, out var prev) && prev.StartTime == startTime && prev.Name == name)
 					{
 						if (haveCpuBaseline && jiffies >= prev.CpuJiffies)
 							cpu = Math.Clamp((jiffies - prev.CpuJiffies) / (double)totalDelta * 100.0, 0, 100);
 						if (elapsedNs > 0 && gpuNs >= prev.GpuNs && prev.GpuNs > 0)
 							gpu = Math.Clamp((gpuNs - prev.GpuNs) / elapsedNs * 100.0 * gpuPowerFactor, 0, 100);
 					}
+					else if (haveCpuBaseline && _prevScanStartUptimeTicks > 0 && startTime + 10 >= _prevScanStartUptimeTicks)
+					{
+						// Short-lived process (e.g. cc1plus/clang++) spawned during this sample window: all of its CPU/GPU time belongs to this interval
+						if (jiffies > 0)
+							cpu = Math.Clamp(jiffies / (double)totalDelta * 100.0, 0, 100);
+						if (elapsedNs > 0 && gpuNs > 0)
+							gpu = Math.Clamp(gpuNs / elapsedNs * 100.0 * gpuPowerFactor, 0, 100);
+					}
 
 					if (grouped.TryGetValue(name, out var agg))
 					{
 						bool preferRaw = PreferMainBinary(rawName, agg.PrimaryRaw, ramMb, agg.PrimaryRam);
 						grouped[name] = (
-							agg.Cpu + cpu,
+							Math.Min(100, agg.Cpu + cpu),
 							Math.Min(100, agg.Gpu + gpu),
 							agg.Ram + ramMb,
 							agg.Vram + vramMb,
@@ -122,9 +133,10 @@ internal static class ProcessMonitor
 				}
 
 				PrevProcs.Clear();
-				foreach ((int pid, (string name, _, ulong jiffies, ulong gpuNs, _, _)) in current)
-					PrevProcs[pid] = (name, jiffies, gpuNs);
+				foreach ((int pid, (string name, _, ulong startTime, ulong jiffies, ulong gpuNs, _, _)) in current)
+					PrevProcs[pid] = (name, startTime, jiffies, gpuNs);
 				_prevTotalJiffies = totalJiffies;
+				_prevScanStartUptimeTicks = scanStartUptimeTicks;
 				_prevTickMs = nowTickMs;
 			}
 
@@ -140,25 +152,30 @@ internal static class ProcessMonitor
 						kv.Value.Vram,
 						kv.Value.Count,
 						kv.Value.PrimaryRaw))
-					.Where(p => p.RamMb >= 15 || p.CpuPercent >= 0.4 || p.GpuPercent >= 0.4)
+					.Where(p => p.RamMb >= 15 || p.VramMb >= 32 || p.CpuPercent >= 0.4 || p.GpuPercent >= 0.4)
 			];
 
 			var selected = new Dictionary<string, ProcessEntry>(StringComparer.OrdinalIgnoreCase);
-			foreach (ProcessEntry p in all.OrderByDescending(CombinedScore).Take(limit))
-				selected.TryAdd(p.Name, p);
-			foreach (ProcessEntry p in all.OrderByDescending(p => p.CpuPercent).Take(4))
-				selected.TryAdd(p.Name, p);
-			foreach (ProcessEntry p in all.Where(p => p.GpuPercent > 0 || p.VramMb > 0).OrderByDescending(p => p.GpuPercent).ThenByDescending(p => p.VramMb).Take(4))
-				selected.TryAdd(p.Name, p);
-			foreach (ProcessEntry p in all.OrderByDescending(p => p.RamMb).Take(4))
-				selected.TryAdd(p.Name, p);
+			void TryInclude(IEnumerable<ProcessEntry> source, int take)
+			{
+				foreach (ProcessEntry p in source.Take(take))
+				{
+					if (selected.Count >= limit) break;
+					selected.TryAdd(p.Name, p);
+				}
+			}
+
+			TryInclude(all.Where(p => p.CpuPercent >= 0.4).OrderByDescending(p => p.CpuPercent), 3);
+			TryInclude(all.Where(p => p.GpuPercent >= 0.4).OrderByDescending(p => p.GpuPercent), 2);
+			TryInclude(all.Where(p => p.VramMb >= 64).OrderByDescending(p => p.VramMb), 3);
+			TryInclude(all.OrderByDescending(p => p.RamMb), 3);
+			TryInclude(all.OrderByDescending(CombinedScore), limit);
 
 			return
 			[
 				.. selected.Values
 					.OrderByDescending(CombinedScore)
 					.ThenByDescending(p => p.RamMb)
-					.Take(limit)
 			];
 		}
 		catch
@@ -185,7 +202,7 @@ internal static class ProcessMonitor
 		|| raw.StartsWith("Socket ", StringComparison.OrdinalIgnoreCase);
 
 	private static double CombinedScore(ProcessEntry p) =>
-		p.CpuPercent * 1.4 + p.GpuPercent * 1.4 + p.RamMb / 180.0;
+		p.CpuPercent * 1.4 + p.GpuPercent * 1.4 + p.RamMb / 180.0 + p.VramMb / 180.0;
 
 	private static (ulong GpuNs, int VramMb) ReadProcessGpu(string procDir)
 	{
@@ -266,9 +283,26 @@ internal static class ProcessMonitor
 		return sum;
 	}
 
-	private static bool TryReadProcess(string procDir, out string name, out ulong jiffies, out int ramMb)
+	private static ulong ReadUptimeTicks()
+	{
+		try
+		{
+			string text = File.ReadAllText("/proc/uptime");
+			int space = text.IndexOf(' ');
+			string token = space > 0 ? text[..space] : text.Trim();
+			if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds) && seconds > 0)
+				return (ulong)(seconds * ClockTicksPerSecond);
+		}
+		catch
+		{
+		}
+		return 0;
+	}
+
+	private static bool TryReadProcess(string procDir, out string name, out ulong startTime, out ulong jiffies, out int ramMb)
 	{
 		name = "";
+		startTime = 0;
 		jiffies = 0;
 		ramMb = 0;
 
@@ -283,10 +317,11 @@ internal static class ProcessMonitor
 			if (name.Length == 0) return false;
 
 			string[] rest = stat[(close + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-			if (rest.Length < 13) return false;
+			if (rest.Length < 20) return false;
 
 			if (!ulong.TryParse(rest[11], NumberStyles.None, CultureInfo.InvariantCulture, out ulong utime)) return false;
 			if (!ulong.TryParse(rest[12], NumberStyles.None, CultureInfo.InvariantCulture, out ulong stime)) return false;
+			ulong.TryParse(rest[19], NumberStyles.None, CultureInfo.InvariantCulture, out startTime);
 			jiffies = utime + stime;
 
 			string[] statm = File.ReadAllText(Path.Combine(procDir, "statm")).Split(' ', StringSplitOptions.RemoveEmptyEntries);

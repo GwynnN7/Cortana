@@ -200,6 +200,7 @@
                     <div class="kiosk-resources-card kiosk-procs-card" aria-label="Top processes">
                         @if (pcOnline && pcProcs.Count > 0)
                         {
+                            bool hasVram = pcProcs.Any(p => p.VramMb > 0) || ReadFact(computer, "vram") is { Length: > 0 };
                             <div class="kiosk-procs-head">
                                 <div class="kiosk-proc-sorts" role="group" aria-label="Sort processes by">
                                     <button type="button"
@@ -210,6 +211,13 @@
                                             class="kiosk-sort-chip @(_procSort == ProcSort.Gpu ? "is-active" : "")"
                                             aria-pressed="@(_procSort == ProcSort.Gpu)"
                                             @onclick="() => ToggleProcSort(ProcSort.Gpu)">GPU</button>
+                                    @if (hasVram)
+                                    {
+                                        <button type="button"
+                                                class="kiosk-sort-chip @(_procSort == ProcSort.Vram ? "is-active" : "")"
+                                                aria-pressed="@(_procSort == ProcSort.Vram)"
+                                                @onclick="() => ToggleProcSort(ProcSort.Vram)">VRAM</button>
+                                    }
                                     <button type="button"
                                             class="kiosk-sort-chip @(_procSort == ProcSort.Ram ? "is-active" : "")"
                                             aria-pressed="@(_procSort == ProcSort.Ram)"
@@ -237,6 +245,10 @@
                                             @if (_procSort == ProcSort.Gpu || proc.GpuPercent >= 0.5)
                                             {
                                                 <span class="kiosk-proc-gpu @(_procSort == ProcSort.Gpu ? "is-primary" : "")">@proc.GpuPercent.ToString("0.0", CultureInfo.InvariantCulture)%</span>
+                                            }
+                                            @if (_procSort == ProcSort.Vram || proc.VramMb >= 64)
+                                            {
+                                                <span class="kiosk-proc-vram @(_procSort == ProcSort.Vram ? "is-primary" : "")">@FormatProcRam(proc.VramMb)</span>
                                             }
                                             <span class="kiosk-proc-ram @(_procSort == ProcSort.Ram ? "is-primary" : "")">@FormatProcRam(proc.RamMb)</span>
                                             <strong class="kiosk-proc-cpu @(_procSort == ProcSort.Cpu ? "is-primary" : "")">@proc.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)<span>%</span></strong>
@@ -1055,7 +1067,7 @@
 @code {
     private enum KioskView { Pc = 0, Home = 1, Core = 2 }
     private enum InboxFilter { All, Alerts, Jobs }
-    private enum ProcSort { None, Cpu, Gpu, Ram }
+    private enum ProcSort { None, Cpu, Gpu, Vram, Ram }
 
     private sealed record KioskPrefs(
         string[]? Devices = null,
@@ -1094,10 +1106,10 @@
 
     private static readonly PcCommandTile[] PowerPcCommands =
     [
-        new("suspend", "Suspend", "moon", ComputerCommand.Suspend, Tone: "sleep", Confirmation: "Suspend the PC now?"),
-        new("swap-os", "SwapOS", "windows", ComputerCommand.SwapOS, Tone: "windows", Confirmation: "Swap OS and reboot the PC?"),
-        new("reboot", "Reboot", "reboot", ComputerCommand.Reboot, Tone: "warn", Confirmation: "Restart the PC now?"),
-        new("shutdown", "Shutdown", "power", ComputerCommand.Shutdown, Tone: "danger", Confirmation: "Shut down the PC now?")
+        new("suspend", "Suspend", "moon", ComputerCommand.Suspend, Tone: "sleep"),
+        new("swap-os", "SwapOS", "windows", ComputerCommand.SwapOS, Tone: "windows"),
+        new("reboot", "Reboot", "reboot", ComputerCommand.Reboot, Tone: "warn"),
+        new("shutdown", "Shutdown", "power", ComputerCommand.Shutdown, Tone: "danger")
     ];
 
     private static readonly ServiceId[] AllCoreServices = Enum.GetValues<ServiceId>();
@@ -2007,15 +2019,10 @@
         }
     }
 
-    private void SelectPcPowerCommand(PcCommandTile tile)
+    private Task SelectPcPowerCommand(PcCommandTile tile)
     {
         _pcPowerOpen = false;
-        _confirm = new ConfirmAction(
-            tile.Label,
-            tile.Confirmation ?? $"{tile.Label} the PC now?",
-            tile.Label,
-            tile.Tone == "danger",
-            () => State.ComputerCommand(tile.Command, tile.Argument));
+        return RunWithAutoClear(() => State.ComputerCommand(tile.Command, tile.Argument));
     }
 
     private void ConfirmPiReboot() => _confirm = new ConfirmAction(
@@ -2513,7 +2520,8 @@
         return _procSort switch
         {
             ProcSort.Cpu => [.. raw.OrderByDescending(p => p.CpuPercent).ThenByDescending(p => p.RamMb)],
-            ProcSort.Gpu => [.. raw.OrderByDescending(p => p.GpuPercent).ThenByDescending(p => p.CpuPercent)],
+            ProcSort.Gpu => [.. raw.OrderByDescending(p => p.GpuPercent).ThenByDescending(p => p.VramMb).ThenByDescending(p => p.CpuPercent)],
+            ProcSort.Vram => [.. raw.OrderByDescending(p => p.VramMb).ThenByDescending(p => p.GpuPercent).ThenByDescending(p => p.CpuPercent)],
             ProcSort.Ram => [.. raw.OrderByDescending(p => p.RamMb).ThenByDescending(p => p.CpuPercent)],
             _ => raw
         };
