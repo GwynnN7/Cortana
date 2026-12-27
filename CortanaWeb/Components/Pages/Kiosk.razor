@@ -13,8 +13,10 @@
 <div class="kiosk" @onpointerdown="OnKioskActivity">
     <header class="kiosk-bar">
         <div class="kiosk-clock">
-            <span class="kiosk-status-dot @(State.Online ? "is-ok" : "is-bad")" title="@OnlineTitle" aria-label="@(State.Online ? "Online" : "Offline")"></span>
-            <time datetime="@_now.ToString("yyyy-MM-ddTHH:mm")">@_now.ToString("HH:mm")</time>
+            <a class="kiosk-clock-link" href="/" title="Full dashboard" aria-label="Full dashboard">
+                <span class="kiosk-status-dot @(State.Online ? "is-ok" : "is-bad")" title="@OnlineTitle" aria-label="@(State.Online ? "Online" : "Offline")"></span>
+                <time datetime="@_now.ToString("yyyy-MM-ddTHH:mm")">@_now.ToString("HH:mm")</time>
+            </a>
 
             @if (_view == KioskView.Pc && AmbientSummary is { } ambient)
             {
@@ -83,19 +85,10 @@
                 }
             </button>
 
-            <button type="button" class="btn btn-ghost kiosk-icon-btn" title="Dim screen" aria-label="Dim screen"
-                    @onclick="EnterDimAsync">
-                <Icon Name="moon" Size="18"/>
-            </button>
-
             <button type="button" class="btn btn-ghost kiosk-icon-btn" title="Customize kiosk" aria-label="Customize kiosk"
                     @onclick="OpenCustomize">
                 <Icon Name="settings" Size="18"/>
             </button>
-
-            <a class="btn btn-ghost kiosk-icon-btn" href="/" title="Full dashboard" aria-label="Full dashboard">
-                <Icon Name="dashboard" Size="18"/>
-            </a>
 
             @if (HasBacklight)
             {
@@ -106,10 +99,22 @@
                         title="@($"Brightness {CurrentBrightness}% · Decrease")" aria-label="Decrease brightness"
                         @onclick="() => StepBrightness(-BrightnessStep)">−</button>
 
+                <button type="button" class="btn btn-ghost kiosk-icon-btn kiosk-moon-btn" title="Dim screen" aria-label="Dim screen"
+                        @onclick="EnterDimAsync">
+                    <Icon Name="moon" Size="19"/>
+                </button>
+
                 <button type="button" class="btn btn-ghost kiosk-icon-btn kiosk-bright-btn"
                         disabled="@(Busy || !State.Online || CurrentBrightness >= 100)"
                         title="@($"Brightness {CurrentBrightness}% · Increase")" aria-label="Increase brightness"
                         @onclick="() => StepBrightness(BrightnessStep)">+</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-ghost kiosk-icon-btn kiosk-moon-btn" title="Dim screen" aria-label="Dim screen"
+                        @onclick="EnterDimAsync">
+                    <Icon Name="moon" Size="19"/>
+                </button>
             }
         </div>
     </header>
@@ -195,7 +200,7 @@
                             <div class="kiosk-sensor-grid @SensorGridRowsClass(pcVisible)">
                                 @foreach (SensorView view in pcSensors)
                                 {
-                                    @RenderSensorTile(view, SensorNoteFor(view, computer))
+                                    @RenderSensorTile(view, PowerNoteFor(view), UsageOverrideFor(view, computer))
                                 }
                             </div>
                         }
@@ -211,7 +216,7 @@
                         }
                     </div>
 
-                    @RenderPcActivityTracker(pcOnline, pcActivity, playing, hasAudio, pcVolume, pcMuted, pcMicMuted, pcDevice)
+                    @RenderPcActivityTracker(pcOnline, desktop, pcActivity, playing, hasAudio, pcMicMuted)
                 </section>
 
                 <section class="kiosk-pane kiosk-controls-pane kiosk-pc-deck" aria-label="PC processes and controls">
@@ -274,16 +279,21 @@
                             <div class="kiosk-procs-scroll">
                                 @foreach (ProcTile proc in pcProcs)
                                 {
-                                    <div class="kiosk-proc-row" @key="proc.Name">
+                                    <button type="button" class="kiosk-proc-row"
+                                            title="@($"{proc.Name} · Tap for details and actions")"
+                                            @key="proc.Name"
+                                            @onclick="() => _selectedProcName = proc.Name">
                                         <span class="kiosk-proc-dot @(proc.CpuPercent >= 20 || proc.GpuPercent >= 25 ? "is-hot" : proc.CpuPercent >= 5 || proc.GpuPercent >= 5 ? "is-busy" : "")" aria-hidden="true"></span>
                                         <span class="kiosk-proc-name">@proc.Name</span>
-                                        @if (_procSort == ProcSort.Gpu || proc.GpuPercent >= 0.5)
-                                        {
-                                            <span class="kiosk-proc-gpu @(_procSort == ProcSort.Gpu ? "is-primary" : "")">@proc.GpuPercent.ToString("0.0", CultureInfo.InvariantCulture)%</span>
-                                        }
-                                        <span class="kiosk-proc-ram @(_procSort == ProcSort.Ram ? "is-primary" : "")">@FormatProcRam(proc.RamMb)</span>
-                                        <strong class="kiosk-proc-cpu @(_procSort == ProcSort.Cpu ? "is-primary" : "")">@proc.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)<span>%</span></strong>
-                                    </div>
+                                        <span class="kiosk-proc-metrics">
+                                            @if (_procSort == ProcSort.Gpu || proc.GpuPercent >= 0.5)
+                                            {
+                                                <span class="kiosk-proc-gpu @(_procSort == ProcSort.Gpu ? "is-primary" : "")">@proc.GpuPercent.ToString("0.0", CultureInfo.InvariantCulture)%</span>
+                                            }
+                                            <span class="kiosk-proc-ram @(_procSort == ProcSort.Ram ? "is-primary" : "")">@FormatProcRam(proc.RamMb)</span>
+                                            <strong class="kiosk-proc-cpu @(_procSort == ProcSort.Cpu ? "is-primary" : "")">@proc.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)<span>%</span></strong>
+                                        </span>
+                                    </button>
                                 }
                             </div>
                         }
@@ -524,14 +534,6 @@
         </div>
     </main>
 
-    @if (!string.IsNullOrEmpty(Message))
-    {
-        <button type="button" class="kiosk-toast @(IsErrorMessage ? "toast-bad" : "toast-ok")" role="status"
-                @onclick="ClearToast">
-            @Message
-        </button>
-    }
-
     @if (_dimmed)
     {
         <button type="button" class="kiosk-dim" aria-label="Wake screen"
@@ -673,17 +675,76 @@
                             @onclick="() => RunSilentPcCommand(ComputerCommand.VolumeUp)">+</button>
 
                     <button type="button"
-                            class="btn btn-ghost kiosk-mic-btn @(modalMicMuted ? "is-muted" : "")"
+                            class="btn btn-ghost kiosk-mic-btn kiosk-mic-icon-only @(modalMicMuted ? "is-muted" : "")"
                             disabled="@(Busy || !State.Online || !SupportsCapability(modalDesktop, ComputerCommand.ToggleMicMute))"
                             title="@(modalMicMuted ? "Unmute microphone" : "Mute microphone")"
                             aria-label="@(modalMicMuted ? "Unmute microphone" : "Mute microphone")"
                             @onclick="() => RunSilentPcCommand(ComputerCommand.ToggleMicMute)">
-                        <Icon Name="@(modalMicMuted ? "mic-off" : "mic")" Size="18"/>
-                        <span>@(modalMicMuted ? "Mic muted" : "Mic live")</span>
+                        <Icon Name="@(modalMicMuted ? "mic-off" : "mic")" Size="20"/>
                     </button>
                 </div>
             }
         </div>
+    </ChildContent>
+</Modal>
+
+<Modal Open="@(SelectedProcess is not null)" Title="@(SelectedProcess?.Name ?? "")" OnClose="() => _selectedProcName = null">
+    <HeaderContent>
+        @if (SelectedProcess is { } activeProc)
+        {
+            <span class="badge">@(activeProc.Count == 1 ? "1 proc" : $"{activeProc.Count} procs")</span>
+        }
+    </HeaderContent>
+    <ChildContent>
+        @if (SelectedProcess is { } activeProc)
+        {
+            <div class="kiosk-proc-modal">
+                <div class="kiosk-proc-stats">
+                    <div class="kiosk-proc-stat">
+                        <span class="kiosk-proc-stat-label">CPU</span>
+                        <strong class="kiosk-proc-stat-val hw-cpu-text">@activeProc.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)%</strong>
+                    </div>
+                    <div class="kiosk-proc-stat">
+                        <span class="kiosk-proc-stat-label">GPU</span>
+                        <strong class="kiosk-proc-stat-val hw-gpu-text">@activeProc.GpuPercent.ToString("0.0", CultureInfo.InvariantCulture)%</strong>
+                    </div>
+                    <div class="kiosk-proc-stat">
+                        <span class="kiosk-proc-stat-label">RAM</span>
+                        <strong class="kiosk-proc-stat-val hw-ram-text">@FormatProcRam(activeProc.RamMb)</strong>
+                    </div>
+                    <div class="kiosk-proc-stat">
+                        <span class="kiosk-proc-stat-label">@(activeProc.VramMb > 0 ? "VRAM" : "Binary")</span>
+                        <strong class="kiosk-proc-stat-val @(activeProc.VramMb > 0 ? "hw-gpu-text" : "")">
+                            @(activeProc.VramMb > 0 ? FormatProcRam(activeProc.VramMb) : activeProc.RawName)
+                        </strong>
+                    </div>
+                </div>
+
+                @if (activeProc.VramMb > 0 && !activeProc.RawName.Equals(activeProc.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    <p class="kiosk-proc-raw">Process: <code>@activeProc.RawName</code></p>
+                }
+
+                <div class="kiosk-service-modal-grid">
+                    <button type="button" class="quick kiosk-service-action kiosk-cmd-warn"
+                            disabled="@(Busy || !State.Online || !PcConnected)"
+                            @onclick="() => QuitProcessAsync(activeProc, force: false)">
+                        <span class="kiosk-orb kiosk-service-action-orb" aria-hidden="true">
+                            <Icon Name="close" Size="22"/>
+                        </span>
+                        <span>Quit</span>
+                    </button>
+                    <button type="button" class="quick kiosk-service-action kiosk-cmd-danger"
+                            disabled="@(Busy || !State.Online || !PcConnected)"
+                            @onclick="() => ConfirmForceCloseProcess(activeProc)">
+                        <span class="kiosk-orb kiosk-service-action-orb" aria-hidden="true">
+                            <Icon Name="stop" Size="22"/>
+                        </span>
+                        <span>Force close</span>
+                    </button>
+                </div>
+            </div>
+        }
     </ChildContent>
 </Modal>
 
@@ -1080,7 +1141,7 @@
 
     private sealed record AmbientPill(string Text, bool Alert);
 
-    private sealed record ProcTile(string Name, double CpuPercent, double GpuPercent, int RamMb);
+    private sealed record ProcTile(string Name, double CpuPercent, double GpuPercent, int RamMb, int VramMb, int Count, string RawName);
 
     private sealed record HardwareIcon(string Name, string Css);
 
@@ -1113,6 +1174,7 @@
     private bool _inboxBusy;
     private bool _pcPowerOpen;
     private bool _mediaModalOpen;
+    private string? _selectedProcName;
     private bool _logsModalOpen;
     private bool _logsBusy;
     private ServiceId _logsTab = ServiceId.Kernel;
@@ -1156,7 +1218,12 @@
 
     private NotificationEntry? CurrentBanner => _bannerQueue.Count > 0 ? _bannerQueue[0] : null;
     private int _unreadCount => _unreadKeys.Count;
-    private bool HasOpenModal => _customizing || _inboxOpen || _pcPowerOpen || _mediaModalOpen || _logsModalOpen || _serviceModal is not null || _confirm is not null || _historySensor is not null;
+    private bool HasOpenModal => _customizing || _inboxOpen || _pcPowerOpen || _mediaModalOpen || _logsModalOpen || _selectedProcName is not null || _serviceModal is not null || _confirm is not null || _historySensor is not null;
+
+    private ProcTile? SelectedProcess => _selectedProcName is null
+        ? null
+        : PcTopProcesses(State.Source(SourceIds.Computer))
+            .FirstOrDefault(proc => proc.Name.Equals(_selectedProcName, StringComparison.OrdinalIgnoreCase));
 
     private IReadOnlyList<DeviceView> AllDevices => State.Snapshot?.Devices ?? [];
     private IReadOnlyList<SensorView> AllSensors => State.Snapshot?.Sensors ?? [];
@@ -1310,9 +1377,13 @@
     private IReadOnlyList<SensorView> MachineSensors(string source) =>
         [.. AllSensors.Where(view => view.Source.Equals(source, StringComparison.OrdinalIgnoreCase))];
 
-    private RenderFragment RenderSensorTile(SensorView view, string? barNote = null) => __builder =>
+    private RenderFragment RenderSensorTile(SensorView view, string? barPower = null, (string Value, string Unit)? valueOverride = null) => __builder =>
     {
         HardwareIcon? hw = HardwareIconFor(view);
+        string displayVal = valueOverride?.Value ?? ReadingValue(view);
+        string? displayUnit = valueOverride is { } ov ? ov.Unit : ReadingUnit(view);
+        bool compactValue = valueOverride is not null;
+
         <button type="button" class="kiosk-sensor @SensorStateClass(view)"
                 title="@($"{view.Name} · Tap for history")"
                 @key="view.Sensor"
@@ -1329,26 +1400,26 @@
                     }
                 </span>
                 <div class="kiosk-sensor-body">
-                    <strong class="kiosk-sensor-value">
-                        <span>@ReadingValue(view)</span>
-                        @if (ReadingUnit(view) is { } unit)
+                    <strong class="kiosk-sensor-value @(compactValue ? "is-compact-value" : "")">
+                        <span>@displayVal</span>
+                        @if (displayUnit is { Length: > 0 })
                         {
-                            <span class="kiosk-sensor-unit">@unit</span>
+                            <span class="kiosk-sensor-unit">@displayUnit</span>
                         }
                     </strong>
-                    <div class="kiosk-sensor-meta">
-                        <span class="kiosk-sensor-label">@view.Name</span>
-                        @if (barNote is { Length: > 0 })
-                        {
-                            <span class="kiosk-sensor-note @(barNote.EndsWith("W", StringComparison.Ordinal) ? "is-power" : "")">@barNote</span>
-                        }
-                    </div>
+                    <span class="kiosk-sensor-label">@view.Name</span>
                 </div>
             </div>
             @if (view is { Min: not null, Max: not null })
             {
-                <div class="kiosk-meter" aria-hidden="true">
-                    <span class="kiosk-meter-fill @(hw?.Css ?? "") @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                <div class="kiosk-meter-row">
+                    <div class="kiosk-meter" aria-hidden="true">
+                        <span class="kiosk-meter-fill @(hw?.Css ?? "") @ThermalClass(view)" style="width: @Percent(view).ToString("0.#", CultureInfo.InvariantCulture)%"></span>
+                    </div>
+                    @if (barPower is { Length: > 0 })
+                    {
+                        <span class="kiosk-meter-power">@barPower</span>
+                    }
                 </div>
             }
         </button>
@@ -1414,71 +1485,95 @@
         </div>
     };
 
-    private RenderFragment RenderPcActivityTracker(
-        bool pcOnline,
-        DesktopActivity? activity,
-        NowPlaying? playing,
-        bool hasAudio,
-        int? volume,
-        bool muted,
-        bool micMuted,
-        DeviceView? pcDevice) => __builder =>
+    private RenderFragment RenderActionResultDock() => __builder =>
     {
-        string? duration = pcOnline && activity is not null ? SessionDurationBadge(activity) : null;
-        string? secondary = ActivityTrackerSubtitle(pcOnline, activity, playing);
-
+        bool bad = IsErrorMessage;
         <button type="button"
-                class="kiosk-dock kiosk-activity-tracker @DockActivityClass(pcOnline, activity) @(playing is { Paused: false } ? "has-live-media" : "")"
-                title="Tap for media and audio controls"
-                aria-label="Open media and audio controls"
-                @onclick="() => _mediaModalOpen = true">
-            <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@ActivityIcon(pcOnline, activity)</span>
+                class="kiosk-dock kiosk-result-dock @(bad ? "is-bad" : "is-ok")"
+                role="status"
+                title="Tap to dismiss"
+                @onclick="ClearToast">
+            <span class="kiosk-orb kiosk-dock-orb @(bad ? "kiosk-result-bad-orb" : "kiosk-clear-orb")" aria-hidden="true">
+                <Icon Name="@(bad ? "close" : "check")" Size="19"/>
+            </span>
             <div class="kiosk-dock-text">
-                <div class="kiosk-activity-headline">
-                    <strong>@ActivityTitle(pcOnline, activity)</strong>
-                    @if (duration is { Length: > 0 })
-                    {
-                        <span class="kiosk-activity-dur">@duration</span>
-                    }
-                    @if (pcOnline && activity?.Fullscreen == true)
-                    {
-                        <span class="kiosk-dock-tag">Full</span>
-                    }
-                </div>
-                @if (secondary is { Length: > 0 })
-                {
-                    <span class="kiosk-activity-sub @(playing is not null ? "is-media" : "")">@secondary</span>
-                }
-            </div>
-            <div class="kiosk-activity-chips" aria-hidden="true">
-                @if (playing is not null)
-                {
-                    <span class="kiosk-activity-chip @(playing.Paused ? "is-paused" : "is-live")">
-                        <Icon Name="@(playing.Paused ? "pause" : "play")" Size="13"/>
-                    </span>
-                }
-                @if (pcOnline && hasAudio)
-                {
-                    <span class="kiosk-activity-chip @(muted ? "is-warn" : "")">
-                        <Icon Name="@(muted ? "volume-x" : "volume")" Size="13"/>
-                        @if (!muted && volume is { } v)
-                        {
-                            <span>@v%</span>
-                        }
-                    </span>
-                }
-                @if (pcOnline && hasAudio && micMuted)
-                {
-                    <span class="kiosk-activity-chip is-bad">
-                        <Icon Name="mic-off" Size="13"/>
-                    </span>
-                }
+                <strong>@(bad ? "Action failed" : "Done")</strong>
+                <span>@Message</span>
             </div>
         </button>
     };
 
+    private RenderFragment RenderPcActivityTracker(
+        bool pcOnline,
+        DesktopLinkView? desktop,
+        DesktopActivity? activity,
+        NowPlaying? playing,
+        bool hasAudio,
+        bool micMuted) => __builder =>
+    {
+        if (!string.IsNullOrEmpty(Message))
+        {
+            @RenderActionResultDock()
+            return;
+        }
+
+        string? duration = pcOnline && activity is not null ? SessionDurationBadge(activity) : null;
+        string? secondary = ActivityTrackerSubtitle(pcOnline, activity, playing);
+
+        <div class="kiosk-dock kiosk-activity-tracker @DockActivityClass(pcOnline, activity) @(playing is { Paused: false } ? "has-live-media" : "")" aria-label="PC activity and audio">
+            <button type="button" class="kiosk-dock-main"
+                    title="Tap for media and audio controls"
+                    aria-label="Open media and audio controls"
+                    @onclick="() => _mediaModalOpen = true">
+                <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@ActivityIcon(pcOnline, activity)</span>
+                <div class="kiosk-dock-text">
+                    <div class="kiosk-activity-headline">
+                        <strong>@ActivityTitle(pcOnline, activity)</strong>
+                        @if (duration is { Length: > 0 })
+                        {
+                            <span class="kiosk-activity-dur">@duration</span>
+                        }
+                        @if (pcOnline && activity?.Fullscreen == true)
+                        {
+                            <span class="kiosk-dock-tag">Full</span>
+                        }
+                    </div>
+                    @if (secondary is { Length: > 0 })
+                    {
+                        <span class="kiosk-activity-sub @(playing is not null ? "is-media" : "")">@secondary</span>
+                    }
+                </div>
+            </button>
+            <div class="kiosk-activity-chips">
+                @if (playing is not null)
+                {
+                    <span class="kiosk-activity-chip @(playing.Paused ? "is-paused" : "is-live")" aria-hidden="true">
+                        <Icon Name="@(playing.Paused ? "pause" : "play")" Size="13"/>
+                    </span>
+                }
+                @if (pcOnline && hasAudio && SupportsCapability(desktop, ComputerCommand.ToggleMicMute))
+                {
+                    <button type="button"
+                            class="kiosk-activity-mic @(micMuted ? "is-muted" : "")"
+                            disabled="@(Busy || !State.Online)"
+                            title="@(micMuted ? "Unmute microphone" : "Mute microphone")"
+                            aria-label="@(micMuted ? "Unmute microphone" : "Mute microphone")"
+                            @onclick="() => RunSilentPcCommand(ComputerCommand.ToggleMicMute)">
+                        <Icon Name="@(micMuted ? "mic-off" : "mic")" Size="17"/>
+                    </button>
+                }
+            </div>
+        </div>
+    };
+
     private RenderFragment RenderHomeInboxDock() => __builder =>
     {
+        if (!string.IsNullOrEmpty(Message))
+        {
+            @RenderActionResultDock()
+            return;
+        }
+
         NotificationEntry? latest = _notifications.Count > 0 ? _notifications[0] : null;
         if (latest is null)
         {
@@ -1527,6 +1622,12 @@
 
     private RenderFragment RenderCoreLogDock() => __builder =>
     {
+        if (!string.IsNullOrEmpty(Message))
+        {
+            @RenderActionResultDock()
+            return;
+        }
+
         ServiceId? stopped = AllCoreServices.FirstOrDefault(service => !State.ServiceRunning(service));
         bool anyStopped = AllCoreServices.Any(service => !State.ServiceRunning(service));
         ServiceLogLine? latest = _latestServiceLog;
@@ -2490,17 +2591,43 @@
         };
     }
 
-    private string? SensorNoteFor(SensorView sensor, SourceView? computer)
+    private string? PowerNoteFor(SensorView sensor)
     {
         if (MatchesPcKind(sensor, "gpu"))
             return FindPcSensor("gpu_power") is { Available: true, Reading: >= 1 } gp ? $"{Math.Round(gp.Reading.Value):0}W" : null;
         if (MatchesPcKind(sensor, "cpu"))
             return FindPcSensor("cpu_power") is { Available: true, Reading: >= 1 } cp ? $"{Math.Round(cp.Reading.Value):0}W" : null;
-        if (MatchesPcKind(sensor, "ram"))
-            return ReadFact(computer, "memory");
-        if (MatchesPcKind(sensor, "vram"))
-            return ReadFact(computer, "vram");
         return null;
+    }
+
+    private static (string Value, string Unit)? UsageOverrideFor(SensorView sensor, SourceView? computer)
+    {
+        string? raw = MatchesPcKind(sensor, "ram")
+            ? ReadFact(computer, "memory")
+            : MatchesPcKind(sensor, "vram")
+                ? ReadFact(computer, "vram")
+                : null;
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        string[] parts = raw.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 2 ? (parts[0], parts[1]) : (parts[0], "");
+    }
+
+    private async Task QuitProcessAsync(ProcTile proc, bool force)
+    {
+        _selectedProcName = null;
+        string arg = force ? $"force:{proc.RawName}" : proc.RawName;
+        await RunWithAutoClear(() => State.ComputerCommand(ComputerCommand.CloseApplication, arg));
+    }
+
+    private void ConfirmForceCloseProcess(ProcTile proc)
+    {
+        _selectedProcName = null;
+        _confirm = new ConfirmAction(
+            $"Force close {proc.Name}",
+            $"Force kill {proc.Name} ({proc.RawName}) immediately? Unsaved work will be lost.",
+            "Force close",
+            true,
+            () => State.ComputerCommand(ComputerCommand.CloseApplication, $"force:{proc.RawName}"));
     }
 
     private static HardwareIcon? HardwareIconFor(SensorView sensor)
@@ -2556,16 +2683,22 @@
             double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double cpu);
             double gpu = 0;
             int ramMb = 0;
+            int vramMb = 0;
+            int count = 1;
+            string rawName = name;
             if (parts.Length >= 4)
             {
                 double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out gpu);
                 int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out ramMb);
+                if (parts.Length >= 5) int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out vramMb);
+                if (parts.Length >= 6) int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out count);
+                if (parts.Length >= 7 && !string.IsNullOrWhiteSpace(parts[6])) rawName = parts[6].Trim();
             }
             else
             {
                 int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out ramMb);
             }
-            result.Add(new ProcTile(name, Math.Clamp(cpu, 0, 100), Math.Clamp(gpu, 0, 100), Math.Max(0, ramMb)));
+            result.Add(new ProcTile(name, Math.Clamp(cpu, 0, 100), Math.Clamp(gpu, 0, 100), Math.Max(0, ramMb), Math.Max(0, vramMb), Math.Max(1, count), rawName));
         }
         return result;
     }

@@ -110,17 +110,23 @@ internal static class DesktopOs
 	private static async Task<string> Close(string application)
 	{
 		if (string.IsNullOrWhiteSpace(application)) return "No application given";
-		if (OnWindows) return await Run($"taskkill /IM {application.Trim()}.exe /F");
+		string trimmed = application.Trim();
+		bool force = trimmed.StartsWith("force:", StringComparison.OrdinalIgnoreCase);
+		string target = force ? trimmed[6..].Trim() : trimmed;
+		if (target.Length == 0) return "No application given";
+
+		if (OnWindows) return await Run($"taskkill /IM {target}.exe /F");
 
 		string running = await Run("ps -eo comm= | sort -u");
 		string[] processes = running.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-		string? match = BestMatch(application.Trim(), processes);
-		if (match == null) return $"Nothing that looks like '{application}' is running";
+		string? match = BestMatch(target, processes);
+		if (match == null) return $"Nothing that looks like '{target}' is running";
 
-		// TERM first, to let apps save session
-		await Run($"pkill -TERM -x {match}");
-		return $"Closed {match}";
+		string signal = force ? "-KILL" : "-TERM";
+		string escaped = match.Replace("'", "'\"'\"'");
+		await Run($"pkill {signal} -x '{escaped}'");
+		return force ? $"Force closed {match}" : $"Closed {match}";
 	}
 
 	/// Exact name first, then a prefix or contains, then a small edit distance for typos

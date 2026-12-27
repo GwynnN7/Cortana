@@ -460,6 +460,31 @@ public static class MachineMetrics
 		return 0;
 	}
 
+	/// Effective load power ratio (drawn / cap, clamped 0..1) matching nvtop #422 so GPU sensor and per-process GPU% agree
+	public static double GpuPowerFactor()
+	{
+		if (!OperatingSystem.IsLinux()) return 1.0;
+
+		try
+		{
+			foreach (string card in Directory.EnumerateDirectories("/sys/class/drm", "card?"))
+			{
+				string hwmon = Path.Combine(card, "device", "hwmon");
+				if (!Directory.Exists(hwmon)) continue;
+
+				string sensors = Directory.EnumerateDirectories(hwmon, "hwmon*").FirstOrDefault() ?? "";
+				if (sensors.Length > 0 &&
+					ReadNumber(Path.Combine(sensors, "power1_average")) is { } drawn &&
+					ReadNumber(Path.Combine(sensors, "power1_cap")) is { } budget &&
+					budget > 0)
+					return Math.Clamp(drawn / budget, 0, 1);
+			}
+		}
+		catch (Exception) { }
+
+		return 1.0;
+	}
+
 	private static double GpuBusy()
 	{
 		double sum = 0;
