@@ -2154,6 +2154,53 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-mode.quick-active .kiosk-mode-copy small { color: var(--ok); }
 .kiosk-mode.quick-hold .kiosk-mode-copy small { color: var(--bad); }
 
+.quick.kiosk-auto-tile {
+    padding: 0 0.5rem 0 0;
+    gap: 0.35rem;
+    cursor: default;
+}
+
+.quick.kiosk-auto-tile:active:not(:disabled) { transform: none; }
+
+.kiosk-mode-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.55rem 0.25rem 0.55rem 0.75rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.kiosk-mode-main:active:not(:disabled) { opacity: 0.8; }
+
+.kiosk-auto-resume {
+    flex: 0 0 auto;
+    width: 2.3rem;
+    height: 2.3rem;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 107, 107, 0.55);
+    background: rgba(255, 107, 107, 0.16);
+    color: var(--bad);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.08s ease, background 0.15s ease;
+}
+
+.kiosk-auto-resume:active:not(:disabled) {
+    transform: scale(0.92);
+    background: rgba(255, 107, 107, 0.28);
+}
+
 .kiosk-empty {
     height: 100%;
     display: flex;
