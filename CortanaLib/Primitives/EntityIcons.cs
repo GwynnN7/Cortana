@@ -20,33 +20,57 @@ public static class EntityIcons
 	public static readonly IReadOnlyList<EntityIconSpec> All =
 	[
 		// Compute & hardware
-		new("cpu",      "CPU",      "cpu",       "hw-cpu",      "🖥️"),
-		new("cpu-temp", "CPU Temp", "thermo",    "hw-cpu-temp", "🌡️"),
-		new("gpu",      "GPU",      "gpu",       "hw-gpu",      "🎮"),
-		new("gpu-temp", "GPU Temp", "thermo",    "hw-gpu-temp", "🌡️"),
-		new("vram",     "VRAM",     "gpu",       "hw-vram",     "🎮"),
-		new("ram",      "RAM",      "ram",       "hw-ram",      "🧠"),
-		new("disk",     "Disk",     "disk",      "hw-disk",     "💾"),
-		new("power",    "Power",    "zap",       "hw-power",    "⚡"),
-		new("raspberry","Core",     "raspberry", "hw-cpu",      "🍓"),
+		new("cpu",        "CPU",        "cpu",        "hw-cpu",      "🖥️"),
+		new("cpu-temp",   "CPU Temp",   "thermo",     "hw-cpu-temp", "🌡️"),
+		new("gpu",        "GPU",        "gpu",        "hw-gpu",      "🎮"),
+		new("gpu-temp",   "GPU Temp",   "thermo",     "hw-gpu-temp", "🌡️"),
+		new("vram",       "VRAM",       "gpu",        "hw-vram",     "🎮"),
+		new("ram",        "RAM",        "ram",        "hw-ram",      "🧠"),
+		new("disk",       "Disk",       "disk",       "hw-disk",     "💾"),
+		new("power",      "Power",      "zap",        "hw-power",    "⚡"),
+		new("raspberry",  "Core",       "raspberry",  "hw-cpu",      "🍓"),
 
-		// Environment & status
-		new("thermo",   "Temp",     "thermo",    "hw-cpu-temp", "🌡️"),
-		new("drop",     "Humidity", "drop",      "hw-disk",     "💧"),
-		new("sun",      "Light",    "sun",       "hw-power",    "☀️"),
-		new("moon",     "Night",    "moon",      "hw-gpu",      "🌙"),
-		new("motion",   "Motion",   "motion",    "hw-cpu",      "💠"),
-		new("flask",    "CO2",      "flask",     "hw-ram",      "🧪"),
-		new("germ",     "TVOC",     "germ",      "hw-power",    "☣️"),
+		// Environment & air quality
+		new("thermo",     "Temp",       "thermo",     "hw-cpu-temp", "🌡️"),
+		new("drop",       "Humidity",   "drop",       "hw-disk",     "💧"),
+		new("sun",        "Light",      "sun",        "hw-power",    "☀️"),
+		new("moon",       "Night",      "moon",       "hw-gpu",      "🌙"),
+		new("co2",        "CO₂",        "cloud",      "hw-co2",      "☁️"),
+		new("tvoc",       "TVOC",       "wind",       "hw-tvoc",     "☣️"),
+		new("motion",     "Motion",     "motion",     "hw-cpu",      "💠"),
+		new("air-alert",  "Air Alert",  "wind",       "hw-alert",    "💨"),
+		new("flask",      "Lab",        "flask",      "hw-ram",      "🧪"),
+		new("germ",       "Hazard",     "germ",       "hw-alert",    "☣️"),
 
-		// Devices & controls
-		new("lamp",     "Lamp",     "lamp",      "hw-power",    "💡"),
-		new("computer", "PC",       "computer",  "hw-cpu",      "🖥️"),
-		new("plug",     "Plug",     "plug",      "hw-ram",      "🔌"),
-		new("switch",   "Switch",   "power",     "hw-cpu",      "⏻"),
-		new("lock",     "Lock",     "lock",      "hw-disk",     "🔒"),
-		new("bed",      "Sleep",    "bed",       "hw-gpu",      "🛌"),
-		new("bell",     "Alert",    "bell",      "hw-alert",    "🔔")
+		// Devices & room gear
+		new("lamp",       "Lamp",       "lamp",       "hw-power",    "💡"),
+		new("leds",       "LEDs",       "leds",       "hw-vram",     "✨"),
+		new("computer",   "Computer",   "computer",   "hw-cpu",      "🖥️"),
+		new("charger",    "Charger",    "charger",    "hw-ram",      "🔌"),
+		new("plug",       "Plug",       "plug",       "hw-ram",      "🔌"),
+		new("stereo",     "Stereo",     "stereo",     "hw-disk",     "🔈"),
+		new("amp",        "Amplifier",  "amp",        "hw-amp",      "🎸"),
+		new("switch",     "Switch",     "power",      "hw-cpu",      "⏻"),
+
+		// Presence, activity & state
+		new("presence",   "Presence",   "user",       "hw-cpu",      "🚶"),
+		new("away",       "Away",       "user-off",   "hw-muted",    "🫥"),
+		new("activity",   "Activity",   "mouse",      "hw-ram",      "🖱️"),
+		new("gaming",     "Gaming",     "gamepad",    "hw-gpu",      "🎮"),
+		new("fullscreen", "Fullscreen", "fullscreen", "hw-cpu",      "🎬"),
+		new("window",     "Windowed",   "window",     "hw-muted",    "🪟"),
+		new("lock",       "Locked",     "lock",       "hw-disk",     "🔒"),
+		new("unlock",     "Unlocked",   "unlock",     "hw-muted",    "🔓"),
+		new("bed",        "Sleep",      "bed",        "hw-gpu",      "🛌"),
+		new("eye",        "Awake",      "eye",        "hw-muted",    "👁️"),
+		new("robot",      "Auto",       "robot",      "hw-cpu",      "🤖"),
+		new("bell",       "Alert",      "bell",       "hw-alert",    "🔔"),
+
+		// Services
+		new("kernel",     "Kernel",     "brain",      "hw-cpu",      "🧠"),
+		new("telegram",   "Telegram",   "send",       "hw-disk",     "✈️"),
+		new("discord",    "Discord",    "chat",       "hw-gpu",      "💬"),
+		new("web",        "Web",        "globe",      "hw-ram",      "🌐")
 	];
 
 	private static readonly Dictionary<string, EntityIconSpec> ById =

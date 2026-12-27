@@ -204,27 +204,6 @@
                             bool showGpuCol = hasVram || _procSort == ProcSort.Gpu || pcProcs.Any(p => p.GpuPercent >= 0.5);
                             bool showVramCol = hasVram || _procSort == ProcSort.Vram;
                             <div class="kiosk-procs-head">
-                                <div class="kiosk-proc-sorts" role="group" aria-label="Sort processes by">
-                                    <button type="button"
-                                            class="kiosk-sort-chip @(_procSort == ProcSort.Cpu ? "is-active" : "")"
-                                            aria-pressed="@(_procSort == ProcSort.Cpu)"
-                                            @onclick="() => ToggleProcSort(ProcSort.Cpu)">CPU</button>
-                                    <button type="button"
-                                            class="kiosk-sort-chip @(_procSort == ProcSort.Gpu ? "is-active" : "")"
-                                            aria-pressed="@(_procSort == ProcSort.Gpu)"
-                                            @onclick="() => ToggleProcSort(ProcSort.Gpu)">GPU</button>
-                                    @if (hasVram)
-                                    {
-                                        <button type="button"
-                                                class="kiosk-sort-chip @(_procSort == ProcSort.Vram ? "is-active" : "")"
-                                                aria-pressed="@(_procSort == ProcSort.Vram)"
-                                                @onclick="() => ToggleProcSort(ProcSort.Vram)">VRAM</button>
-                                    }
-                                    <button type="button"
-                                            class="kiosk-sort-chip @(_procSort == ProcSort.Ram ? "is-active" : "")"
-                                            aria-pressed="@(_procSort == ProcSort.Ram)"
-                                            @onclick="() => ToggleProcSort(ProcSort.Ram)">RAM</button>
-                                </div>
                                 @if (pcDisk is { Available: true })
                                 {
                                     <button type="button" class="kiosk-disk-chip"
@@ -233,6 +212,34 @@
                                         Disk @ReadingValue(pcDisk)%
                                     </button>
                                 }
+                                else
+                                {
+                                    <span></span>
+                                }
+                                <div class="kiosk-proc-sorts" role="group" aria-label="Sort processes by">
+                                    @if (showGpuCol)
+                                    {
+                                        <button type="button"
+                                                class="kiosk-sort-chip kiosk-sort-gpu @(_procSort == ProcSort.Gpu ? "is-active" : "")"
+                                                aria-pressed="@(_procSort == ProcSort.Gpu)"
+                                                @onclick="() => ToggleProcSort(ProcSort.Gpu)">GPU</button>
+                                    }
+                                    @if (showVramCol)
+                                    {
+                                        <button type="button"
+                                                class="kiosk-sort-chip kiosk-sort-vram @(_procSort == ProcSort.Vram ? "is-active" : "")"
+                                                aria-pressed="@(_procSort == ProcSort.Vram)"
+                                                @onclick="() => ToggleProcSort(ProcSort.Vram)">VRAM</button>
+                                    }
+                                    <button type="button"
+                                            class="kiosk-sort-chip kiosk-sort-ram @(_procSort == ProcSort.Ram ? "is-active" : "")"
+                                            aria-pressed="@(_procSort == ProcSort.Ram)"
+                                            @onclick="() => ToggleProcSort(ProcSort.Ram)">RAM</button>
+                                    <button type="button"
+                                            class="kiosk-sort-chip kiosk-sort-cpu @(_procSort == ProcSort.Cpu ? "is-active" : "")"
+                                            aria-pressed="@(_procSort == ProcSort.Cpu)"
+                                            @onclick="() => ToggleProcSort(ProcSort.Cpu)">CPU</button>
+                                </div>
                             </div>
                             <div class="kiosk-procs-scroll">
                                 @foreach (ProcTile proc in pcProcs)
@@ -389,7 +396,7 @@
                                     disabled="@(Busy || !State.Online)"
                                     title="@AutomationHint"
                                     @onclick="() => RunWithAutoClear(() => State.SetAutomation(SwitchAction.Toggle))">
-                                <span class="kiosk-orb kiosk-mode-orb" aria-hidden="true">🤖</span>
+                                <span class="kiosk-orb kiosk-mode-orb hw-cpu" aria-hidden="true"><Icon Name="robot" Size="22"/></span>
                                 <div class="kiosk-mode-copy">
                                     <strong>Auto</strong>
                                     <small>@AutomationShortState</small>
@@ -411,7 +418,7 @@
                         <button type="button" class="quick kiosk-mode @(State.Automation.SleepMode ? "quick-active" : "")"
                                 disabled="@(Busy || !State.Online)"
                                 @onclick="() => RunWithAutoClear(() => State.SetSleepMode(SwitchAction.Toggle))">
-                            <span class="kiosk-orb kiosk-mode-orb" aria-hidden="true">🛌</span>
+                            <span class="kiosk-orb kiosk-mode-orb hw-gpu" aria-hidden="true"><Icon Name="bed" Size="22"/></span>
                             <div class="kiosk-mode-copy">
                                 <strong>Sleep</strong>
                                 <small>@(State.Automation.SleepMode ? "On" : "Off")</small>
@@ -481,7 +488,8 @@
                                         @key="service"
                                         @onclick="() => _serviceModal = service">
                                     <div class="kiosk-sensor-row">
-                                        <span class="kiosk-orb kiosk-sensor-orb kiosk-service-orb" aria-hidden="true">@ServiceIcon(service)</span>
+                                        @{ (string svcIcon, string svcTone) = ServiceIconSpec(service); }
+                                        <span class="kiosk-orb kiosk-sensor-orb kiosk-service-orb @svcTone" aria-hidden="true"><Icon Name="@svcIcon" Size="23"/></span>
                                         <div class="kiosk-sensor-body">
                                             <strong class="kiosk-service-name">@service</strong>
                                             <span class="kiosk-service-state">
@@ -1491,7 +1499,8 @@
                     title="Tap for media and audio controls"
                     aria-label="Open media and audio controls"
                     @onclick="() => _mediaModalOpen = true">
-                <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@ActivityIcon(pcOnline, activity)</span>
+                @{ (string actIcon, string actTone) = ActivityIconSpec(pcOnline, activity); }
+                <span class="kiosk-orb kiosk-dock-orb @actTone" aria-hidden="true"><Icon Name="@actIcon" Size="20"/></span>
                 <div class="kiosk-dock-text">
                     <div class="kiosk-activity-headline">
                         <strong>@ActivityTitle(pcOnline, activity)</strong>
@@ -2341,13 +2350,13 @@
         }
     }
 
-    private static string ServiceIcon(ServiceId service) => service switch
+    private static (string Icon, string Tone) ServiceIconSpec(ServiceId service) => service switch
     {
-        ServiceId.Kernel => "🧠",
-        ServiceId.Telegram => "✈️",
-        ServiceId.Discord => "💬",
-        ServiceId.Web => "🌐",
-        _ => "⚙️"
+        ServiceId.Kernel => ("brain", "hw-cpu"),
+        ServiceId.Telegram => ("send", "hw-disk"),
+        ServiceId.Discord => ("chat", "hw-gpu"),
+        ServiceId.Web => ("globe", "hw-ram"),
+        _ => ("settings", "hw-muted")
     };
 
     private static string EntryKey(NotificationEntry entry) =>
@@ -2369,19 +2378,19 @@
             _ => $"kiosk-dock-{activity.Category.ToString().ToLowerInvariant()}"
         };
 
-    private static string ActivityIcon(bool online, DesktopActivity? activity) => !online
-        ? "🖥️"
+    private static (string Icon, string Tone) ActivityIconSpec(bool online, DesktopActivity? activity) => !online
+        ? ("computer", "hw-muted")
         : activity switch
         {
-            { Locked: true } => "🔒",
-            { Category: ActivityCategory.Gaming } => "🎮",
-            { Category: ActivityCategory.Coding } => "💻",
-            { Category: ActivityCategory.Studying } => "📚",
-            { Category: ActivityCategory.Browsing } => "🌐",
-            { Category: ActivityCategory.Media, Fullscreen: true } => "🎬",
-            { Category: ActivityCategory.Media } => "🎵",
-            { Category: ActivityCategory.Away } => "🌙",
-            _ => "🖥️"
+            { Locked: true } => ("lock", "hw-disk"),
+            { Category: ActivityCategory.Gaming } => ("gamepad", "hw-gpu"),
+            { Category: ActivityCategory.Coding } => ("terminal", "hw-cpu"),
+            { Category: ActivityCategory.Studying } => ("book", "hw-ram"),
+            { Category: ActivityCategory.Browsing } => ("globe", "hw-disk"),
+            { Category: ActivityCategory.Media, Fullscreen: true } => ("film", "hw-vram"),
+            { Category: ActivityCategory.Media } => ("music", "hw-vram"),
+            { Category: ActivityCategory.Away } => ("moon", "hw-muted"),
+            _ => ("computer", "hw-cpu")
         };
 
     private static string ActivityTitle(bool online, DesktopActivity? activity) => !online

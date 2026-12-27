@@ -1813,7 +1813,11 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-orb.hw-ram, .entity-icon.hw-ram { background: rgba(52, 211, 153, 0.18); color: #34d399; }
 .kiosk-orb.hw-disk, .entity-icon.hw-disk { background: rgba(96, 165, 250, 0.18); color: #60a5fa; }
 .kiosk-orb.hw-power, .entity-icon.hw-power { background: rgba(251, 191, 36, 0.18); color: #fbbf24; }
+.kiosk-orb.hw-co2, .entity-icon.hw-co2 { background: rgba(45, 212, 191, 0.18); color: #2dd4bf; }
+.kiosk-orb.hw-tvoc, .entity-icon.hw-tvoc { background: rgba(163, 230, 53, 0.18); color: #a3e635; }
+.kiosk-orb.hw-amp, .entity-icon.hw-amp { background: rgba(251, 146, 60, 0.18); color: #fb923c; }
 .kiosk-orb.hw-alert, .entity-icon.hw-alert { background: rgba(255, 107, 107, 0.2); color: #ff6b6b; }
+.kiosk-orb.hw-muted, .entity-icon.hw-muted { background: rgba(138, 164, 192, 0.14); color: var(--text-muted); }
 
 .kiosk-orb.hw-cpu-temp.metric-warm,
 .kiosk-orb.hw-gpu-temp.metric-warm { background: rgba(240, 179, 90, 0.22); color: #f0b35a; }
@@ -1828,6 +1832,9 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-meter-fill.hw-ram { background: #34d399; }
 .kiosk-meter-fill.hw-disk { background: #60a5fa; }
 .kiosk-meter-fill.hw-power { background: #fbbf24; }
+.kiosk-meter-fill.hw-co2 { background: #2dd4bf; }
+.kiosk-meter-fill.hw-tvoc { background: #a3e635; }
+.kiosk-meter-fill.hw-amp { background: #fb923c; }
 .kiosk-meter-fill.hw-alert { background: #ff6b6b; }
 
 /* Shared vector entity icons & Hardware icon picker */
@@ -3045,22 +3052,31 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-proc-sorts {
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.45rem;
+    padding-right: 0.63rem;
 }
 
 .kiosk-sort-chip {
-    padding: 0.16rem 0.48rem;
+    flex: 0 0 auto;
+    padding: 0.16rem 0;
     border-radius: 999px;
     border: 1px solid var(--border);
     background: rgba(11, 21, 34, 0.55);
     color: var(--text-dim);
     font: inherit;
-    font-size: 0.66rem;
+    font-size: 0.64rem;
     font-weight: 700;
     letter-spacing: 0.03em;
+    text-align: center;
+    white-space: nowrap;
     cursor: pointer;
     transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
+
+.kiosk-sort-gpu { width: 2.65rem; }
+.kiosk-sort-vram { width: 3.2rem; }
+.kiosk-sort-ram { width: 3.2rem; }
+.kiosk-sort-cpu { width: 2.95rem; }
 
 .kiosk-sort-chip.is-active {
     background: rgba(81, 209, 246, 0.16);
@@ -3078,6 +3094,7 @@ html.kiosk-touch * { cursor: none !important; }
     font-size: 0.66rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
     cursor: pointer;
 }
 
@@ -3167,7 +3184,7 @@ html.kiosk-touch * { cursor: none !important; }
     white-space: nowrap;
     font-size: 0.72rem;
     font-weight: 400;
-    color: rgba(245, 208, 254, 0.56);
+    color: rgba(192, 132, 252, 0.72);
     font-variant-numeric: tabular-nums;
 }
 

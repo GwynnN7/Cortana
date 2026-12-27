@@ -26,7 +26,7 @@
             SourceView? source = Source(id);
             <section class="hardware-group" @key="id">
                 <header class="hardware-group-head">
-                    <h3><span aria-hidden="true">@SourceIcon(id)</span> @SourceName(id)</h3>
+                    <h3 class="entity-inline"><EntityIcon Value="@SourceIcon(id)" Size="18"/><span>@SourceName(id)</span></h3>
                     @if (source?.State == SourceState.Online)
                     {
                         <span class="badge badge-ok">Online</span>
@@ -90,7 +90,7 @@ else if (_tab == "devices")
         {
             <section class="hardware-group" @key="group.Key">
                 <header class="hardware-group-head">
-                    <h3><span aria-hidden="true">@SourceIcon(group.Key)</span> @SourceName(group.Key)</h3>
+                    <h3 class="entity-inline"><EntityIcon Value="@SourceIcon(group.Key)" Size="18"/><span>@SourceName(group.Key)</span></h3>
                 </header>
                 <div class="memory-list">
                     @foreach (VirtualDevice device in group.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
@@ -147,7 +147,7 @@ else if (_tab == "sensors")
         {
             <section class="hardware-group" @key="group.Key">
                 <header class="hardware-group-head">
-                    <h3><span aria-hidden="true">@SourceIcon(group.Key)</span> @SourceName(group.Key)</h3>
+                    <h3 class="entity-inline"><EntityIcon Value="@SourceIcon(group.Key)" Size="18"/><span>@SourceName(group.Key)</span></h3>
                 </header>
                 <div class="memory-list">
                     @foreach (VirtualSensor sensor in group.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
@@ -1188,16 +1188,16 @@ else
 
     private string SourceIcon(string? id) => id switch
     {
-        null => "🔗",
-        SourceIds.Computer => "🖥️",
-        SourceIds.Raspberry => "🍓",
-        SourceIds.Kernel => "🧠",
+        null => "icon:switch",
+        SourceIds.Computer => "icon:computer",
+        SourceIds.Raspberry => "icon:raspberry",
+        SourceIds.Kernel => "icon:kernel",
         _ => Source(id)?.Kind switch
         {
-            SourceKind.Station => "📡",
-            SourceKind.Board => "🔌",
-            SourceKind.Computer => "🖥️",
-            _ => "◇"
+            SourceKind.Station => "icon:motion",
+            SourceKind.Board => "icon:plug",
+            SourceKind.Computer => "icon:computer",
+            _ => "icon:switch"
         }
     };
 

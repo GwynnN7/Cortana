@@ -110,13 +110,13 @@
     <div class="quick-grid">
         <button class="quick @AutomationClass" disabled="@Busy"
                 @onclick="() => Run(() => State.SetAutomation(SwitchAction.Toggle))">
-            <span class="quick-emoji" aria-hidden="true">🤖</span> Automatic
+            <span class="quick-emoji" aria-hidden="true"><EntityIcon Value="icon:robot" Size="20"/></span> Automatic
             <small>@AutomationState</small>
         </button>
 
         <button class="quick @(State.Automation.SleepMode ? "quick-active" : "")" disabled="@Busy"
                 @onclick="() => Run(() => State.SetSleepMode(SwitchAction.Toggle))">
-            <span class="quick-emoji" aria-hidden="true">🛌</span> Sleep
+            <span class="quick-emoji" aria-hidden="true"><EntityIcon Value="icon:bed" Size="20"/></span> Sleep
             <small>@(State.Automation.SleepMode ? "On" : "Off")</small>
         </button>
     </div>

@@ -82,7 +82,7 @@
             bool running = State.ServiceRunning(service);
             <article class="card service-card @(running ? "is-on" : "is-off")">
                 <header>
-                    <span class="device-icon" aria-hidden="true">@Icons[service]</span>
+                    <span class="device-icon" aria-hidden="true"><EntityIcon Value="@Icons[service]" Size="22"/></span>
                     <div>
                         <h3>@service</h3>
                         <p class="device-state">@(running ? "Running" : "Stopped")</p>
@@ -114,7 +114,7 @@
                     var (status, tone) = ConnectionStatus(bot);
                     <article class="card connection-card" @key="bot.Bot">
                         <header>
-                            <span class="device-icon" aria-hidden="true">@BotIcon(bot.Bot)</span>
+                            <span class="device-icon" aria-hidden="true"><EntityIcon Value="@BotIcon(bot.Bot)" Size="22"/></span>
                             <h3>@bot.Bot</h3>
                             <span class="badge @tone">@status</span>
                         </header>
@@ -189,10 +189,10 @@
 @code {
     private static readonly Dictionary<ServiceId, string> Icons = new()
     {
-        { ServiceId.Kernel, "🧠" },
-        { ServiceId.Telegram, "✈️" },
-        { ServiceId.Discord, "💬" },
-        { ServiceId.Web, "🌐" }
+        { ServiceId.Kernel, "icon:kernel" },
+        { ServiceId.Telegram, "icon:telegram" },
+        { ServiceId.Discord, "icon:discord" },
+        { ServiceId.Web, "icon:web" }
     };
 
     private static readonly Dictionary<NotificationChannel, string> ChannelIcons = new()

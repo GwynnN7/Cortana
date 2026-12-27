@@ -40,7 +40,7 @@
         device.Device.Equals(Action, StringComparison.OrdinalIgnoreCase));
 
     private string Title => IsSleep ? "Sleep mode" : Target?.Name ?? "Device shortcut";
-    private string Icon => IsSleep ? "🛌" : Target?.Icon ?? "❔";
+    private string Icon => IsSleep ? "icon:bed" : Target?.Icon ?? "❔";
 
     protected override void OnInitialized() =>
         _subscription = State.Subscribe(() => InvokeAsync(StateHasChanged));
