@@ -14,10 +14,11 @@ internal static class Agent
 	private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(4);
 	private static readonly TimeSpan Reconnect = TimeSpan.FromSeconds(2);
 	private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
-	private static readonly TimeSpan MetricsInterval = TimeSpan.FromSeconds(5);
 	private static readonly TimeSpan FactsInterval = TimeSpan.FromSeconds(30);
 
 	private static readonly Lock Gate = new();
+	private static volatile int _metricsIntervalMs = 5000;
+	private static CancellationTokenSource _metricsWake = new();
 	private static JsonSocket? _socket;
 	private static bool _typedFacts;
 	private static AudioSnapshot? _lastAudio;
@@ -146,6 +147,7 @@ internal static class Agent
 			{
 				ComputerCommand.Remind => await DesktopReminder.Local.Show(command),
 				ComputerCommand.KeepAwake => await KeepAwake.Execute(command.Id, command.Argument),
+				ComputerCommand.SetPollInterval => SetPollInterval(command.Id, command.Argument),
 				_ when MediaControl.Handles(parsed) => await DesktopOs.ExecuteMedia(command.Id, parsed),
 				_ when AudioControl.Handles(parsed) => await DesktopOs.ExecuteAudio(command.Id, parsed, command.Argument),
 				_ => new AgentReply(Wire.Reply, command.Id, await DesktopOs.Execute(parsed, command.Argument))
@@ -166,7 +168,7 @@ internal static class Agent
 		Task<AudioSnapshot?> audioState = AudioControl.Local.ReadSnapshot();
 		Task<bool?> keepAwakeState = KeepAwake.IsEnabled();
 
-		IReadOnlyList<string> capabilities = [.. await media, .. await audio, nameof(ComputerCommand.ListProcesses), nameof(ComputerCommand.InspectProcess)];
+		IReadOnlyList<string> capabilities = [.. await media, .. await audio, nameof(ComputerCommand.ListProcesses), nameof(ComputerCommand.InspectProcess), nameof(ComputerCommand.SetPollInterval)];
 		if (await reminders) capabilities = [.. capabilities, nameof(ComputerCommand.Remind)];
 		if (await keepAwake) capabilities = [.. capabilities, nameof(ComputerCommand.KeepAwake)];
 		if (await lockScreen) capabilities = [.. capabilities, nameof(ComputerCommand.LockScreen)];
@@ -295,6 +297,24 @@ internal static class Agent
 		}
 	}
 
+	private static AgentReply SetPollInterval(string id, string argument)
+	{
+		if (!int.TryParse(argument.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int seconds) || seconds < 1 || seconds > 60)
+			return new AgentReply(Wire.Reply, id, "Polling interval must be between 1 and 60 seconds");
+
+		_metricsIntervalMs = seconds * 1000;
+		CancellationTokenSource previous;
+		lock (Gate)
+		{
+			previous = _metricsWake;
+			_metricsWake = new CancellationTokenSource();
+		}
+		try { previous.Cancel(); } catch { }
+		previous.Dispose();
+		Log.Write("Agent", $"Metrics polling interval set to {seconds}s");
+		return new AgentReply(Wire.Reply, id, $"Polling interval set to {seconds}s");
+	}
+
 	private static async Task MetricsLoop()
 	{
 		MachineMetrics.Collect();
@@ -302,7 +322,10 @@ internal static class Agent
 
 		while (true)
 		{
-			await Task.Delay(MetricsInterval);
+			CancellationToken wakeToken;
+			lock (Gate) wakeToken = _metricsWake.Token;
+			try { await Task.Delay(_metricsIntervalMs, wakeToken); }
+			catch (OperationCanceledException) { }
 
 			try
 			{

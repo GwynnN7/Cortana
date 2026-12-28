@@ -16,7 +16,7 @@ public static class Units
 	public static string For(SettingKey setting) => setting switch
 	{
 		SettingKey.MorningHour or SettingKey.NightHour => "h",
-		SettingKey.MotionTimeoutSeconds or SettingKey.ComputerShutdownGraceSeconds => "s",
+		SettingKey.MotionTimeoutSeconds or SettingKey.ComputerShutdownGraceSeconds or SettingKey.ComputerPollSeconds => "s",
 		SettingKey.ManualOverrideMinutes or SettingKey.SleepManualOverrideMinutes or SettingKey.SleepHoldMinutes
 			or SettingKey.SleepEntryDelayMinutes or SettingKey.DaySleepMinutes => " min",
 		_ => ""

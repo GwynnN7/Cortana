@@ -495,6 +495,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-a
 }
 
 .modal-head:has(.modal-head-center) > button[data-dialog-close] { justify-self: end; }
+.modal-head-left { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
 .modal-head-center { display: flex; align-items: center; justify-content: center; gap: 0.35rem; }
 
 .modal-head h2 { margin: 0; font-size: 1.02rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -3339,25 +3340,27 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .kiosk-proc-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.55rem;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.45rem;
 }
 
 .quick.kiosk-proc-action {
+    flex: 0 0 auto;
     flex-direction: row;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    padding: 0.62rem 0.85rem;
-    border-radius: 14px;
-    font-size: 0.9rem;
+    gap: 0.38rem;
+    padding: 0.36rem 0.72rem;
+    border-radius: 11px;
+    font-size: 0.78rem;
     font-weight: 700;
 }
 
 .kiosk-proc-action-orb {
-    width: 1.85rem;
-    height: 1.85rem;
+    width: 1.4rem;
+    height: 1.4rem;
 }
 
 .quick.kiosk-cmd-warn .kiosk-proc-action-orb {

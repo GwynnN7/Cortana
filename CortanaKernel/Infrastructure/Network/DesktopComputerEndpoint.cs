@@ -108,6 +108,9 @@ public sealed class DesktopComputerEndpoint(IComputerPresence presence) : ICompu
 		if (command == ComputerCommand.ListProcesses
 			&& !connection.Capabilities.Contains(nameof(ComputerCommand.ListProcesses), StringComparer.OrdinalIgnoreCase))
 			return Finish(DesktopCommandStatus.Unsupported, "Update the desktop agent to list processes");
+		if (command == ComputerCommand.SetPollInterval
+			&& !connection.Capabilities.Contains(nameof(ComputerCommand.SetPollInterval), StringComparer.OrdinalIgnoreCase))
+			return Finish(DesktopCommandStatus.Unsupported, "Update the desktop agent to adjust polling");
 
 		bool reminder = command == ComputerCommand.Remind;
 		if (reminder && (string.IsNullOrWhiteSpace(argument) || argument.Length > 500))

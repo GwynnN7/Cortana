@@ -684,7 +684,7 @@
 </Modal>
 
 <Modal Open="@(_selectedProc is not null)" Title="@(TrackedProcessTitle)" OnClose="CloseProcessModal">
-    <HeaderContent>
+    <HeaderLeft>
         @if (TrackedProcessPid > 0)
         {
             <span class="badge">PID @TrackedProcessPid</span>
@@ -693,7 +693,7 @@
         {
             <span class="badge">@TrackedProcessCount procs</span>
         }
-    </HeaderContent>
+    </HeaderLeft>
     <ChildContent>
         @if (_selectedProc is { } baseProc)
         {
@@ -756,10 +756,6 @@
                             <span class="kiosk-proc-pill"><span>Uptime</span><strong>@FormatProcUptime(details.UptimeSeconds)</strong></span>
                             <span class="kiosk-proc-pill"><span>Threads</span><strong>@details.Threads</strong></span>
                             <span class="kiosk-proc-pill"><span>Nice</span><strong>@details.Nice</strong></span>
-                            @if (details.OpenFds >= 0)
-                            {
-                                <span class="kiosk-proc-pill"><span>Open FDs</span><strong>@details.OpenFds</strong></span>
-                            }
                         }
                     </div>
 
@@ -810,7 +806,7 @@
                             disabled="@(Busy || !State.Online || !PcConnected || !alive)"
                             @onclick="() => QuitTrackedProcessAsync(force: false)">
                         <span class="kiosk-orb kiosk-proc-action-orb" aria-hidden="true">
-                            <Icon Name="close" Size="18"/>
+                            <Icon Name="close" Size="14"/>
                         </span>
                         <span>Quit</span>
                     </button>
@@ -818,7 +814,7 @@
                             disabled="@(Busy || !State.Online || !PcConnected || !alive)"
                             @onclick="ConfirmForceCloseTrackedProcess">
                         <span class="kiosk-orb kiosk-proc-action-orb" aria-hidden="true">
-                            <Icon Name="stop" Size="18"/>
+                            <Icon Name="stop" Size="14"/>
                         </span>
                         <span>Force close</span>
                     </button>
@@ -2645,7 +2641,11 @@
                         }
                     }
                 }
-                await Task.Delay(ProcTrackPollInterval, token);
+                double configuredPoll = State.SettingDecimal(SettingKey.ComputerPollSeconds);
+                TimeSpan wait = configuredPoll >= 1
+                    ? TimeSpan.FromSeconds(Math.Min(configuredPoll, ProcTrackPollInterval.TotalSeconds))
+                    : ProcTrackPollInterval;
+                await Task.Delay(wait, token);
             }
         }
         catch (OperationCanceledException)

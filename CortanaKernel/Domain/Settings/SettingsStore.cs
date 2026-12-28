@@ -29,6 +29,7 @@ public sealed class SettingsStore(ISettingsRepository repository)
 			new(SettingKey.SleepHoldMinutes, "60", 1, 720),
 			new(SettingKey.SleepEntryDelayMinutes, "10", 0, 720),
 			new(SettingKey.DaySleepMinutes, "90", 1, 1440),
+			new(SettingKey.ComputerPollSeconds, "5", 1, 60),
 			new(SettingKey.NotificationsEnabled, "On", 0, 1, IsFlag: true),
 			new(SettingKey.NotifyWeb, "On", 0, 1, IsFlag: true),
 			new(SettingKey.NotifyTelegram, "Off", 0, 1, IsFlag: true),

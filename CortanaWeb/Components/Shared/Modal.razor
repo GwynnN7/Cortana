@@ -5,16 +5,30 @@
     @if (Open)
     {
         <header class="modal-head">
-            <h2 id="@_heading" class="modal-title">
-                @if (!string.IsNullOrWhiteSpace(TitleIcon))
-                {
-                    <EntityIcon Value="@TitleIcon" Size="20"/>
-                }
-                <span>@Title</span>
-            </h2>
-            @if (HeaderContent is not null)
+            @if (HeaderLeft is not null)
             {
-                <div class="modal-head-center">@HeaderContent</div>
+                <div class="modal-head-left">@HeaderLeft</div>
+                <h2 id="@_heading" class="modal-title modal-head-center">
+                    @if (!string.IsNullOrWhiteSpace(TitleIcon))
+                    {
+                        <EntityIcon Value="@TitleIcon" Size="20"/>
+                    }
+                    <span>@Title</span>
+                </h2>
+            }
+            else
+            {
+                <h2 id="@_heading" class="modal-title">
+                    @if (!string.IsNullOrWhiteSpace(TitleIcon))
+                    {
+                        <EntityIcon Value="@TitleIcon" Size="20"/>
+                    }
+                    <span>@Title</span>
+                </h2>
+                @if (HeaderContent is not null)
+                {
+                    <div class="modal-head-center">@HeaderContent</div>
+                }
             }
             <button type="button" class="btn btn-ghost btn-small" data-dialog-close autofocus @onclick="OnClose">Close</button>
         </header>
@@ -30,6 +44,7 @@
     [Parameter] public bool Open { get; set; }
     [Parameter] public string Title { get; set; } = "";
     [Parameter] public string? TitleIcon { get; set; }
+    [Parameter] public RenderFragment? HeaderLeft { get; set; }
     [Parameter] public RenderFragment? HeaderContent { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment? Footer { get; set; }
