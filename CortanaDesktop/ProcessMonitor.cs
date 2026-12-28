@@ -591,7 +591,10 @@ internal static class ProcessMonitor
 
 				string? clientId = null;
 				ulong fileNs = 0;
-				long fileVramKb = 0;
+				bool hasResident = false;
+				long residentVramKb = 0;
+				long memoryVramKb = 0;
+				long sharedVramKb = 0;
 				foreach (string line in text.Split('\n'))
 				{
 					if (line.StartsWith("drm-client-id:", StringComparison.Ordinal))
@@ -604,21 +607,22 @@ internal static class ProcessMonitor
 						if (ulong.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out ulong ns))
 							fileNs += ns;
 					}
+					else if (line.StartsWith("drm-resident-vram:", StringComparison.Ordinal))
+					{
+						hasResident = true;
+						residentVramKb += ParseDrmMemKb(line);
+					}
+					else if (line.StartsWith("drm-shared-vram:", StringComparison.Ordinal))
+					{
+						sharedVramKb += ParseDrmMemKb(line);
+					}
 					else if (line.StartsWith("drm-memory-vram:", StringComparison.Ordinal))
 					{
-						int colon = line.IndexOf(':');
-						string[] tokens = line[(colon + 1)..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-						if (tokens.Length >= 1 && long.TryParse(tokens[0], NumberStyles.None, CultureInfo.InvariantCulture, out long val))
-						{
-							string unit = tokens.Length >= 2 ? tokens[1] : "KiB";
-							fileVramKb += unit.StartsWith("Mi", StringComparison.OrdinalIgnoreCase) ? val * 1024
-								: unit.StartsWith("Gi", StringComparison.OrdinalIgnoreCase) ? val * 1024 * 1024
-								: unit.StartsWith("Ki", StringComparison.OrdinalIgnoreCase) ? val
-								: val / 1024;
-						}
+						memoryVramKb += ParseDrmMemKb(line);
 					}
 				}
 
+				long fileVramKb = Math.Max(0, (hasResident ? residentVramKb : memoryVramKb) - sharedVramKb);
 				if (fileNs == 0 && fileVramKb == 0) continue;
 				if (clientId is { Length: > 0 })
 				{
@@ -635,6 +639,48 @@ internal static class ProcessMonitor
 		{
 			return (0, 0);
 		}
+	}
+
+	private static long ParseDrmMemKb(string line)
+	{
+		int colon = line.IndexOf(':');
+		if (colon < 0) return 0;
+		string[] tokens = line[(colon + 1)..].Trim().Split(' ', '\t', StringSplitOptions.RemoveEmptyEntries);
+		if (tokens.Length == 0 || !long.TryParse(tokens[0], NumberStyles.None, CultureInfo.InvariantCulture, out long val) || val <= 0)
+			return 0;
+		string unit = tokens.Length >= 2 ? tokens[1] : "B";
+		return unit.StartsWith("Mi", StringComparison.OrdinalIgnoreCase) ? val * 1024
+			: unit.StartsWith("Gi", StringComparison.OrdinalIgnoreCase) ? val * 1024 * 1024
+			: unit.StartsWith("Ki", StringComparison.OrdinalIgnoreCase) ? val
+			: val / 1024;
+	}
+
+	private static int ReadProcessRamMb(string procDir)
+	{
+		string[] statm = File.ReadAllText(Path.Combine(procDir, "statm")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+		if (statm.Length < 2 || !long.TryParse(statm[1], NumberStyles.None, CultureInfo.InvariantCulture, out long rssPages) || rssPages <= 0)
+			return 0;
+
+		// Prefer PSS from /proc/<pid>/smaps_rollup (divides shared pages proportionally across processes)
+		try
+		{
+			foreach (string line in File.ReadLines(Path.Combine(procDir, "smaps_rollup")))
+			{
+				if (!line.StartsWith("Pss:", StringComparison.Ordinal)) continue;
+				string[] tokens = line[4..].Split(' ', '\t', StringSplitOptions.RemoveEmptyEntries);
+				if (tokens.Length > 0 && long.TryParse(tokens[0], NumberStyles.None, CultureInfo.InvariantCulture, out long pssKb))
+					return (int)(pssKb / 1024);
+				break;
+			}
+		}
+		catch
+		{
+			// EACCES on root/other-user processes: fall back cleanly to statm (RSS - shared, or RSS)
+		}
+
+		if (statm.Length >= 3 && long.TryParse(statm[2], NumberStyles.None, CultureInfo.InvariantCulture, out long sharedPages) && rssPages > sharedPages)
+			return (int)((rssPages - sharedPages) * PageSizeKb / 1024);
+		return (int)(rssPages * PageSizeKb / 1024);
 	}
 
 	private static ulong ReadTotalCpuJiffies()
@@ -692,10 +738,7 @@ internal static class ProcessMonitor
 			int.TryParse(rest[17], NumberStyles.Integer, CultureInfo.InvariantCulture, out int threads);
 			ulong.TryParse(rest[19], NumberStyles.None, CultureInfo.InvariantCulture, out ulong startTime);
 
-			int ramMb = 0;
-			string[] statm = File.ReadAllText(Path.Combine(procDir, "statm")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-			if (statm.Length >= 2 && long.TryParse(statm[1], NumberStyles.None, CultureInfo.InvariantCulture, out long rssPages))
-				ramMb = (int)(rssPages * PageSizeKb / 1024);
+			int ramMb = ReadProcessRamMb(procDir);
 
 			proc = new ProcRaw(pid, FriendlyName(rawName), rawName, state, ppid, nice, Math.Max(1, threads), startTime, utime + stime, 0, ramMb, 0);
 			return true;
