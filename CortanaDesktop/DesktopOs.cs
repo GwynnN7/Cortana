@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.ComponentModel;
+using System.Text.Json;
 using CortanaLib.Primitives;
 using CortanaLib.Contracts;
 using CortanaLib.Runtime;
@@ -40,6 +42,7 @@ internal static class DesktopOs
 			ComputerCommand.CloseApplication => await Close(argument),
 			ComputerCommand.SetActivityDetail => Activity.SetDetail(argument),
 			ComputerCommand.ListProcesses => ListProcesses(argument),
+			ComputerCommand.InspectProcess => InspectProcess(argument),
 			ComputerCommand.LockScreen => await LockScreen(),
 			_ => $"Unknown command '{command}'"
 		};
@@ -55,6 +58,12 @@ internal static class DesktopOs
 
 	private static string ListProcesses(string wanted)
 	{
+		if (!OnWindows)
+		{
+			string linux = ProcessMonitor.FormatProcessList(wanted);
+			if (linux.Length > 0) return linux;
+		}
+
 		var matches = new List<(int Id, string Name)>();
 		string filter = wanted.Trim();
 		foreach (Process process in Process.GetProcesses())
@@ -71,6 +80,16 @@ internal static class DesktopOs
 		return matches.Count == 0 ? "No matching processes" : string.Join('\n',
 			matches.OrderBy(match => match.Name, StringComparer.OrdinalIgnoreCase).ThenBy(match => match.Id)
 				.Take(80).Select(match => $"{match.Id} {match.Name}"));
+	}
+
+	private static string InspectProcess(string target)
+	{
+		if (string.IsNullOrWhiteSpace(target)) return "Provide a PID or process name to inspect";
+		if (OnWindows) return "Process inspection is only supported on Linux";
+
+		ProcessDetails? details = ProcessMonitor.InspectProcess(target);
+		if (details is null) return $"No running process matches '{target.Trim()}'";
+		return JsonSerializer.Serialize(details, CortanaEnvironment.WireJson);
 	}
 
 	private static Task<string> SwapOs() =>
@@ -115,18 +134,62 @@ internal static class DesktopOs
 		string target = force ? trimmed[6..].Trim() : trimmed;
 		if (target.Length == 0) return "No application given";
 
-		if (OnWindows) return await Run($"taskkill /IM {target}.exe /F");
+		// Direct PID target ("pid:12345" or bare "12345") — reliable regardless of name truncation or spaces
+		int pid = 0;
+		bool isPid = target.StartsWith("pid:", StringComparison.OrdinalIgnoreCase)
+			? int.TryParse(target[4..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out pid)
+			: int.TryParse(target, NumberStyles.None, CultureInfo.InvariantCulture, out pid);
 
-		string running = await Run("ps -eo comm= | sort -u");
-		string[] processes = running.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+		if (isPid)
+		{
+			if (pid <= 1) return $"Refusing to close system PID {pid}";
+			if (OnWindows) return await Run($"taskkill /PID {pid}{(force ? " /F" : "")}");
 
-		string? match = BestMatch(target, processes);
-		if (match == null) return $"Nothing that looks like '{target}' is running";
+			string procDir = $"/proc/{pid}";
+			if (!Directory.Exists(procDir)) return $"Process {pid} is not running";
 
-		string signal = force ? "-KILL" : "-TERM";
-		string escaped = match.Replace("'", "'\"'\"'");
-		await Run($"pkill {signal} -x '{escaped}'");
-		return force ? $"Force closed {match}" : $"Closed {match}";
+			string label = pid.ToString(CultureInfo.InvariantCulture);
+			try
+			{
+				string comm = File.ReadAllText(Path.Combine(procDir, "comm")).Trim();
+				if (comm.Length > 0) label = $"{comm} ({pid})";
+			}
+			catch { }
+
+			string signal = force ? "-KILL" : "-TERM";
+			string cmd = force ? $"pkill -KILL -P {pid} 2>/dev/null || true; kill -KILL {pid}" : $"kill {signal} {pid}";
+			ProcessOutput result = await Shell.Capture(Shell.StartInfo(cmd, redirectStdout: true), CommandTimeout);
+			if (result.TimedOut) return $"Timed out closing {label}";
+			if (result.ExitCode != 0 && Directory.Exists(procDir))
+			{
+				string err = result.Text.Trim();
+				return err.Length > 0 ? $"Could not close {label}: {err}" : $"Could not close {label}";
+			}
+			return force ? $"Force closed {label}" : $"Closed {label}";
+		}
+
+		if (OnWindows) return await Run($"taskkill /IM {target}.exe{(force ? " /F" : "")}");
+
+		// Name target: match against full /proc friendly name, comm, exe basename, and cmdline instead of truncated ps comm
+		(string matchLabel, List<int> rootPids, List<int> allPids) = ProcessMonitor.FindMatchingPids(target);
+		List<int> pidsToKill = force ? allPids : rootPids;
+		if (pidsToKill.Count == 0) return $"Nothing that looks like '{target}' is running";
+
+		string sig = force ? "-KILL" : "-TERM";
+		string pidArgs = string.Join(' ', pidsToKill.Where(id => id > 1));
+		if (pidArgs.Length == 0) return $"Nothing that looks like '{target}' is running";
+
+		string killCmd = force
+			? $"for p in {pidArgs}; do pkill -KILL -P \"$p\" 2>/dev/null || true; done; kill -KILL {pidArgs} 2>/dev/null || true"
+			: $"kill {sig} {pidArgs}";
+		ProcessOutput output = await Shell.Capture(Shell.StartInfo(killCmd, redirectStdout: true), CommandTimeout);
+		if (output.TimedOut) return $"Timed out closing {matchLabel}";
+		if (output.ExitCode != 0 && !force)
+		{
+			string err = output.Text.Trim();
+			if (err.Length > 0) return $"Could not close {matchLabel}: {err}";
+		}
+		return force ? $"Force closed {matchLabel}" : $"Closed {matchLabel}";
 	}
 
 	/// Exact name first, then a prefix or contains, then a small edit distance for typos

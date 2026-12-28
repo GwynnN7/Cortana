@@ -249,7 +249,7 @@
                                     <button type="button" class="kiosk-proc-row"
                                             title="@($"{proc.Name} · Tap for details and actions")"
                                             @key="proc.Name"
-                                            @onclick="() => _selectedProcName = proc.Name">
+                                            @onclick="() => OpenProcessModal(proc)">
                                         <span class="kiosk-proc-dot @(proc.CpuPercent >= 20 || proc.GpuPercent >= 25 ? "is-hot" : proc.CpuPercent >= 5 || proc.GpuPercent >= 5 ? "is-busy" : "")" aria-hidden="true"></span>
                                         <span class="kiosk-proc-name">@proc.Name</span>
                                         <span class="kiosk-proc-metrics">
@@ -683,57 +683,142 @@
     </ChildContent>
 </Modal>
 
-<Modal Open="@(SelectedProcess is not null)" Title="@(SelectedProcess?.Name ?? "")" OnClose="() => _selectedProcName = null">
+<Modal Open="@(_selectedProc is not null)" Title="@(TrackedProcessTitle)" OnClose="CloseProcessModal">
     <HeaderContent>
-        @if (SelectedProcess is { } activeProc)
+        @if (TrackedProcessPid > 0)
         {
-            <span class="badge">@(activeProc.Count == 1 ? "1 proc" : $"{activeProc.Count} procs")</span>
+            <span class="badge">PID @TrackedProcessPid</span>
+        }
+        @if (TrackedProcessCount > 1)
+        {
+            <span class="badge">@TrackedProcessCount procs</span>
         }
     </HeaderContent>
     <ChildContent>
-        @if (SelectedProcess is { } activeProc)
+        @if (_selectedProc is { } baseProc)
         {
+            ProcessDetails? details = _procDetails;
+            bool alive = details?.Alive ?? true;
+            double cpuPct = details?.CpuPercent ?? CurrentProcTile?.CpuPercent ?? baseProc.CpuPercent;
+            double gpuPct = details?.GpuPercent ?? CurrentProcTile?.GpuPercent ?? baseProc.GpuPercent;
+            int ramMb = details?.RamMb ?? CurrentProcTile?.RamMb ?? baseProc.RamMb;
+            int vramMb = details?.VramMb ?? CurrentProcTile?.VramMb ?? baseProc.VramMb;
+            string stateLabel = details?.State ?? (PcConnected ? "Loading…" : "Offline");
+            string stateCss = stateLabel switch
+            {
+                "Running" => "is-running",
+                "Sleeping" or "Idle" => "is-sleeping",
+                "Exited" or "Zombie" => "is-exited",
+                _ => "is-other"
+            };
+
             <div class="kiosk-proc-modal">
                 <div class="kiosk-proc-stats">
                     <div class="kiosk-proc-stat">
                         <span class="kiosk-proc-stat-label">CPU</span>
-                        <strong class="kiosk-proc-stat-val hw-cpu-text">@activeProc.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)%</strong>
+                        <strong class="kiosk-proc-stat-val hw-cpu-text">@cpuPct.ToString("0.0", CultureInfo.InvariantCulture)%</strong>
                     </div>
                     <div class="kiosk-proc-stat">
                         <span class="kiosk-proc-stat-label">GPU</span>
-                        <strong class="kiosk-proc-stat-val hw-gpu-text">@activeProc.GpuPercent.ToString("0.0", CultureInfo.InvariantCulture)%</strong>
+                        <strong class="kiosk-proc-stat-val hw-gpu-text">@gpuPct.ToString("0.0", CultureInfo.InvariantCulture)%</strong>
                     </div>
                     <div class="kiosk-proc-stat">
                         <span class="kiosk-proc-stat-label">RAM</span>
-                        <strong class="kiosk-proc-stat-val hw-ram-text">@FormatProcRam(activeProc.RamMb)</strong>
+                        <strong class="kiosk-proc-stat-val hw-ram-text">@FormatProcRam(ramMb)</strong>
                     </div>
                     <div class="kiosk-proc-stat">
-                        <span class="kiosk-proc-stat-label">@(activeProc.VramMb > 0 ? "VRAM" : "Binary")</span>
-                        <strong class="kiosk-proc-stat-val @(activeProc.VramMb > 0 ? "hw-gpu-text" : "")">
-                            @(activeProc.VramMb > 0 ? FormatProcRam(activeProc.VramMb) : activeProc.RawName)
-                        </strong>
+                        <span class="kiosk-proc-stat-label">VRAM</span>
+                        <strong class="kiosk-proc-stat-val hw-vram-text">@FormatProcRam(vramMb)</strong>
                     </div>
                 </div>
 
-                @if (activeProc.VramMb > 0 && !activeProc.RawName.Equals(activeProc.Name, StringComparison.OrdinalIgnoreCase))
+                @if (details is not null)
                 {
-                    <p class="kiosk-proc-raw">Process: <code>@activeProc.RawName</code></p>
+                    <div class="kiosk-proc-pills">
+                        <span class="kiosk-proc-pill">
+                            <span class="kiosk-proc-state-dot @stateCss" aria-hidden="true"></span>
+                            <span>State</span>
+                            <strong>@stateLabel</strong>
+                        </span>
+                        @if (details.User.Length > 0)
+                        {
+                            <span class="kiosk-proc-pill"><span>User</span><strong>@details.User</strong></span>
+                        }
+                        @if (details.ParentPid > 0)
+                        {
+                            <span class="kiosk-proc-pill">
+                                <span>Parent</span>
+                                <strong>@(details.ParentName.Length > 0 ? $"{details.ParentName} ({details.ParentPid})" : details.ParentPid.ToString(CultureInfo.InvariantCulture))</strong>
+                            </span>
+                        }
+                        @if (alive)
+                        {
+                            <span class="kiosk-proc-pill"><span>Uptime</span><strong>@FormatProcUptime(details.UptimeSeconds)</strong></span>
+                            <span class="kiosk-proc-pill"><span>Threads</span><strong>@details.Threads</strong></span>
+                            <span class="kiosk-proc-pill"><span>Nice</span><strong>@details.Nice</strong></span>
+                            @if (details.OpenFds >= 0)
+                            {
+                                <span class="kiosk-proc-pill"><span>Open FDs</span><strong>@details.OpenFds</strong></span>
+                            }
+                        }
+                    </div>
+
+                    @if (details.Executable.Length > 0 || details.WorkingDir.Length > 0 || details.Command.Length > 0)
+                    {
+                        <div class="kiosk-proc-meta-card">
+                            @if (details.Executable.Length > 0)
+                            {
+                                <div class="kiosk-proc-meta-row">
+                                    <span class="kiosk-proc-meta-key">Executable</span>
+                                    <code class="kiosk-proc-meta-val">@details.Executable</code>
+                                </div>
+                            }
+                            @if (details.WorkingDir.Length > 0)
+                            {
+                                <div class="kiosk-proc-meta-row">
+                                    <span class="kiosk-proc-meta-key">Working dir</span>
+                                    <code class="kiosk-proc-meta-val">@details.WorkingDir</code>
+                                </div>
+                            }
+                            @if (details.Command.Length > 0)
+                            {
+                                <div class="kiosk-proc-meta-row">
+                                    <span class="kiosk-proc-meta-key">Command</span>
+                                    <code class="kiosk-proc-meta-val">@details.Command</code>
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="kiosk-proc-pills">
+                        <span class="kiosk-proc-pill">
+                            <span class="kiosk-proc-state-dot @stateCss" aria-hidden="true"></span>
+                            <span>State</span>
+                            <strong>@stateLabel</strong>
+                        </span>
+                        @if (!baseProc.RawName.Equals(baseProc.Name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            <span class="kiosk-proc-pill"><span>Binary</span><strong>@baseProc.RawName</strong></span>
+                        }
+                    </div>
                 }
 
-                <div class="kiosk-service-modal-grid">
-                    <button type="button" class="quick kiosk-service-action kiosk-cmd-warn"
-                            disabled="@(Busy || !State.Online || !PcConnected)"
-                            @onclick="() => QuitProcessAsync(activeProc, force: false)">
-                        <span class="kiosk-orb kiosk-service-action-orb" aria-hidden="true">
-                            <Icon Name="close" Size="22"/>
+                <div class="kiosk-proc-actions">
+                    <button type="button" class="quick kiosk-proc-action kiosk-cmd-warn"
+                            disabled="@(Busy || !State.Online || !PcConnected || !alive)"
+                            @onclick="() => QuitTrackedProcessAsync(force: false)">
+                        <span class="kiosk-orb kiosk-proc-action-orb" aria-hidden="true">
+                            <Icon Name="close" Size="18"/>
                         </span>
                         <span>Quit</span>
                     </button>
-                    <button type="button" class="quick kiosk-service-action kiosk-cmd-danger"
-                            disabled="@(Busy || !State.Online || !PcConnected)"
-                            @onclick="() => ConfirmForceCloseProcess(activeProc)">
-                        <span class="kiosk-orb kiosk-service-action-orb" aria-hidden="true">
-                            <Icon Name="stop" Size="22"/>
+                    <button type="button" class="quick kiosk-proc-action kiosk-cmd-danger"
+                            disabled="@(Busy || !State.Online || !PcConnected || !alive)"
+                            @onclick="ConfirmForceCloseTrackedProcess">
+                        <span class="kiosk-orb kiosk-proc-action-orb" aria-hidden="true">
+                            <Icon Name="stop" Size="18"/>
                         </span>
                         <span>Force close</span>
                     </button>
@@ -1120,7 +1205,7 @@
 
     private sealed record AmbientPill(string Text, bool Alert);
 
-    private sealed record ProcTile(string Name, double CpuPercent, double GpuPercent, int RamMb, int VramMb, int Count, string RawName);
+    private sealed record ProcTile(string Name, double CpuPercent, double GpuPercent, int RamMb, int VramMb, int Count, string RawName, int PrimaryPid);
 
     private sealed record ServiceLogLine(ServiceId Service, DateTimeOffset? At, string TimeText, string Message, bool IsError, bool IsWarning);
 
@@ -1151,7 +1236,9 @@
     private bool _inboxBusy;
     private bool _pcPowerOpen;
     private bool _mediaModalOpen;
-    private string? _selectedProcName;
+    private ProcTile? _selectedProc;
+    private ProcessDetails? _procDetails;
+    private CancellationTokenSource? _procTrackCts;
     private bool _logsModalOpen;
     private bool _logsBusy;
     private ServiceId _logsTab = ServiceId.Kernel;
@@ -1168,6 +1255,7 @@
     private static readonly TimeSpan SleepWakeTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan PcOfflineGrace = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan CoreLogPollInterval = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan ProcTrackPollInterval = TimeSpan.FromSeconds(2);
     private SensorView? _historySensor;
     private ServiceId? _serviceModal;
     private ConfirmAction? _confirm;
@@ -1192,12 +1280,18 @@
     private IReadOnlyList<NotificationEntry> _notifications = [];
 
     private int _unreadCount => _unreadKeys.Count;
-    private bool HasOpenModal => _customizing || _inboxOpen || _pcPowerOpen || _mediaModalOpen || _logsModalOpen || _selectedProcName is not null || _serviceModal is not null || _confirm is not null || _historySensor is not null;
+    private bool HasOpenModal => _customizing || _inboxOpen || _pcPowerOpen || _mediaModalOpen || _logsModalOpen || _selectedProc is not null || _serviceModal is not null || _confirm is not null || _historySensor is not null;
 
-    private ProcTile? SelectedProcess => _selectedProcName is null
+    private ProcTile? CurrentProcTile => _selectedProc is null
         ? null
         : PcTopProcesses(State.Source(SourceIds.Computer))
-            .FirstOrDefault(proc => proc.Name.Equals(_selectedProcName, StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(proc =>
+                (_selectedProc.PrimaryPid > 0 && proc.PrimaryPid == _selectedProc.PrimaryPid)
+                || proc.Name.Equals(_selectedProc.Name, StringComparison.OrdinalIgnoreCase));
+
+    private string TrackedProcessTitle => _procDetails?.Name is { Length: > 0 } n ? n : _selectedProc?.Name ?? "";
+    private int TrackedProcessPid => _procDetails?.Pid is > 0 ? _procDetails.Pid : _selectedProc?.PrimaryPid ?? 0;
+    private int TrackedProcessCount => _procDetails?.GroupCount is > 0 ? _procDetails.GroupCount : CurrentProcTile?.Count ?? _selectedProc?.Count ?? 1;
 
     private IReadOnlyList<DeviceView> AllDevices => State.Snapshot?.Devices ?? [];
     private IReadOnlyList<SensorView> AllSensors => State.Snapshot?.Sensors ?? [];
@@ -2327,6 +2421,7 @@
             await _pcOfflineCts.CancelAsync();
             _pcOfflineCts.Dispose();
         }
+        CancelProcTracking();
         if (_swipe is not null)
         {
             try
@@ -2492,22 +2587,110 @@
         return (parts[0], unit, sensor.Name);
     }
 
-    private async Task QuitProcessAsync(ProcTile proc, bool force)
+    private void OpenProcessModal(ProcTile proc)
     {
-        _selectedProcName = null;
-        string arg = force ? $"force:{proc.RawName}" : proc.RawName;
+        CancelProcTracking();
+        _selectedProc = proc;
+        _procDetails = null;
+        string target = proc.PrimaryPid > 0
+            ? proc.PrimaryPid.ToString(CultureInfo.InvariantCulture)
+            : proc.RawName;
+
+        var cts = new CancellationTokenSource();
+        _procTrackCts = cts;
+        _ = TrackProcessLoopAsync(target, cts.Token);
+    }
+
+    private void CloseProcessModal()
+    {
+        CancelProcTracking();
+        _selectedProc = null;
+        _procDetails = null;
+    }
+
+    private void CancelProcTracking()
+    {
+        if (_procTrackCts is null) return;
+        try { _procTrackCts.Cancel(); } catch { }
+        _procTrackCts.Dispose();
+        _procTrackCts = null;
+    }
+
+    private async Task TrackProcessLoopAsync(string initialTarget, CancellationToken token)
+    {
+        string target = initialTarget;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                if (State.Online && PcConnected)
+                {
+                    Result<string> reply = await State.ComputerCommandQuiet(ComputerCommand.InspectProcess, target);
+                    if (token.IsCancellationRequested) return;
+                    if (reply.IsOk && reply.Value.StartsWith('{'))
+                    {
+                        try
+                        {
+                            ProcessDetails? parsed = System.Text.Json.JsonSerializer.Deserialize<ProcessDetails>(reply.Value, CortanaEnvironment.WireJson);
+                            if (parsed is not null)
+                            {
+                                _procDetails = parsed;
+                                if (parsed.Pid > 0) target = parsed.Pid.ToString(CultureInfo.InvariantCulture);
+                                await InvokeAsync(StateHasChanged);
+                                if (!parsed.Alive) return;
+                            }
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+                await Task.Delay(ProcTrackPollInterval, token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private string TrackedCloseTarget(bool force)
+    {
+        int pid = TrackedProcessPid;
+        if (pid > 0) return force ? $"force:pid:{pid}" : $"pid:{pid}";
+        string raw = _procDetails?.RawName is { Length: > 0 } r ? r : _selectedProc?.RawName ?? "";
+        return force ? $"force:{raw}" : raw;
+    }
+
+    private async Task QuitTrackedProcessAsync(bool force)
+    {
+        string arg = TrackedCloseTarget(force);
+        CloseProcessModal();
         await RunWithAutoClear(() => State.ComputerCommand(ComputerCommand.CloseApplication, arg));
     }
 
-    private void ConfirmForceCloseProcess(ProcTile proc)
+    private void ConfirmForceCloseTrackedProcess()
     {
-        _selectedProcName = null;
+        string name = TrackedProcessTitle;
+        int pid = TrackedProcessPid;
+        string raw = _procDetails?.RawName is { Length: > 0 } r ? r : _selectedProc?.RawName ?? name;
+        string arg = TrackedCloseTarget(force: true);
+        string descriptor = pid > 0 ? $"{raw}, PID {pid}" : raw;
+        CloseProcessModal();
         _confirm = new ConfirmAction(
-            $"Force close {proc.Name}",
-            $"Force kill {proc.Name} ({proc.RawName}) immediately? Unsaved work will be lost.",
+            $"Force close {name}",
+            $"Force kill {name} ({descriptor}) immediately? Unsaved work will be lost.",
             "Force close",
             true,
-            () => State.ComputerCommand(ComputerCommand.CloseApplication, $"force:{proc.RawName}"));
+            () => State.ComputerCommand(ComputerCommand.CloseApplication, arg));
+    }
+
+    private static string FormatProcUptime(long seconds)
+    {
+        if (seconds < 60) return $"{seconds}s";
+        TimeSpan span = TimeSpan.FromSeconds(seconds);
+        if (span.TotalDays >= 1) return $"{(int)span.TotalDays}d {span.Hours}h";
+        if (span.TotalHours >= 1) return $"{(int)span.TotalHours}h {span.Minutes}m";
+        return $"{span.Minutes}m {span.Seconds}s";
     }
 
     private void ToggleProcSort(ProcSort sort) =>
@@ -2544,6 +2727,7 @@
             int vramMb = 0;
             int count = 1;
             string rawName = name;
+            int primaryPid = 0;
             if (parts.Length >= 4)
             {
                 double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out gpu);
@@ -2551,12 +2735,13 @@
                 if (parts.Length >= 5) int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out vramMb);
                 if (parts.Length >= 6) int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out count);
                 if (parts.Length >= 7 && !string.IsNullOrWhiteSpace(parts[6])) rawName = parts[6].Trim();
+                if (parts.Length >= 8) int.TryParse(parts[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out primaryPid);
             }
             else
             {
                 int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out ramMb);
             }
-            result.Add(new ProcTile(name, Math.Clamp(cpu, 0, 100), Math.Clamp(gpu, 0, 100), Math.Max(0, ramMb), Math.Max(0, vramMb), Math.Max(1, count), rawName));
+            result.Add(new ProcTile(name, Math.Clamp(cpu, 0, 100), Math.Clamp(gpu, 0, 100), Math.Max(0, ramMb), Math.Max(0, vramMb), Math.Max(1, count), rawName, Math.Max(0, primaryPid)));
         }
         return result;
     }

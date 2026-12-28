@@ -166,7 +166,7 @@ internal static class Agent
 		Task<AudioSnapshot?> audioState = AudioControl.Local.ReadSnapshot();
 		Task<bool?> keepAwakeState = KeepAwake.IsEnabled();
 
-		IReadOnlyList<string> capabilities = [.. await media, .. await audio, nameof(ComputerCommand.ListProcesses)];
+		IReadOnlyList<string> capabilities = [.. await media, .. await audio, nameof(ComputerCommand.ListProcesses), nameof(ComputerCommand.InspectProcess)];
 		if (await reminders) capabilities = [.. capabilities, nameof(ComputerCommand.Remind)];
 		if (await keepAwake) capabilities = [.. capabilities, nameof(ComputerCommand.KeepAwake)];
 		if (await lockScreen) capabilities = [.. capabilities, nameof(ComputerCommand.LockScreen)];

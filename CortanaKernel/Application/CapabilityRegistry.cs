@@ -262,13 +262,35 @@ public sealed class CapabilityRegistry
 				},
 				new AiToolParameter("action", "On, Off or Toggle", AiParameterType.String, true)),
 
-			Management("ListDesktopProcesses", "List running desktop processes by PID and application name. Use an optional name filter to find a program. This does not change any process.",
+			Management("ListDesktopProcesses",
+				"List running desktop processes with PID, name, CPU%, GPU%, RAM, and VRAM. Omit name to see the top active processes, or pass a substring to filter matching PIDs. Read-only.",
 				async (arguments, origin, token) =>
 					(await devices.CommandComputer(ComputerCommand.ListProcesses, arguments.Text("name"), origin, token)).Match(result => result, error => error),
-				new AiToolParameter("name", "Optional substring of the process name", AiParameterType.String, false)),
+				new AiToolParameter("name", "Optional substring of the process name, binary, or command line", AiParameterType.String, false)),
+
+			Query("InspectDesktopProcess",
+				"Inspect one running desktop process by PID or name: returns live CPU%, GPU%, RAM, VRAM, state, user, parent PID, uptime, threads, nice, open FDs, executable path, working directory, and command line.",
+				async (arguments, origin, token) =>
+					(await devices.CommandComputer(ComputerCommand.InspectProcess, arguments.Text("target"), origin, token)).Match(result => result, error => error),
+				new AiToolParameter("target", "Process PID (preferred, from ListDesktopProcesses) or process name", AiParameterType.String, true)),
+
+			Action("CloseDesktopProcess",
+				"Quit (SIGTERM) or force-kill (SIGKILL) a running desktop process by PID (preferred, from ListDesktopProcesses) or application name. Set force to true only when asked to force close or kill an unresponsive process.",
+				async (arguments, origin, token) =>
+				{
+					string target = arguments.Text("target").Trim();
+					if (target.Length == 0) return "Provide a PID or process name";
+					bool force = arguments.Text("force").Equals("true", StringComparison.OrdinalIgnoreCase);
+					string arg = int.TryParse(target, NumberStyles.None, CultureInfo.InvariantCulture, out int pid)
+						? (force ? $"force:pid:{pid}" : $"pid:{pid}")
+						: (force ? $"force:{target}" : target);
+					return (await devices.CommandComputer(ComputerCommand.CloseApplication, arg, origin, token)).Match(result => result, error => error);
+				},
+				new AiToolParameter("target", "Process PID (preferred) or application name", AiParameterType.String, true),
+				new AiToolParameter("force", "True to force-kill (SIGKILL); false or omitted for graceful quit (SIGTERM)", AiParameterType.Boolean, false)),
 
 			Action("CommandComputer",
-				"Do something on the desktop computer: Shutdown, Suspend, Reboot, Notify (argument is the text), SwapOS (reboot into the other installed OS, for example Windows), RunShellCommand (argument is the command), LaunchApplication (argument is the application name), CloseApplication (argument is the application name), KeepAwake (argument is On or Off, uses Caelestia or systemd on Linux).",
+				"Do something on the desktop computer: Shutdown, Suspend, Reboot, Notify (argument is the text), SwapOS (reboot into the other installed OS, for example Windows), RunShellCommand (argument is the command), LaunchApplication (argument is the application name), CloseApplication (argument is pid:<id>, force:pid:<id>, <name>, or force:<name>), InspectProcess (argument is PID or name), ListProcesses (optional filter), KeepAwake (argument is On or Off), LockScreen.",
 				async (arguments, origin, token) =>
 				{
 					if (!arguments.TryEnum("command", out ComputerCommand command))
@@ -406,7 +428,8 @@ public sealed class CapabilityRegistry
 	internal static string? RequiredModule(string tool) => tool switch
 	{
 		"GetHouseState" or "GetDevices" or "GetSensors" or "GetComputerStatus" or "GetRaspberryStatus"
-			or "SwitchDevice" or "CommandComputer" or "ListDesktopProcesses" or "RunShellCommandOnRaspberry" => ModuleIds.Fabric,
+			or "SwitchDevice" or "CommandComputer" or "ListDesktopProcesses" or "InspectDesktopProcess"
+			or "CloseDesktopProcess" or "RunShellCommandOnRaspberry" => ModuleIds.Fabric,
 		"GetAutomationState" or "ExplainAutomation" or "SetSleepMode" or "SetAutomation" or "ResumeAutomation" => ModuleIds.Automation,
 		"SummariseHistory" or "CompareToUsualDay" or "CorrelateRoomAndDesk" or "CompareDuringActivity"
 			or "ThisSession" or "CompareToUsual" or "AnalyseHistory" => ModuleIds.History,

@@ -67,6 +67,7 @@ public enum ComputerCommand
 	Remind,
 	KeepAwake,
 	ListProcesses,
+	InspectProcess,
 	NextTrack,
 	PreviousTrack,
 	VolumeUp,

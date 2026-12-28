@@ -116,6 +116,8 @@ public static class AiDecisionPolicy
 
 		["GetComputerStatus"] = GroupComputer,
 		["ListDesktopProcesses"] = GroupComputer,
+		["InspectDesktopProcess"] = GroupComputer,
+		["CloseDesktopProcess"] = GroupComputer,
 		["CommandComputer"] = GroupComputer,
 		["GetRaspberryStatus"] = GroupComputer,
 		["RunShellCommandOnRaspberry"] = GroupComputer,
