@@ -21,10 +21,10 @@
             @if (_view == KioskView.Pc && AmbientSummary is { } ambient)
             {
                 <button type="button"
-                        class="kiosk-bar-pill kiosk-ambient-pill @(ambient.Alert ? "is-alert" : "")"
+                        class="kiosk-bar-pill kiosk-ambient-pill"
                         title="Room climate · Tap for Home"
                         @onclick="() => SelectView(KioskView.Home)">
-                    @ambient.Text
+                    @ambient
                 </button>
             }
             else
@@ -808,7 +808,7 @@
                         <span class="kiosk-orb kiosk-proc-action-orb" aria-hidden="true">
                             <Icon Name="close" Size="14"/>
                         </span>
-                        <span>Quit</span>
+                        <strong class="kiosk-proc-action-label">Quit</strong>
                     </button>
                     <button type="button" class="quick kiosk-proc-action kiosk-cmd-danger"
                             disabled="@(Busy || !State.Online || !PcConnected || !alive)"
@@ -816,7 +816,7 @@
                         <span class="kiosk-orb kiosk-proc-action-orb" aria-hidden="true">
                             <Icon Name="stop" Size="14"/>
                         </span>
-                        <span>Force close</span>
+                        <strong class="kiosk-proc-action-label">Force close</strong>
                     </button>
                 </div>
             </div>
@@ -931,7 +931,7 @@
                 {
                     string key = EntryKey(entry);
                     bool unread = _unreadKeys.Contains(key);
-                    <li class="kiosk-inbox-item log-@entry.Level.ToString().ToLowerInvariant() @(unread ? "is-unread" : "")" @key="key">
+                    <li class="kiosk-inbox-item @EntryLogClass(entry) @(unread ? "is-unread" : "")" @key="key">
                         <div class="kiosk-inbox-content">
                             <div class="kiosk-inbox-meta">
                                 <span class="kiosk-inbox-badges">
@@ -1199,8 +1199,6 @@
 
     private sealed record ConfirmAction(string Title, string Prompt, string ConfirmLabel, bool Danger, Func<Task<string>> Action);
 
-    private sealed record AmbientPill(string Text, bool Alert);
-
     private sealed record ProcTile(string Name, double CpuPercent, double GpuPercent, int RamMb, int VramMb, int Count, string RawName, int PrimaryPid);
 
     private sealed record ServiceLogLine(ServiceId Service, DateTimeOffset? At, string TimeText, string Message, bool IsError, bool IsWarning);
@@ -1378,7 +1376,7 @@
         _notifications.FirstOrDefault(entry => _unreadKeys.Contains(EntryKey(entry)) && entry.Level >= NotificationLevel.Warning)
         ?? _notifications.FirstOrDefault(entry => _unreadKeys.Contains(EntryKey(entry)));
 
-    private AmbientPill? AmbientSummary
+    private string? AmbientSummary
     {
         get
         {
@@ -1393,34 +1391,42 @@
                     : $"{humidity.Value}{humidity.Unit.Trim()}";
                 parts.Add(humText);
             }
-            if (parts.Count == 0) return null;
-            bool alert = State.Automation.WarningActive;
-            return new AmbientPill(string.Join(" · ", parts), alert);
+            return parts.Count == 0 ? null : string.Join(" · ", parts);
         }
     }
 
-    private NotificationLevel HighestUnreadLevel
+    private string UnreadButtonClass
     {
         get
         {
-            NotificationLevel highest = NotificationLevel.Info;
+            if (_unreadCount == 0) return "";
+            bool hasWarning = false;
+            bool hasJobOrMessage = false;
             foreach (NotificationEntry entry in _notifications)
             {
-                if (_unreadKeys.Contains(EntryKey(entry)) && entry.Level > highest)
-                    highest = entry.Level;
+                if (!_unreadKeys.Contains(EntryKey(entry))) continue;
+                if (entry.Level == NotificationLevel.Warning) hasWarning = true;
+                else if (entry.Level == NotificationLevel.Messages || entry.Source == NotificationSource.Jobs) hasJobOrMessage = true;
             }
-            return highest;
+            if (hasWarning) return "kiosk-bell-warning";
+            if (hasJobOrMessage) return "kiosk-bell-messages";
+            return "kiosk-bell-info";
         }
     }
 
-    private string UnreadButtonClass => _unreadCount == 0
-        ? ""
-        : HighestUnreadLevel switch
-        {
-            NotificationLevel.Messages => "kiosk-bell-messages",
-            NotificationLevel.Warning => "kiosk-bell-warning",
-            _ => "kiosk-bell-info"
-        };
+    private static string EntryAlertClass(NotificationEntry entry) =>
+        entry.Level == NotificationLevel.Warning
+            ? "kiosk-alert-warning"
+            : entry.Source == NotificationSource.Jobs || entry.Level == NotificationLevel.Messages
+                ? "kiosk-alert-messages"
+                : "kiosk-alert-info";
+
+    private static string EntryLogClass(NotificationEntry entry) =>
+        entry.Level == NotificationLevel.Warning
+            ? "log-warning"
+            : entry.Source == NotificationSource.Jobs || entry.Level == NotificationLevel.Messages
+                ? "log-messages"
+                : "log-info";
 
     private string UnreadButtonTitle => _unreadCount == 0
         ? "Notifications"
@@ -1640,6 +1646,7 @@
         }
 
         NotificationEntry? latest = _notifications.Count > 0 ? _notifications[0] : null;
+        bool warningActive = State.Automation.WarningActive;
         if (latest is null)
         {
             <div class="kiosk-dock kiosk-home-inbox is-clear" aria-label="Notifications">
@@ -1652,12 +1659,20 @@
                         <span>No notifications</span>
                     </div>
                 </button>
+                @if (warningActive)
+                {
+                    <button type="button" class="kiosk-dock-warn-badge"
+                            title="Active warning · Tap to view" aria-label="Active warning"
+                            @onclick="OpenInboxAlerts">
+                        <Icon Name="alert" Size="16"/>
+                    </button>
+                }
             </div>
         }
         else
         {
             int more = _notifications.Count - 1;
-            <div class="kiosk-dock kiosk-home-inbox kiosk-dock-alert kiosk-alert-@latest.Level.ToString().ToLowerInvariant()" aria-label="Latest notification">
+            <div class="kiosk-dock kiosk-home-inbox kiosk-dock-alert @EntryAlertClass(latest)" aria-label="Latest notification">
                 <button type="button" class="kiosk-dock-main" title="Open notifications" @onclick="OpenInbox">
                     <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@AlertIcon(latest.Level)</span>
                     <div class="kiosk-dock-text">
@@ -1672,6 +1687,14 @@
                         <strong>@latest.Message</strong>
                     </div>
                 </button>
+                @if (warningActive)
+                {
+                    <button type="button" class="kiosk-dock-warn-badge"
+                            title="Active warning · Tap to view" aria-label="Active warning"
+                            @onclick="OpenInboxAlerts">
+                        <Icon Name="alert" Size="16"/>
+                    </button>
+                }
                 @if (CanDismiss(latest))
                 {
                     <button type="button" class="btn btn-ghost kiosk-alert-btn kiosk-alert-dismiss"
@@ -1698,7 +1721,7 @@
         ServiceLogLine? latest = _latestServiceLog;
 
         string dockClass = anyStopped || latest?.IsError == true
-            ? "kiosk-dock-alert kiosk-alert-messages"
+            ? "kiosk-dock-alert kiosk-alert-error"
             : latest?.IsWarning == true
                 ? "kiosk-dock-alert kiosk-alert-warning"
                 : "is-clear";
@@ -2217,6 +2240,13 @@
 
     private async Task OpenInbox()
     {
+        _inboxOpen = true;
+        await ReloadNotificationsAsync(force: true);
+    }
+
+    private async Task OpenInboxAlerts()
+    {
+        _inboxFilter = InboxFilter.Alerts;
         _inboxOpen = true;
         await ReloadNotificationsAsync(force: true);
     }
