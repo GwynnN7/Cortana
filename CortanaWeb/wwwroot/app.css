@@ -1447,6 +1447,9 @@ html.kiosk-touch * { cursor: none !important; }
 
 .kiosk {
     --kiosk-dock-bg: var(--bg-elevated);
+    --kiosk-grad-active: linear-gradient(155deg, rgba(79, 214, 232, 0.22) 0%, #102a38 28%, var(--bg-raised) 88%);
+    --kiosk-grad-warn: linear-gradient(155deg, rgba(216, 164, 92, 0.24) 0%, #2b2316 30%, var(--bg-raised) 88%);
+    --kiosk-grad-bad: linear-gradient(155deg, rgba(255, 107, 107, 0.24) 0%, #2c151b 30%, var(--bg-raised) 88%);
     position: relative;
     height: 100dvh;
     width: 100%;
@@ -1986,7 +1989,7 @@ html.kiosk-touch * { cursor: none !important; }
 
 .kiosk-sensor-active {
     border-color: var(--ok);
-    background: #102a38;
+    background: var(--kiosk-grad-active);
 }
 
 .kiosk-sensor-active .kiosk-sensor-orb { background: rgba(79, 214, 232, 0.22); }
@@ -2136,43 +2139,58 @@ html.kiosk-touch * { cursor: none !important; }
 .kiosk-dock-locked .kiosk-dock-orb,
 .kiosk-dock-away .kiosk-dock-orb { background: rgba(138, 164, 192, 0.12); }
 
-.kiosk-dock-gaming { border-color: rgba(126, 224, 255, 0.55); }
+.kiosk-dock-gaming {
+    border-color: rgba(126, 224, 255, 0.55);
+    background: linear-gradient(155deg, rgba(126, 224, 255, 0.20) 0%, #102a38 28%, var(--kiosk-dock-bg) 86%);
+}
 .kiosk-dock-gaming .kiosk-dock-orb { background: rgba(126, 224, 255, 0.2); }
 
-.kiosk-dock-coding { border-color: rgba(81, 209, 246, 0.45); }
+.kiosk-dock-coding {
+    border-color: rgba(81, 209, 246, 0.45);
+    background: linear-gradient(155deg, rgba(81, 209, 246, 0.18) 0%, #0f2735 28%, var(--kiosk-dock-bg) 86%);
+}
 .kiosk-dock-coding .kiosk-dock-orb { background: rgba(81, 209, 246, 0.18); }
 
-.kiosk-dock-media { border-color: rgba(216, 164, 92, 0.45); }
+.kiosk-dock-media {
+    border-color: rgba(216, 164, 92, 0.45);
+    background: linear-gradient(155deg, rgba(216, 164, 92, 0.20) 0%, #292115 28%, var(--kiosk-dock-bg) 86%);
+}
 .kiosk-dock-media .kiosk-dock-orb { background: rgba(216, 164, 92, 0.18); }
 
-.kiosk-dock-studying { border-color: rgba(168, 148, 238, 0.5); }
+.kiosk-dock-studying {
+    border-color: rgba(168, 148, 238, 0.5);
+    background: linear-gradient(155deg, rgba(168, 148, 238, 0.20) 0%, #1c1a30 28%, var(--kiosk-dock-bg) 86%);
+}
 .kiosk-dock-studying .kiosk-dock-orb { background: rgba(168, 148, 238, 0.18); }
 
-.kiosk-dock-browsing { border-color: rgba(157, 178, 208, 0.4); }
+.kiosk-dock-browsing {
+    border-color: rgba(157, 178, 208, 0.4);
+    background: linear-gradient(155deg, rgba(157, 178, 208, 0.14) 0%, #122031 28%, var(--kiosk-dock-bg) 86%);
+}
 .kiosk-dock-browsing .kiosk-dock-orb { background: rgba(157, 178, 208, 0.15); }
 
 .kiosk-dock-alert {
     animation: kiosk-dock-in 0.2s ease-out;
-    background: #102a38;
+    background: linear-gradient(155deg, rgba(81, 209, 246, 0.22) 0%, #102a38 30%, var(--kiosk-dock-bg) 86%);
     border-color: var(--accent);
 }
 
 .kiosk-dock-alert.kiosk-alert-warning {
-    background: #2b2316;
+    background: linear-gradient(155deg, rgba(216, 164, 92, 0.24) 0%, #2b2316 30%, var(--kiosk-dock-bg) 86%);
     border-color: #d8a45c;
 }
 
 .kiosk-dock-alert.kiosk-alert-warning .kiosk-dock-orb { background: rgba(216, 164, 92, 0.22); }
 
 .kiosk-dock-alert.kiosk-alert-messages {
-    background: #1b1a30;
+    background: linear-gradient(155deg, rgba(154, 146, 240, 0.24) 0%, #1b1a30 30%, var(--kiosk-dock-bg) 86%);
     border-color: rgba(154, 146, 240, 0.65);
 }
 
 .kiosk-dock-alert.kiosk-alert-messages .kiosk-dock-orb { background: rgba(154, 146, 240, 0.22); }
 
 .kiosk-dock-alert.kiosk-alert-error {
-    background: #2c151b;
+    background: linear-gradient(155deg, rgba(255, 107, 107, 0.24) 0%, #2c151b 30%, var(--kiosk-dock-bg) 86%);
     border-color: var(--bad);
 }
 
@@ -2258,7 +2276,7 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .quick.kiosk-device.quick-active {
-    background: #102a38;
+    background: var(--kiosk-grad-active);
     border-color: var(--ok);
 }
 
@@ -2268,7 +2286,7 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .quick.kiosk-device.quick-partial {
-    background: #2b2316;
+    background: var(--kiosk-grad-warn);
     border-color: #d8a45c;
 }
 
@@ -2316,12 +2334,12 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .quick.kiosk-mode.quick-active {
-    background: #102a38;
+    background: var(--kiosk-grad-active);
     border-color: var(--ok);
 }
 
 .quick.kiosk-mode.quick-hold {
-    background: #2c151b;
+    background: var(--kiosk-grad-bad);
     border-color: var(--bad);
 }
 
@@ -2868,12 +2886,12 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .kiosk-result-dock.is-ok {
-    background: #102a38;
+    background: linear-gradient(155deg, rgba(79, 214, 232, 0.24) 0%, #102a38 30%, var(--kiosk-dock-bg) 86%);
     border-color: var(--ok);
 }
 
 .kiosk-result-dock.is-bad {
-    background: #2c151b;
+    background: linear-gradient(155deg, rgba(255, 107, 107, 0.24) 0%, #2c151b 30%, var(--kiosk-dock-bg) 86%);
     border-color: var(--bad);
 }
 
@@ -2883,7 +2901,7 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .kiosk-activity-tracker.has-live-media {
-    background: linear-gradient(155deg, #102a38 0%, var(--kiosk-dock-bg) 85%);
+    background: linear-gradient(155deg, rgba(79, 214, 232, 0.24) 0%, #102a38 30%, var(--kiosk-dock-bg) 86%);
 }
 
 .kiosk-activity-headline {
@@ -2979,12 +2997,15 @@ html.kiosk-touch * { cursor: none !important; }
     gap: 0.5rem;
     min-height: 2.35rem;
     padding: 0.32rem 0.85rem;
-    background: var(--bg-raised);
+    background: linear-gradient(95deg, rgba(79, 214, 232, 0.14) 0%, var(--bg-raised) 48%);
     border: 1px solid var(--border);
     border-radius: 999px;
 }
 
-.kiosk-pc-host.is-offline { opacity: 0.8; }
+.kiosk-pc-host.is-offline {
+    background: var(--bg-raised);
+    opacity: 0.8;
+}
 
 .kiosk-pc-host-main {
     display: flex;
@@ -3460,6 +3481,7 @@ html.kiosk-touch * { cursor: none !important; }
 
 /* Home Inbox & Core Logs Dock */
 .kiosk-home-inbox.is-clear {
+    background: linear-gradient(155deg, rgba(79, 214, 232, 0.08) 0%, var(--kiosk-dock-bg) 52%);
     border-color: rgba(79, 214, 232, 0.28);
 }
 
@@ -3769,12 +3791,12 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .quick.kiosk-pc-action.quick-active {
-    background: #102a38;
+    background: var(--kiosk-grad-active);
     border-color: var(--ok);
 }
 
 .quick.kiosk-pc-action.kiosk-cmd-awake.quick-active {
-    background: #2b2316;
+    background: var(--kiosk-grad-warn);
     border-color: #e2ad63;
 }
 
@@ -3927,8 +3949,28 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .kiosk-service-tile.is-running {
-    background: #102a38;
+    background: var(--kiosk-grad-active);
     border-color: var(--ok);
+}
+
+.kiosk-service-tile.is-running:has(.hw-kernel) {
+    background: linear-gradient(155deg, rgba(244, 114, 182, 0.20) 0%, #23162b 28%, var(--bg-raised) 88%);
+    border-color: rgba(244, 114, 182, 0.55);
+}
+
+.kiosk-service-tile.is-running:has(.hw-disk) {
+    background: linear-gradient(155deg, rgba(56, 189, 248, 0.20) 0%, #102838 28%, var(--bg-raised) 88%);
+    border-color: rgba(56, 189, 248, 0.55);
+}
+
+.kiosk-service-tile.is-running:has(.hw-gpu) {
+    background: linear-gradient(155deg, rgba(129, 140, 248, 0.22) 0%, #1a1d36 28%, var(--bg-raised) 88%);
+    border-color: rgba(129, 140, 248, 0.55);
+}
+
+.kiosk-service-tile.is-running:has(.hw-ram) {
+    background: linear-gradient(155deg, rgba(52, 211, 153, 0.20) 0%, #102b28 28%, var(--bg-raised) 88%);
+    border-color: rgba(52, 211, 153, 0.55);
 }
 
 .kiosk-service-orb {
@@ -4125,13 +4167,13 @@ html.kiosk-touch * { cursor: none !important; }
 
 .kiosk .quick.quick-active:hover:not(:disabled) {
     border-color: var(--ok);
-    background: #102a38;
+    background: var(--kiosk-grad-active);
     filter: none;
 }
 
 .kiosk .quick.kiosk-pc-action.kiosk-cmd-awake.quick-active:hover:not(:disabled) {
     border-color: #e2ad63;
-    background: #2b2316;
+    background: var(--kiosk-grad-warn);
     filter: none;
 }
 
@@ -4160,13 +4202,13 @@ html.kiosk-touch * { cursor: none !important; }
 
 .kiosk .quick.quick-partial:hover:not(:disabled) {
     border-color: #d8a45c;
-    background: #2b2316;
+    background: var(--kiosk-grad-warn);
     filter: none;
 }
 
 .kiosk .quick.quick-hold:hover:not(:disabled) {
     border-color: var(--bad);
-    background: #2c151b;
+    background: var(--kiosk-grad-bad);
     filter: none;
 }
 
@@ -4232,7 +4274,7 @@ html.kiosk-touch * { cursor: none !important; }
 
     /* Lock to exact viewport height (e.g. Pixel 7) so all 3 tabs fit without outer page scroll */
     .kiosk {
-        --kiosk-dock-bg: var(--bg-raised);
+        --kiosk-dock-bg: #09121e;
         height: 100dvh;
         overflow: hidden;
         padding: 0.45rem;
