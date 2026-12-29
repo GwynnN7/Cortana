@@ -4174,18 +4174,61 @@ html.kiosk-touch * { cursor: none !important; }
     outline: none;
 }
 
-@media (max-width: 680px) {
+@media (max-width: 680px), (orientation: portrait) and (max-width: 900px) {
     html.kiosk-touch,
     html.kiosk-touch * { cursor: none !important; }
 
-    .kiosk { height: auto; min-height: 100dvh; overflow: visible; }
-    .kiosk-bar { grid-template-columns: 1fr auto; row-gap: 0.4rem; border-radius: 20px; }
-    .kiosk-switcher { grid-column: 1 / -1; justify-self: center; }
-    .kiosk-viewport { overflow-x: hidden; overflow-y: visible; }
-    .kiosk-slide { grid-template-columns: minmax(0, 1fr); }
-    .kiosk-controls-pane { order: -1; }
-    .kiosk-scroll { overflow: visible; container-type: normal; }
-    .kiosk-grid-rows-1, .kiosk-grid-rows-2, .kiosk-grid-rows-3,
-    .kiosk-dev-layout-4, .kiosk-dev-layout-6 { grid-auto-rows: minmax(5.4rem, auto); }
+    .kiosk { height: auto; min-height: 100dvh; overflow: visible; padding: 0.55rem; gap: 0.55rem; }
+
+    /* Single-row compact top bar: clock+pill left, tabs dead-center, bell+settings right (no brightness controls) */
+    .kiosk-bar {
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        padding: 0.42rem 0.65rem;
+        border-radius: 20px;
+    }
+
+    .kiosk-clock {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.14rem;
+        min-width: 0;
+    }
+
+    .kiosk-clock time { font-size: 1.08rem; }
+
+    .kiosk-bar-pill {
+        padding: 0.12rem 0.44rem;
+        font-size: 0.64rem;
+    }
+
+    .kiosk-switcher { justify-self: center; }
+
+    .kiosk-bar-right { gap: 0.3rem; }
+
+    .kiosk-bar-sep,
+    .kiosk-bright-btn,
+    .kiosk-moon-btn { display: none; }
+
+    /* Vertical stack: sensors pane naturally first (above), controls/processes/services pane below */
+    .kiosk-viewport { flex: 1 0 auto; overflow-x: hidden; overflow-y: visible; }
+    .kiosk-track { height: auto; align-items: flex-start; }
+    .kiosk-slide { height: auto; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.55rem; }
+    .kiosk-pane { height: auto; overflow: visible; }
+
+    /* Release horizontal fixed-height flex/container-query sizing so tiles never overlap docks */
+    .kiosk-scroll { flex: 0 0 auto; height: auto; overflow: visible; container-type: normal; }
+    .kiosk-grid-rows-1, .kiosk-grid-rows-2, .kiosk-grid-rows-3 { grid-auto-rows: minmax(4.9rem, auto); }
+    .kiosk-grid-rows-1 .kiosk-sensor-value,
+    .kiosk-grid-rows-2 .kiosk-sensor-value { font-size: 1.52rem; }
+    .kiosk-grid-rows-1 .kiosk-sensor-orb,
+    .kiosk-grid-rows-2 .kiosk-sensor-orb { width: 2.75rem; height: 2.75rem; }
+    .kiosk-dev-layout-4, .kiosk-dev-layout-6 { grid-auto-rows: minmax(5.2rem, auto); }
+
+    .kiosk-resources-card { flex: 0 0 auto; }
+    .kiosk-procs-scroll { flex: 0 0 auto; max-height: 16.5rem; overflow-y: auto; }
+
+    .kiosk-core-services { flex: 0 0 auto; }
+    .kiosk-service-grid-fill { height: auto; grid-auto-rows: minmax(4.6rem, auto); }
+
     .kiosk-alert-overlay { position: fixed; top: 0.65rem; }
 }
