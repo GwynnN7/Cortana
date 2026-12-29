@@ -163,11 +163,9 @@
                             </div>
                         }
                     </div>
-
-                    @RenderPcActivityTracker(pcOnline, desktop, pcActivity, playing, hasAudio, pcMicMuted)
                 </section>
 
-                <section class="kiosk-pane kiosk-controls-pane kiosk-pc-deck" aria-label="PC processes and controls">
+                <section class="kiosk-pane kiosk-controls-pane kiosk-pc-deck" aria-label="PC processes">
                     <div class="kiosk-pc-host @(!pcOnline ? "is-offline" : "")">
                         <div class="kiosk-pc-host-main">
                             <span class="kiosk-pc-host-dot @(pcOnline ? "is-ok" : "")" aria-hidden="true"></span>
@@ -275,43 +273,51 @@
                             </div>
                         }
                     </div>
-
-                    <div class="kiosk-pc-actions" aria-label="PC quick actions">
-                        <button type="button"
-                                class="quick kiosk-pc-action kiosk-cmd-awake @(keepAwakeOn ? "quick-active" : "")"
-                                disabled="@(Busy || !State.Online || !pcOnline || !SupportsCapability(desktop, ComputerCommand.KeepAwake))"
-                                title="@(keepAwakeOn ? "Keep awake is on · Tap to allow idle" : "Allowing idle · Tap to keep awake")"
-                                aria-pressed="@keepAwakeOn"
-                                @onclick="() => ToggleKeepAwakeAsync(keepAwakeOn)">
-                            <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
-                                <Icon Name="@(keepAwakeOn ? "sun" : "bed")" Size="20"/>
-                            </span>
-                            <strong class="kiosk-pc-action-label">Awake</strong>
-                        </button>
-
-                        <button type="button"
-                                class="quick kiosk-pc-action kiosk-cmd-sleep @(pcActivity?.Locked == true ? "quick-active" : "")"
-                                disabled="@(Busy || !State.Online || !pcOnline || !SupportsCapability(desktop, ComputerCommand.LockScreen))"
-                                title="Lock PC screen"
-                                @onclick="() => RunWithAutoClear(() => State.ComputerCommand(ComputerCommand.LockScreen))">
-                            <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
-                                <Icon Name="lock" Size="20"/>
-                            </span>
-                            <strong class="kiosk-pc-action-label">Lock</strong>
-                        </button>
-
-                        <button type="button"
-                                class="quick kiosk-pc-action kiosk-cmd-danger"
-                                disabled="@(Busy || !State.Online || !pcOnline)"
-                                title="PC power options"
-                                @onclick="() => _pcPowerOpen = true">
-                            <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
-                                <Icon Name="power" Size="20"/>
-                            </span>
-                            <strong class="kiosk-pc-action-label">Power</strong>
-                        </button>
-                    </div>
                 </section>
+
+                <div class="kiosk-footer">
+                    <div class="kiosk-footer-dock">
+                        @RenderPcActivityTracker(pcOnline, desktop, pcActivity, playing, hasAudio, pcMicMuted)
+                    </div>
+
+                    <div class="kiosk-footer-actions">
+                        <div class="kiosk-pc-actions" aria-label="PC quick actions">
+                            <button type="button"
+                                    class="quick kiosk-pc-action kiosk-cmd-awake @(keepAwakeOn ? "quick-active" : "")"
+                                    disabled="@(Busy || !State.Online || !pcOnline || !SupportsCapability(desktop, ComputerCommand.KeepAwake))"
+                                    title="@(keepAwakeOn ? "Keep awake is on · Tap to allow idle" : "Allowing idle · Tap to keep awake")"
+                                    aria-pressed="@keepAwakeOn"
+                                    @onclick="() => ToggleKeepAwakeAsync(keepAwakeOn)">
+                                <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
+                                    <Icon Name="@(keepAwakeOn ? "sun" : "bed")" Size="20"/>
+                                </span>
+                                <strong class="kiosk-pc-action-label">Awake</strong>
+                            </button>
+
+                            <button type="button"
+                                    class="quick kiosk-pc-action kiosk-cmd-sleep @(pcActivity?.Locked == true ? "quick-active" : "")"
+                                    disabled="@(Busy || !State.Online || !pcOnline || !SupportsCapability(desktop, ComputerCommand.LockScreen))"
+                                    title="Lock PC screen"
+                                    @onclick="() => RunWithAutoClear(() => State.ComputerCommand(ComputerCommand.LockScreen))">
+                                <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
+                                    <Icon Name="lock" Size="20"/>
+                                </span>
+                                <strong class="kiosk-pc-action-label">Lock</strong>
+                            </button>
+
+                            <button type="button"
+                                    class="quick kiosk-pc-action kiosk-cmd-danger"
+                                    disabled="@(Busy || !State.Online || !pcOnline)"
+                                    title="PC power options"
+                                    @onclick="() => _pcPowerOpen = true">
+                                <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
+                                    <Icon Name="power" Size="20"/>
+                                </span>
+                                <strong class="kiosk-pc-action-label">Power</strong>
+                            </button>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <div class="kiosk-slide" aria-hidden="@(_view != KioskView.Home)" inert="@(_view != KioskView.Home)">
@@ -337,11 +343,9 @@
                             </div>
                         }
                     </div>
-
-                    @RenderHomeInboxDock()
                 </section>
 
-                <section class="kiosk-pane kiosk-controls-pane" aria-label="Controls">
+                <section class="kiosk-pane kiosk-controls-pane" aria-label="Devices">
                     <div class="kiosk-scroll kiosk-devices-scroll">
                         @if (VisibleDevices.Count > 0)
                         {
@@ -389,43 +393,51 @@
                             </div>
                         }
                     </div>
+                </section>
 
-                    <div class="kiosk-modes" aria-label="Modes">
-                        <div class="quick kiosk-mode kiosk-auto-tile @AutomationClass">
-                            <button type="button" class="kiosk-mode-main"
+                <div class="kiosk-footer">
+                    <div class="kiosk-footer-dock">
+                        @RenderHomeInboxDock()
+                    </div>
+
+                    <div class="kiosk-footer-actions">
+                        <div class="kiosk-modes" aria-label="Modes">
+                            <div class="quick kiosk-mode kiosk-auto-tile @AutomationClass">
+                                <button type="button" class="kiosk-mode-main"
+                                        disabled="@(Busy || !State.Online)"
+                                        title="@AutomationHint"
+                                        @onclick="() => RunWithAutoClear(() => State.SetAutomation(SwitchAction.Toggle))">
+                                    <span class="kiosk-orb kiosk-mode-orb hw-cpu" aria-hidden="true"><Icon Name="robot" Size="22"/></span>
+                                    <div class="kiosk-mode-copy">
+                                        <strong>Auto</strong>
+                                        <small>@AutomationShortState</small>
+                                    </div>
+                                </button>
+                                @if (State.Automation.HoldingUntil is not null)
+                                {
+                                    <button type="button"
+                                            class="kiosk-auto-resume"
+                                            disabled="@(Busy || !State.Online)"
+                                            title="Resume automation"
+                                            aria-label="Resume automation"
+                                            @onclick="() => RunWithAutoClear(State.ReleaseHolds)">
+                                        <Icon Name="reboot" Size="17"/>
+                                    </button>
+                                }
+                            </div>
+
+                            <button type="button" class="quick kiosk-mode @(State.Automation.SleepMode ? "quick-active" : "")"
                                     disabled="@(Busy || !State.Online)"
-                                    title="@AutomationHint"
-                                    @onclick="() => RunWithAutoClear(() => State.SetAutomation(SwitchAction.Toggle))">
-                                <span class="kiosk-orb kiosk-mode-orb hw-cpu" aria-hidden="true"><Icon Name="robot" Size="22"/></span>
+                                    @onclick="() => RunWithAutoClear(() => State.SetSleepMode(SwitchAction.Toggle))">
+                                <span class="kiosk-orb kiosk-mode-orb hw-gpu" aria-hidden="true"><Icon Name="bed" Size="22"/></span>
                                 <div class="kiosk-mode-copy">
-                                    <strong>Auto</strong>
-                                    <small>@AutomationShortState</small>
+                                    <strong>Sleep</strong>
+                                    <small>@(State.Automation.SleepMode ? "On" : "Off")</small>
                                 </div>
                             </button>
-                            @if (State.Automation.HoldingUntil is not null)
-                            {
-                                <button type="button"
-                                        class="kiosk-auto-resume"
-                                        disabled="@(Busy || !State.Online)"
-                                        title="Resume automation"
-                                        aria-label="Resume automation"
-                                        @onclick="() => RunWithAutoClear(State.ReleaseHolds)">
-                                    <Icon Name="reboot" Size="17"/>
-                                </button>
-                            }
                         </div>
-
-                        <button type="button" class="quick kiosk-mode @(State.Automation.SleepMode ? "quick-active" : "")"
-                                disabled="@(Busy || !State.Online)"
-                                @onclick="() => RunWithAutoClear(() => State.SetSleepMode(SwitchAction.Toggle))">
-                            <span class="kiosk-orb kiosk-mode-orb hw-gpu" aria-hidden="true"><Icon Name="bed" Size="22"/></span>
-                            <div class="kiosk-mode-copy">
-                                <strong>Sleep</strong>
-                                <small>@(State.Automation.SleepMode ? "On" : "Off")</small>
-                            </div>
-                        </button>
                     </div>
-                </section>
+                </div>
             </div>
 
             <div class="kiosk-slide" aria-hidden="@(_view != KioskView.Core)" inert="@(_view != KioskView.Core)">
@@ -451,8 +463,6 @@
                             </div>
                         }
                     </div>
-
-                    @RenderCoreLogDock()
                 </section>
 
                 <section class="kiosk-pane kiosk-controls-pane kiosk-core-deck" aria-label="Core host and subfunctions">
@@ -502,29 +512,37 @@
                             }
                         </div>
                     </div>
-
-                    <div class="kiosk-core-actions" aria-label="Raspberry Pi power">
-                        <button type="button"
-                                class="quick kiosk-pc-action kiosk-cmd-warn"
-                                disabled="@(Busy || !State.Online)"
-                                @onclick="ConfirmPiReboot">
-                            <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
-                                <Icon Name="reboot" Size="20"/>
-                            </span>
-                            <strong class="kiosk-pc-action-label">Reboot</strong>
-                        </button>
-
-                        <button type="button"
-                                class="quick kiosk-pc-action kiosk-cmd-danger"
-                                disabled="@(Busy || !State.Online)"
-                                @onclick="ConfirmPiShutdown">
-                            <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
-                                <Icon Name="power" Size="20"/>
-                            </span>
-                            <strong class="kiosk-pc-action-label">Shutdown</strong>
-                        </button>
-                    </div>
                 </section>
+
+                <div class="kiosk-footer">
+                    <div class="kiosk-footer-dock">
+                        @RenderCoreLogDock()
+                    </div>
+
+                    <div class="kiosk-footer-actions">
+                        <div class="kiosk-core-actions" aria-label="Raspberry Pi power">
+                            <button type="button"
+                                    class="quick kiosk-pc-action kiosk-cmd-warn"
+                                    disabled="@(Busy || !State.Online)"
+                                    @onclick="ConfirmPiReboot">
+                                <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
+                                    <Icon Name="reboot" Size="20"/>
+                                </span>
+                                <strong class="kiosk-pc-action-label">Reboot</strong>
+                            </button>
+
+                            <button type="button"
+                                    class="quick kiosk-pc-action kiosk-cmd-danger"
+                                    disabled="@(Busy || !State.Online)"
+                                    @onclick="ConfirmPiShutdown">
+                                <span class="kiosk-orb kiosk-pc-action-orb" aria-hidden="true">
+                                    <Icon Name="power" Size="20"/>
+                                </span>
+                                <strong class="kiosk-pc-action-label">Shutdown</strong>
+                            </button>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </main>
@@ -1089,6 +1107,14 @@
                                @onchange="args => SetReDimAfterWake(args.Value is true)"/>
                         <span>Re-dim after 20s when tapped awake during Sleep</span>
                     </label>
+
+                    @if (!IsTouchQuery)
+                    {
+                        <button type="button" class="kiosk-check kiosk-check-wide"
+                                @onclick='() => Navigation.NavigateTo("/kiosk/install", forceLoad: true)'>
+                            <span>Install Kiosk as standalone app…</span>
+                        </button>
+                    }
 
                     @if (HasBacklight)
                     {
@@ -1793,6 +1819,7 @@
         try
         {
             _module = await Js.InvokeAsync<IJSObjectReference>("import", "./kiosk.js");
+            await _module.InvokeVoidAsync("syncManifest");
             await _module.InvokeVoidAsync("setTouchMode", IsTouchQuery);
             _selfRef = DotNetObjectReference.Create(this);
             _swipe = await _module.InvokeAsync<IJSObjectReference>("attachSwipe", _viewport, _track, _selfRef, ViewOrder.Length);
@@ -2465,6 +2492,7 @@
             try
             {
                 await _module.InvokeVoidAsync("setTouchMode", false);
+                await _module.InvokeVoidAsync("syncManifest");
                 await _module.DisposeAsync();
             }
             catch (JSDisconnectedException) { }

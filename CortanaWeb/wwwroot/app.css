@@ -1446,6 +1446,7 @@ html.kiosk-touch,
 html.kiosk-touch * { cursor: none !important; }
 
 .kiosk {
+    --kiosk-dock-bg: var(--bg-elevated);
     position: relative;
     height: 100dvh;
     width: 100%;
@@ -1693,7 +1694,34 @@ html.kiosk-touch * { cursor: none !important; }
     min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.2fr);
-    gap: 0.65rem;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 0.6rem 0.65rem;
+}
+
+.kiosk-footer {
+    display: contents;
+}
+
+.kiosk-footer-dock {
+    min-width: 0;
+    display: flex;
+}
+
+.kiosk-footer-actions {
+    min-width: 0;
+    display: flex;
+    align-items: stretch;
+    padding: 0.35rem;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+}
+
+.kiosk-footer-actions > .kiosk-pc-actions,
+.kiosk-footer-actions > .kiosk-modes,
+.kiosk-footer-actions > .kiosk-core-actions {
+    width: 100%;
+    gap: 0.4rem;
 }
 
 .kiosk-pane {
@@ -2039,15 +2067,17 @@ html.kiosk-touch * { cursor: none !important; }
 /* ---------- Live PC status & incoming notification dock ---------- */
 
 .kiosk-dock {
-    flex: 0 0 auto;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    height: 3.35rem;
-    padding: 0 0.55rem;
-    background: var(--bg-raised);
+    min-height: 4.15rem;
+    padding: 0.35rem 0.65rem;
+    background: var(--kiosk-dock-bg);
     border: 1px solid var(--border);
-    border-radius: 18px;
+    border-radius: 22px;
     overflow: hidden;
     transition: border-color 0.2s ease, background 0.2s ease;
 }
@@ -2276,10 +2306,10 @@ html.kiosk-touch * { cursor: none !important; }
     flex-direction: row;
     justify-content: flex-start;
     align-items: center;
-    gap: 0.65rem;
-    min-height: 4.1rem;
-    padding: 0.55rem 0.75rem;
-    border-radius: 20px;
+    gap: 0.55rem;
+    min-height: 3.35rem;
+    padding: 0.42rem 0.68rem;
+    border-radius: 16px;
     background: var(--bg-raised);
     border-color: var(--border);
     text-align: left;
@@ -2298,9 +2328,9 @@ html.kiosk-touch * { cursor: none !important; }
 .quick.kiosk-mode.quick-hold .kiosk-mode-orb { background: rgba(255, 107, 107, 0.22); }
 
 .quick.kiosk-mode .kiosk-mode-orb {
-    width: 2.55rem;
-    height: 2.55rem;
-    font-size: 1.3rem;
+    width: 2.25rem;
+    height: 2.25rem;
+    font-size: 1.15rem;
     background: rgba(138, 164, 192, 0.12);
 }
 
@@ -2797,8 +2827,6 @@ html.kiosk-touch * { cursor: none !important; }
 
 .kiosk-activity-tracker {
     width: 100%;
-    height: 4.75rem;
-    padding: 0.45rem 0.6rem;
     color: var(--text);
     font: inherit;
     text-align: left;
@@ -2832,8 +2860,6 @@ html.kiosk-touch * { cursor: none !important; }
 /* Inline Action Result Dock (replaces bottom floating toast) */
 .kiosk-result-dock {
     width: 100%;
-    height: 4.75rem;
-    padding: 0.45rem 0.65rem;
     color: var(--text);
     font: inherit;
     text-align: left;
@@ -2857,7 +2883,7 @@ html.kiosk-touch * { cursor: none !important; }
 }
 
 .kiosk-activity-tracker.has-live-media {
-    background: linear-gradient(155deg, #102a38 0%, var(--bg-raised) 85%);
+    background: linear-gradient(155deg, #102a38 0%, var(--kiosk-dock-bg) 85%);
 }
 
 .kiosk-activity-headline {
@@ -2951,11 +2977,11 @@ html.kiosk-touch * { cursor: none !important; }
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    min-height: 2.5rem;
-    padding: 0.35rem 0.75rem;
+    min-height: 2.35rem;
+    padding: 0.32rem 0.85rem;
     background: var(--bg-raised);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: 999px;
 }
 
 .kiosk-pc-host.is-offline { opacity: 0.8; }
@@ -3734,9 +3760,9 @@ html.kiosk-touch * { cursor: none !important; }
     justify-content: center;
     align-items: center;
     gap: 0.42rem;
-    min-height: 4.1rem;
-    padding: 0.45rem 0.75rem 0.45rem 0.42rem;
-    border-radius: 18px;
+    min-height: 3.35rem;
+    padding: 0.4rem 0.65rem 0.4rem 0.42rem;
+    border-radius: 16px;
     background: var(--bg-raised);
     border-color: var(--border);
     text-align: center;
@@ -4174,12 +4200,44 @@ html.kiosk-touch * { cursor: none !important; }
     outline: none;
 }
 
+/* ---------- Kiosk Install ---------- */
+
+.kiosk-install {
+    width: min(400px, 100%);
+    gap: 0.95rem;
+}
+
+.kiosk-install-hint {
+    margin: 0;
+    padding: 0.75rem 0.9rem;
+    width: 100%;
+    border-radius: var(--radius-sm);
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 0.84rem;
+    line-height: 1.45;
+}
+
+.kiosk-install-actions {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
 @media (max-width: 680px), (orientation: portrait) and (max-width: 900px) {
     html.kiosk-touch,
     html.kiosk-touch * { cursor: none !important; }
 
     /* Lock to exact viewport height (e.g. Pixel 7) so all 3 tabs fit without outer page scroll */
-    .kiosk { height: 100dvh; overflow: hidden; padding: 0.45rem; gap: 0.45rem; }
+    .kiosk {
+        --kiosk-dock-bg: var(--bg-raised);
+        height: 100dvh;
+        overflow: hidden;
+        padding: 0.45rem;
+        gap: 0.45rem;
+    }
 
     /* Compact single-row top bar: status dot + date/climate pill left (hour hidden), tabs center, bell+settings right */
     .kiosk-bar {
@@ -4208,11 +4266,11 @@ html.kiosk-touch * { cursor: none !important; }
     .kiosk-bright-btn,
     .kiosk-moon-btn { display: none; }
 
-    /* 45/55 vertical stack: balanced top sensors pane (45%) and bottom controls/processes/services pane (55%) */
+    /* Vertical stack: top sensors island, middle main island, unified bottom dock+actions island */
     .kiosk-slide {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: minmax(0, 45fr) minmax(0, 55fr);
+        grid-template-rows: minmax(0, 44fr) minmax(0, 56fr) auto;
         gap: 0.45rem;
         height: 100%;
         min-height: 0;
@@ -4223,6 +4281,29 @@ html.kiosk-touch * { cursor: none !important; }
         gap: 0.45rem;
         border-radius: 20px;
         min-height: 0;
+    }
+
+    .kiosk-footer {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        padding: 0.42rem;
+        background: var(--bg-elevated);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+    }
+
+    .kiosk-footer-actions {
+        padding: 0;
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+    }
+
+    .kiosk-footer-actions > .kiosk-pc-actions,
+    .kiosk-footer-actions > .kiosk-modes,
+    .kiosk-footer-actions > .kiosk-core-actions {
+        gap: 0.38rem;
     }
 
     .kiosk-sensor-grid { gap: 0.45rem; }
@@ -4242,8 +4323,47 @@ html.kiosk-touch * { cursor: none !important; }
     .kiosk-grid-rows-1 .kiosk-sensor-value,
     .kiosk-grid-rows-2 .kiosk-sensor-value { font-size: 1.52rem; }
 
-    .kiosk-dock { height: 3.15rem; border-radius: 16px; }
+    .kiosk-dock {
+        min-height: 3.15rem;
+        height: 3.15rem;
+        padding: 0 0.55rem;
+        border-radius: 15px;
+    }
+
     .kiosk-dock-orb { width: 2.05rem; height: 2.05rem; }
+
+    .quick.kiosk-pc-action,
+    .quick.kiosk-mode {
+        min-height: 3.15rem;
+        border-radius: 15px;
+    }
+
+    .quick.kiosk-mode {
+        padding: 0.35rem 0.6rem;
+        gap: 0.5rem;
+    }
+
+    .quick.kiosk-mode .kiosk-mode-orb {
+        width: 2.1rem;
+        height: 2.1rem;
+    }
+
+    .kiosk-mode-main {
+        gap: 0.5rem;
+        padding: 0.35rem 0.2rem 0.35rem 0.6rem;
+    }
+
+    .kiosk-auto-resume {
+        width: 2rem;
+        height: 2rem;
+    }
+
+    .kiosk-pc-host {
+        min-height: 2.15rem;
+        padding: 0.25rem 0.7rem;
+    }
+
+    .kiosk-pc-host-os { display: none; }
 
     .kiosk-service-tile {
         align-items: center;
@@ -4268,7 +4388,7 @@ html.kiosk-touch * { cursor: none !important; }
     }
 
     .kiosk-pc-actions .quick.kiosk-pc-action,
-    .kiosk-core-actions .quick.kiosk-pc-action { padding: 0.45rem 0.4rem; }
+    .kiosk-core-actions .quick.kiosk-pc-action { padding: 0.38rem 0.35rem; }
 
     /* Prevent .quick span (1.5rem) from overflowing PC Power & Service action modal buttons on mobile */
     .quick.kiosk-service-action {

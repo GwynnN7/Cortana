@@ -19,6 +19,65 @@ export function setTouchMode(enabled) {
     document.documentElement.classList.toggle('kiosk-touch', !!enabled);
 }
 
+export function syncManifest() {
+    const path = location.pathname.toLowerCase();
+    const isKiosk = path === '/kiosk' || path.startsWith('/kiosk/');
+    const link = document.getElementById('app-manifest') || document.querySelector('link[rel="manifest"]');
+    const target = isKiosk ? '/kiosk.webmanifest' : '/manifest.webmanifest';
+    if (link && link.getAttribute('href') !== target) {
+        link.setAttribute('href', target);
+    }
+    const titleMeta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+    if (titleMeta) {
+        titleMeta.setAttribute('content', isKiosk ? 'Cortana Kiosk' : 'Cortana');
+    }
+}
+
+export function getInstallState(installed = false) {
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    return {
+        canPrompt: !!window.__cortanaInstallPrompt,
+        standalone,
+        ios,
+        installed: !!installed
+    };
+}
+
+export function attachInstallPrompt(dotNetRef) {
+    let installed = false;
+    const notify = () => {
+        dotNetRef?.invokeMethodAsync('OnInstallStateChanged', getInstallState(installed)).catch(() => {});
+    };
+    const onReady = () => notify();
+    const onInstalled = () => {
+        installed = true;
+        window.__cortanaInstallPrompt = null;
+        notify();
+    };
+    window.addEventListener('cortana:install-ready', onReady);
+    window.addEventListener('appinstalled', onInstalled);
+    return {
+        dispose() {
+            window.removeEventListener('cortana:install-ready', onReady);
+            window.removeEventListener('appinstalled', onInstalled);
+        }
+    };
+}
+
+export async function promptInstall() {
+    const prompt = window.__cortanaInstallPrompt;
+    if (!prompt) return 'unavailable';
+    window.__cortanaInstallPrompt = null;
+    try {
+        await prompt.prompt();
+        const choice = await prompt.userChoice;
+        return choice?.outcome || 'dismissed';
+    } catch {
+        return 'dismissed';
+    }
+}
+
 export function attachSwipe(viewportEl, trackEl, dotNetRef, tabCount) {
     if (!viewportEl || !trackEl) {
         return { dispose() {} };

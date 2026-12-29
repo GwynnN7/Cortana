@@ -1,0 +1,130 @@
+@page "/kiosk/install"
+@layout EmptyLayout
+@attribute [Authorize(Policy = WebAuth.Policy)]
+@rendermode InteractiveServer
+@inject IJSRuntime Js
+@implements IAsyncDisposable
+
+<PageTitle>Install Cortana Kiosk</PageTitle>
+
+<div class="login kiosk-install">
+    <img src="favicon.png" alt="" width="72" height="72"/>
+    <h1>Cortana Kiosk</h1>
+    <p class="login-note">Install the kiosk dashboard as a standalone app for horizontal and vertical displays.</p>
+
+    @if (_installed || _standalone)
+    {
+        <p class="kiosk-install-hint">
+            @(_installed ? "Cortana Kiosk has been installed." : "Cortana Kiosk is already running as an installed app.")
+        </p>
+    }
+    else if (_canPrompt)
+    {
+        <button type="button" class="btn btn-block" disabled="@_prompting" @onclick="PromptInstallAsync">
+            @(_prompting ? "Waiting for browser…" : "Install Kiosk App")
+        </button>
+    }
+    else if (_ios)
+    {
+        <p class="kiosk-install-hint">
+            In Safari, tap <strong>Share</strong> and choose <strong>Add to Home Screen</strong>.
+            The app will open directly on the kiosk dashboard.
+        </p>
+    }
+    else
+    {
+        <p class="kiosk-install-hint">
+            Use your browser menu (<strong>Install app</strong> or <strong>Add to Home screen</strong>) from this page to install Cortana Kiosk pointing directly to <code>/kiosk</code>.
+        </p>
+    }
+
+    <div class="kiosk-install-actions">
+        <a class="btn @((_canPrompt && !_installed && !_standalone) ? "btn-ghost" : "") btn-block" href="/kiosk">Open Kiosk</a>
+        <a class="btn btn-ghost btn-block" href="/">Full dashboard</a>
+    </div>
+</div>
+
+@code {
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _watcher;
+    private DotNetObjectReference<KioskInstall>? _selfRef;
+    private bool _canPrompt;
+    private bool _standalone;
+    private bool _ios;
+    private bool _installed;
+    private bool _prompting;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _module = await Js.InvokeAsync<IJSObjectReference>("import", "./kiosk.js");
+            await _module.InvokeVoidAsync("syncManifest");
+            _selfRef = DotNetObjectReference.Create(this);
+            _watcher = await _module.InvokeAsync<IJSObjectReference>("attachInstallPrompt", _selfRef);
+            InstallState state = await _module.InvokeAsync<InstallState>("getInstallState");
+            ApplyState(state);
+            StateHasChanged();
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    [JSInvokable]
+    public void OnInstallStateChanged(InstallState state)
+    {
+        ApplyState(state);
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void ApplyState(InstallState state)
+    {
+        _canPrompt = state.CanPrompt;
+        _standalone = state.Standalone;
+        _ios = state.Ios;
+        if (state.Installed) _installed = true;
+    }
+
+    private async Task PromptInstallAsync()
+    {
+        if (_module is null || _prompting) return;
+        _prompting = true;
+        try
+        {
+            string outcome = await _module.InvokeAsync<string>("promptInstall");
+            if (outcome == "accepted") _installed = true;
+            InstallState state = await _module.InvokeAsync<InstallState>("getInstallState");
+            ApplyState(state);
+        }
+        catch (JSDisconnectedException) { }
+        finally
+        {
+            _prompting = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_watcher is not null)
+        {
+            try
+            {
+                await _watcher.InvokeVoidAsync("dispose");
+                await _watcher.DisposeAsync();
+            }
+            catch (JSDisconnectedException) { }
+        }
+        _selfRef?.Dispose();
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.InvokeVoidAsync("syncManifest");
+                await _module.DisposeAsync();
+            }
+            catch (JSDisconnectedException) { }
+        }
+    }
+
+    public sealed record InstallState(bool CanPrompt, bool Standalone, bool Ios, bool Installed);
+}
