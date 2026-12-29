@@ -49,7 +49,9 @@ public static class EntityIcons
 		new("charger",    "Charger",    "charger",    "hw-ram",      "🔌"),
 		new("plug",       "Plug",       "plug",       "hw-ram",      "🔌"),
 		new("stereo",     "Stereo",     "stereo",     "hw-disk",     "🔈"),
-		new("amp",        "Amplifier",  "amp",        "hw-amp",      "🎸"),
+		new("guitar-amp", "Amplifier",  "guitar-amp", "hw-amp",      "🔊"),
+		new("equalizer",  "Equalizer",  "equalizer",  "hw-amp",      "🎚️"),
+		new("amp",        "Guitar",     "amp",        "hw-amp",      "🎸"),
 		new("switch",     "Switch",     "power",      "hw-cpu",      "⏻"),
 
 		// Presence, activity & state

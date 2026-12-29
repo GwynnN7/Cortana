@@ -4245,9 +4245,27 @@ html.kiosk-touch * { cursor: none !important; }
     .kiosk-dock { height: 3.15rem; border-radius: 16px; }
     .kiosk-dock-orb { width: 2.05rem; height: 2.05rem; }
 
-    .kiosk-service-tile { align-items: center; }
-    .kiosk-service-tile .kiosk-sensor-row { justify-content: center; }
-    .kiosk-service-tile .kiosk-sensor-body { flex: 0 1 auto; }
+    .kiosk-service-tile {
+        align-items: center;
+        text-align: center;
+    }
+
+    .kiosk-service-tile .kiosk-sensor-row {
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.35rem;
+        width: 100%;
+    }
+
+    .kiosk-service-tile .kiosk-sensor-body {
+        flex: 0 0 auto;
+        align-items: center;
+    }
+
+    .kiosk-service-tile .kiosk-service-state {
+        justify-content: center;
+    }
 
     .kiosk-pc-actions .quick.kiosk-pc-action,
     .kiosk-core-actions .quick.kiosk-pc-action { padding: 0.45rem 0.4rem; }
