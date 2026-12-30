@@ -9,8 +9,8 @@ namespace CortanaKernel.Infrastructure.Ai;
 public sealed class GeminiProvider : IAiProvider
 {
 	private const int MaxToolRounds = 6;
-	private static readonly TimeSpan DefaultAttemptTimeout = TimeSpan.FromSeconds(25);
-	private static readonly TimeSpan TimeoutCooldown = TimeSpan.FromSeconds(30);
+	private static readonly TimeSpan DefaultAttemptTimeout = TimeSpan.FromSeconds(15);
+	private static readonly TimeSpan OverloadCooldown = TimeSpan.FromMinutes(2);
 	private static readonly LlmFamily[] ChatFamilies = [LlmFamily.Helium, LlmFamily.Hydrogen, LlmFamily.Flash, LlmFamily.FlashLite, LlmFamily.Gemma];
 
 	private static readonly IReadOnlyDictionary<LlmFamily, string> DisplayNames = new Dictionary<LlmFamily, string>
@@ -151,9 +151,16 @@ public sealed class GeminiProvider : IAiProvider
 			if (!_catalogue.Available(model)) continue;
 
 			JsonNode modelBody = body;
-			if (toolTurns.Any(turn => turn.ModelIndex != index))
+			bool gemini4 = model.StartsWith("gemini-4-", StringComparison.Ordinal);
+			bool remapTools = toolTurns.Any(turn => turn.ModelIndex != index);
+			if (gemini4 || remapTools)
 			{
 				modelBody = body.DeepClone();
+				if (gemini4 && modelBody["generationConfig"] is JsonObject config)
+					config["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = "LOW" };
+			}
+			if (remapTools)
+			{
 				bool gemini = model.StartsWith("gemini-", StringComparison.Ordinal);
 				foreach ((int contentIndex, int modelIndex) in toolTurns)
 				{
@@ -191,7 +198,7 @@ public sealed class GeminiProvider : IAiProvider
 			catch (OperationCanceledException) when (attempt.IsCancellationRequested && !token.IsCancellationRequested)
 			{
 				Log.Write("Ai", $"{model} timed out after {_attemptTimeout.TotalSeconds:0}s, trying next model");
-				_catalogue.Penalise(model, "", TimeoutCooldown);
+				_catalogue.Penalise(model, "", OverloadCooldown);
 				continue;
 			}
 
@@ -202,7 +209,10 @@ public sealed class GeminiProvider : IAiProvider
 
 			Log.Write("Ai", $"{model} returned {status}: {Detail(payload)}");
 			var retry = response.Headers.RetryAfter;
-			_catalogue.Penalise(model, payload, retry?.Delta ?? retry?.Date - DateTimeOffset.UtcNow);
+			TimeSpan? wait = retry?.Delta ?? retry?.Date - DateTimeOffset.UtcNow;
+			if (status is 408 or 500 or 502 or 503 or 504 && (wait is null || wait < OverloadCooldown))
+				wait = OverloadCooldown;
+			_catalogue.Penalise(model, payload, wait);
 		}
 
 		return ("", 429, models.Length);

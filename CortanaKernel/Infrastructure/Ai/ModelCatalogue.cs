@@ -102,10 +102,10 @@ public sealed partial class ModelCatalogue
 
 			var rebuilt = new Dictionary<LlmFamily, string[]>
 			{
-				[LlmFamily.Helium] = Order(usable.Where(name => name.StartsWith("gemini-", StringComparison.Ordinal)
-					&& name.Contains("-helium", StringComparison.Ordinal)), bySize: false),
-				[LlmFamily.Hydrogen] = Order(usable.Where(name => name.StartsWith("gemini-", StringComparison.Ordinal)
-					&& name.Contains("-hydrogen", StringComparison.Ordinal)), bySize: false),
+				[LlmFamily.Helium] = PreferVersioned(Order(usable.Where(name => name.StartsWith("gemini-", StringComparison.Ordinal)
+					&& name.Contains("-helium", StringComparison.Ordinal)), bySize: false)),
+				[LlmFamily.Hydrogen] = PreferVersioned(Order(usable.Where(name => name.StartsWith("gemini-", StringComparison.Ordinal)
+					&& name.Contains("-hydrogen", StringComparison.Ordinal)), bySize: false)),
 				[LlmFamily.Gemma] = Order(usable.Where(name => name.StartsWith("gemma", StringComparison.Ordinal)), bySize: true),
 				[LlmFamily.FlashLite] = Order(usable.Where(name => name.Contains("flash-lite", StringComparison.Ordinal)), bySize: false),
 				[LlmFamily.Flash] = Order(usable.Where(name =>
@@ -125,6 +125,11 @@ public sealed partial class ModelCatalogue
 		}
 	}
 
+	internal static string[] PreferVersioned(string[] ordered) =>
+		ordered.Any(name => Version.IsMatch(name))
+			? [.. ordered.Where(name => Version.IsMatch(name))]
+			: ordered;
+
 	private static string[] Order(IEnumerable<string> names, bool bySize) =>
 	[
 		.. names
@@ -139,7 +144,9 @@ public sealed partial class ModelCatalogue
 		return match.Success && double.TryParse(match.Groups[1].Value, CultureInfo.InvariantCulture, out double value) ? value : 0;
 	}
 
-	private static string Describe(TimeSpan span) => span < TimeSpan.FromMinutes(2) ? $"{span.TotalSeconds:F0}s" : $"{span.TotalHours:F1}h";
+	private static string Describe(TimeSpan span) => span < TimeSpan.FromMinutes(2)
+		? $"{span.TotalSeconds:F0}s"
+		: span < TimeSpan.FromHours(1) ? $"{span.TotalMinutes:F0}m" : $"{span.TotalHours:F1}h";
 
 	private static TimeSpan UntilTomorrow() => DateTime.Today.AddDays(1).AddMinutes(1) - DateTime.Now;
 
