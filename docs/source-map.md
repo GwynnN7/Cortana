@@ -30,8 +30,8 @@ flowchart LR
 | Change or investigate | Entry points |
 |---|---|
 | A route, shared payload or client call | `CortanaKernel/Api/Endpoints/` → `CortanaLib/Contracts/` → `CortanaLib/Client/CortanaClient.cs` |
-| Desktop connection or replies | `CortanaDesktop/Agent.cs` ↔ `CortanaKernel/Infrastructure/Network/{ConnectionServer,DesktopComputerEndpoint}.cs`. Wire types: `CortanaLib/Contracts/Protocol.cs` |
-| Desktop activity, actions or CLI | `CortanaDesktop/{Activity,DesktopOs,Cli}.cs`, `CortanaDesktop/Scripts/cortana`, `CortanaKernel/Application/ComputerPresenceService.cs` |
+| Desktop connection or replies | `CortanaDesktop/Agent/{Agent,DesktopIpc,DesktopGateway}.cs` ↔ `CortanaKernel/Infrastructure/Network/{ConnectionServer,DesktopComputerEndpoint}.cs`. Wire types: `CortanaLib/Contracts/Protocol.cs` |
+| Desktop activity, actions or CLI | `CortanaDesktop/{Cli,Controls,Monitoring,Platform}/`, `CortanaKernel/Application/ComputerPresenceService.cs` |
 | Room sensing or station firmware | `CortanaEmbedded/ESP32Station/ESP32Station.ino` → `CortanaKernel/Infrastructure/Network/StationSource.cs` → `CortanaKernel/Application/SensorService.cs` |
 | Relay board firmware | `CortanaEmbedded/ESP32Outputs/ESP32Outputs.ino` → `CortanaKernel/Infrastructure/Network/ConnectionServer.cs` |
 | Device switching and power protection | `CortanaKernel/Application/DeviceService.cs`, `CortanaKernel/Domain/Fabric/`, `CortanaKernel/Infrastructure/Gpio/` |

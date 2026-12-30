@@ -1,0 +1,26 @@
+{
+    "id": "cortana",
+    "api": 3,
+    "name": "Cortana",
+    "author": "GwynnN7",
+    "icon": "home_iot_device",
+    "tint": "#51d1f6",
+    "category": "system",
+    "summary": "Cortana Desktop integration in the shell",
+    "description": "Connects the shell to Cortana via the CortanaDesktop CLI.",
+    "features": [
+        "Dashboard tab & desktop widget",
+        "Background service & screen share controls",
+        "Configurable sensors & devices"
+    ],
+    "usage": "Uses the installed `cortana` CLI from CortanaDesktop for all operations. Choose which sensors and devices to show in Nexus → Plugins → Cortana.",
+    "service": "Service.qml",
+    "settings": "Settings.qml",
+    "provides": {
+        "dashboardTab": "DashboardTab.qml",
+        "activity": "Activity.qml",
+        "widget": "Widget.qml",
+        "launcher": "Launcher.qml",
+        "action": "Action.qml"
+    }
+}

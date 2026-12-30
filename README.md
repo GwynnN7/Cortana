@@ -32,7 +32,7 @@ flowchart LR
 | `CortanaWeb` | Dashboard |
 | `CortanaAndroid` | [Companion app](CortanaAndroid/README.md): status, alerts, Quick Settings, widgets |
 | `CortanaTelegram`, `CortanaDiscord` | Bots |
-| `CortanaDesktop` | Desktop agent, CLI and Linux tray |
+| `CortanaDesktop` | [Desktop agent, CLI, IPC and Linux tray](CortanaDesktop/README.md) |
 | `CortanaEmbedded` | ESP32 firmware: `ESP32Station` (sensors), `ESP32Outputs` (relays) |
 
 ## Install
@@ -49,8 +49,8 @@ flowchart TD
 | Host | Setup |
 |---|---|
 | Raspberry Pi | Check out the repository at `~/Cortana`. Run `~/Cortana/CortanaKernel/Scripts/cortana install`, then the same script with `start`. The Kernel user unit starts Web. Enable the Telegram and Discord units individually if wanted. Use `status` and `log kernel` to inspect them. |
-| Desktop | The shipped user unit expects the repo at `~/Projects/Cortana`. Link `CortanaDesktop/Scripts/cortana` onto your PATH, copy the desktop unit to `~/.config/systemd/user/`, run `systemctl --user daemon-reload`, then `cortana service start`. |
-| ESP32 | Install `arduino-cli` and the Espressif ESP32 core on the computer with the USB connection. Run `cortana flash station [port]` for sensors or `cortana flash outputs <port>` for relays. The wrapper installs each sketch's libraries. Check the relay pin map in [ESP32Outputs.ino](CortanaEmbedded/ESP32Outputs/ESP32Outputs.ino) before flashing. |
+| Desktop | The shipped user unit expects the repo at `~/Projects/Cortana`. Copy `CortanaDesktop/Scripts/cortana-desktop.service` to `~/.config/systemd/user/`, run `systemctl --user daemon-reload`, and enable/start it — the unit builds `CortanaDesktop` and links `~/.local/bin/cortana` onto `PATH`. See [CortanaDesktop](CortanaDesktop/README.md). |
+| ESP32 | Install `arduino-cli` and the Espressif ESP32 core on the computer with the USB connection. Run `CortanaKernel/Scripts/cortana flash station [port]` for sensors or `CortanaKernel/Scripts/cortana flash outputs <port>` for relays. The script installs each sketch's libraries. Check the relay pin map in [ESP32Outputs.ino](CortanaEmbedded/ESP32Outputs/ESP32Outputs.ino) before flashing. |
 | Android | Build and pair the [Android companion](CortanaAndroid/README.md) with the private Kernel API. |
 | Reverse proxy | The [nginx config](CortanaKernel/Scripts/nginx) serves the dashboard at `/` and the Kernel at `/api/`. The dashboard's **Docs** page links to the API reference. |
 | Pi touch display | Attach a DSI touchscreen and run `~/Cortana/CortanaKernel/Scripts/install-kiosk` on the Pi. It installs `cage`, Chromium, `fonts-noto-color-emoji`, the invisible cursor theme and [cage@.service](CortanaKernel/Scripts/cage@.service) for `/kiosk`. [Kiosk setup](docs/operations.md#pi-kiosk-display) |

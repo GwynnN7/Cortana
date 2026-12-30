@@ -95,17 +95,54 @@ internal static class DesktopOs
 	private static Task<string> SwapOs() =>
 		Run(OnWindows ? "shutdown /r /f /t 0" : "sudo efibootmgr --bootnext 0000 && systemctl reboot");
 
-	/// On Linux this goes through the `cortana notify` wrapper
-	private static Task<string> Notify(string text)
+	/// Sends a desktop notification directly via notify-send on Linux or msg on Windows.
+	public static async Task<bool> SendNotification(string title, string text)
 	{
-		string escaped = text.Replace("'", "");
-		string icon = DesktopTray.PortraitPath.Replace("'", "'\"'\"'");
+		if (OnWindows)
+		{
+			await Run($"msg * \"{text.Replace("\"", "")}\"");
+			return true;
+		}
 
-		return Run(OnWindows
-			? $"msg * \"{text.Replace("\"", "")}\""
-			: $"if command -v cortana >/dev/null 2>&1; then printf '%s' '{escaped}' | cortana notify -t Cortana; " +
-			  $"else notify-send -i '{icon}' -a cortana Cortana '{escaped}'; fi");
+		string icon = DesktopTray.PortraitPath;
+		if (!File.Exists(icon) && Cli.ResolveRepoPath() is { } repo)
+		{
+			string fallback = Path.Combine(repo, "CortanaLib", "Storage", "cortana_round.png");
+			if (File.Exists(fallback)) icon = fallback;
+		}
+
+		var start = new ProcessStartInfo("notify-send")
+		{
+			UseShellExecute = false,
+			RedirectStandardError = true
+		};
+		if (File.Exists(icon))
+		{
+			start.ArgumentList.Add("-i");
+			start.ArgumentList.Add(icon);
+		}
+		start.ArgumentList.Add("-u");
+		start.ArgumentList.Add("low");
+		start.ArgumentList.Add("-a");
+		start.ArgumentList.Add("cortana");
+		start.ArgumentList.Add(title);
+		start.ArgumentList.Add(text);
+
+		try
+		{
+			using Process? process = Process.Start(start);
+			if (process is null) return false;
+			await process.WaitForExitAsync();
+			return process.ExitCode == 0;
+		}
+		catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+		{
+			return false;
+		}
 	}
+
+	private static async Task<string> Notify(string text) =>
+		await SendNotification("Cortana", text) ? "(no output)" : "Could not send desktop notification";
 
 	private static async Task<string> Launch(string application)
 	{

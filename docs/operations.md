@@ -125,3 +125,11 @@ A DSI touchscreen attached to the Raspberry Pi runs `CortanaWeb`'s `/kiosk` view
 - If the DSI panel exposes `/sys/class/backlight/*/brightness` writable by group `video` (such as `10-0045` on Pi DSI displays), the Kernel automatically advertises `RaspberryInfo.Brightness` and handles `RaspberryCommand.SetBrightness`.
 - The kiosk top-right `−` / `+` buttons step brightness between `20%` and `100%`. Tapping the moon button or entering `SleepMode` turns the hardware backlight to `0%` behind a full-screen wake shield so the first touch only wakes the display without clicking buttons underneath.
 - Day and Night default brightness levels follow Cortana's `TimeContext` (`Day` / `Night`) and can be adjusted in the kiosk **Customize → Home** dialog. When woken during `SleepMode`, the display turns back off automatically after 20 seconds of inactivity.
+
+### Virtual screen sharing (`cortana screen`)
+
+`cortana screen [on|off|toggle|status]` runs inside `CortanaDesktop` over its local Unix domain socket (`$XDG_RUNTIME_DIR/cortana/desktop.sock`), sharing a virtual desktop output to the Pi touchscreen via `wayvnc` and switching the Pi between `cage@tty1.service` and `vnc-monitor@tty1.service`.
+
+- **Host resolution**: Uses `CORTANA_PI_HOST` if set; otherwise combines `CORTANA_PI_USER` (default `cortana`) with the default IPv4 gateway's `/24` prefix and `CORTANA_KERNEL_OCTET` (default `117`), falling back to the `CORTANA_API` host.
+- **Compositor behavior**: `wayvnc` does not create virtual outputs on its own. When running under Hyprland, `cortana screen` creates and removes the headless output (`VNC-1` by default) automatically, while leaving mode, position, and scale to your Hyprland config (e.g. `hl.monitor({ output = "VNC-1", mode = "800x480@60", position = "auto-left", scale = 1 })` or `monitor = VNC-1, 800x480@60, auto-left, 1`). On other Wayland compositors it manages `wayvnc` and the Pi services directly against `CORTANA_SCREEN_OUTPUT`.
+- **Optional overrides**: `CORTANA_SCREEN_OUTPUT` (`VNC-1`), `CORTANA_SCREEN_BIND` (`0.0.0.0`), `CORTANA_SCREEN_PORT` (`5900`), `CORTANA_KIOSK_SERVICE` (`cage@tty1.service`), `CORTANA_VNC_SERVICE` (`vnc-monitor@tty1.service`).

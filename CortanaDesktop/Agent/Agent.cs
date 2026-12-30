@@ -33,6 +33,8 @@ internal static class Agent
 			NumberStyles.None, CultureInfo.InvariantCulture, out byte octet) || octet is 0 or 255)
 			throw new CortanaException("CORTANA_KERNEL_OCTET must be a number from 1 to 254");
 
+		AppDomain.CurrentDomain.ProcessExit += (_, _) => ScreenShare.CleanupLocal();
+		_ = DesktopIpc.Run(HandleIpc);
 		_ = DesktopTray.Run(() => { lock (Gate) return _socket is not null; });
 		_ = Task.Run(KeepAliveLoop);
 		_ = Task.Run(MetricsLoop);
@@ -51,6 +53,12 @@ internal static class Agent
 			await Task.Delay(Reconnect);
 		}
 	}
+
+	private static Task<DesktopIpcResponse> HandleIpc(DesktopIpcRequest request) => request.Command.ToLowerInvariant() switch
+	{
+		"screen" => ScreenShare.Execute(request.Argument),
+		_ => Task.FromResult(new DesktopIpcResponse(false, $"Unknown IPC command '{request.Command}'"))
+	};
 
 	private static async Task<bool> Connect(IPEndPoint endpoint)
 	{
