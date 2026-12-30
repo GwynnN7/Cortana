@@ -15,6 +15,8 @@ internal static class Agent
 	private static readonly TimeSpan Reconnect = TimeSpan.FromSeconds(2);
 	private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
 	private static readonly TimeSpan FactsInterval = TimeSpan.FromSeconds(30);
+	private static readonly TimeSpan AudioFallbackPollInterval = TimeSpan.FromSeconds(15);
+	private static readonly TimeSpan AudioSafetyRefreshInterval = TimeSpan.FromSeconds(60);
 
 	private static readonly Lock Gate = new();
 	private static volatile int _metricsIntervalMs = 5000;
@@ -34,6 +36,7 @@ internal static class Agent
 		_ = DesktopTray.Run(() => { lock (Gate) return _socket is not null; });
 		_ = Task.Run(KeepAliveLoop);
 		_ = Task.Run(MetricsLoop);
+		_ = Task.Run(() => AudioControl.Local.Watch(OnAudioChangedAsync));
 		Activity.Start(Report);
 
 		while (true)
@@ -76,6 +79,7 @@ internal static class Agent
 				_socket = peer;
 				_typedFacts = false;
 			}
+			DesktopTray.NotifyConnectionChanged();
 			Log.Write("Agent", $"Connected to the Kernel at {endpoint}");
 			_ = DesktopOs.Execute(ComputerCommand.Notify, "Cortana connected");
 			Activity.Resend(Report);
@@ -222,6 +226,27 @@ internal static class Agent
 		return facts;
 	}
 
+	private static Task OnAudioChangedAsync(AudioSnapshot snapshot)
+	{
+		JsonSocket? peer;
+		lock (Gate)
+		{
+			if (_lastAudio == snapshot) return Task.CompletedTask;
+			_lastAudio = snapshot;
+			peer = _typedFacts ? _socket : null;
+		}
+		if (peer is null) return Task.CompletedTask;
+
+		var values = new Dictionary<string, string>
+		{
+			["volume"] = snapshot.Volume.ToString(CultureInfo.InvariantCulture),
+			["muted"] = snapshot.Muted ? "true" : "false",
+			["mic_muted"] = snapshot.MicMuted ? "true" : "false"
+		};
+		Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, values), CortanaEnvironment.WireJson), peer);
+		return Task.CompletedTask;
+	}
+
 	private static async Task PushControlFactsAsync(JsonSocket peer)
 	{
 		bool typedFacts;
@@ -232,8 +257,11 @@ internal static class Agent
 		{
 			AudioSnapshot? audio = await AudioControl.Local.ReadSnapshot();
 			bool? keepAwake = await KeepAwake.IsEnabled();
-			_lastAudio = audio;
-			_lastKeepAwake = keepAwake;
+			lock (Gate)
+			{
+				_lastAudio = audio;
+				_lastKeepAwake = keepAwake;
+			}
 
 			var values = new Dictionary<string, string>();
 			if (keepAwake is { } awake) values["keep_awake"] = awake ? "on" : "off";
@@ -317,8 +345,9 @@ internal static class Agent
 
 	private static async Task MetricsLoop()
 	{
-		MachineMetrics.Collect();
+		MachineMetrics.Collect(includeDisks: false);
 		DateTimeOffset lastFullFacts = DateTimeOffset.UtcNow;
+		DateTimeOffset lastAudioPoll = DateTimeOffset.UtcNow;
 
 		while (true)
 		{
@@ -329,8 +358,6 @@ internal static class Agent
 
 			try
 			{
-				MachineSample sample = MachineMetrics.Collect();
-
 				JsonSocket? peer;
 				bool typedFacts;
 				lock (Gate)
@@ -340,22 +367,43 @@ internal static class Agent
 				}
 				if (peer is null) continue;
 
+				DateTimeOffset now = DateTimeOffset.UtcNow;
+				bool dueFullFacts = now - lastFullFacts >= FactsInterval;
+				MachineSample sample = MachineMetrics.Collect(includeDisks: dueFullFacts);
+
 				(double UsedGb, double TotalGb)? vram = MachineMetrics.Vram();
 				Send(JsonSerializer.Serialize(new SourceReading(Wire.Reading, Readings(sample, vram)), CortanaEnvironment.WireJson), peer);
 				// Old Kernels read v1 facts as doubles. Initial hello facts still work there.
 				if (typedFacts)
 				{
-					AudioSnapshot? audio = await AudioControl.Local.ReadSnapshot();
-					bool? keepAwake = await KeepAwake.IsEnabled();
-					string topProcs = ProcessMonitor.FormatTopProcesses();
-					(string Down, string Up)? net = MachineMetrics.NetworkRates();
-					bool dueFullFacts = DateTimeOffset.UtcNow - lastFullFacts >= FactsInterval;
-					_lastAudio = audio;
-					_lastKeepAwake = keepAwake;
+					AudioSnapshot? audio;
+					bool? keepAwake;
+					lock (Gate)
+					{
+						audio = _lastAudio;
+						keepAwake = _lastKeepAwake;
+					}
+
+					TimeSpan audioRefresh = AudioControl.Local.Watching ? AudioSafetyRefreshInterval : AudioFallbackPollInterval;
+					if (now - lastAudioPoll >= audioRefresh)
+					{
+						lastAudioPoll = now;
+						audio = await AudioControl.Local.ReadSnapshot();
+						lock (Gate) _lastAudio = audio;
+					}
 
 					if (dueFullFacts)
 					{
-						lastFullFacts = DateTimeOffset.UtcNow;
+						keepAwake = await KeepAwake.IsEnabled();
+						lock (Gate) _lastKeepAwake = keepAwake;
+					}
+
+					string topProcs = ProcessMonitor.FormatTopProcesses();
+					(string Down, string Up)? net = MachineMetrics.NetworkRates();
+
+					if (dueFullFacts)
+					{
+						lastFullFacts = now;
 						Send(JsonSerializer.Serialize(new SourceDescription(Wire.Facts, Facts(sample, audio, keepAwake, topProcs, net, vram)), CortanaEnvironment.WireJson), peer);
 					}
 					else
@@ -408,10 +456,16 @@ internal static class Agent
 
 	private static void Disconnect(JsonSocket peer)
 	{
+		bool cleared = false;
 		lock (Gate)
 		{
-			if (ReferenceEquals(_socket, peer)) _socket = null;
+			if (ReferenceEquals(_socket, peer))
+			{
+				_socket = null;
+				cleared = true;
+			}
 		}
 		peer.Close();
+		if (cleared) DesktopTray.NotifyConnectionChanged();
 	}
 }

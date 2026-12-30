@@ -7,6 +7,7 @@ internal static class KeepAwake
 {
 	private static readonly TimeSpan IpcTimeout = TimeSpan.FromSeconds(3);
 	private static readonly SemaphoreSlim Changes = new(1, 1);
+	private static volatile int _legacyMode; // 0 = unknown, 1 = modern (getMode), 2 = legacy (isEnabled)
 
 	public static async Task<bool> Available() =>
 		OperatingSystem.IsLinux() && (await SystemdIdleInhibitor.Available() || await ReadState() is not null);
@@ -14,10 +15,9 @@ internal static class KeepAwake
 	public static async Task<bool?> IsEnabled()
 	{
 		if (!OperatingSystem.IsLinux()) return null;
-		Task<Inhibitor?> caelestia = ReadState();
 		ProcessOutput unit = await SystemdIdleInhibitor.Find(activeOnly: true);
 		if (SystemdIdleInhibitor.Found(unit)) return true;
-		if (await caelestia is { } state) return state.Mode == "2";
+		if (await ReadState() is { } state) return state.Mode == "2";
 		return await SystemdIdleInhibitor.Available() ? false : null;
 	}
 
@@ -97,15 +97,32 @@ internal static class KeepAwake
 
 	private static async Task<Inhibitor?> ReadState()
 	{
+		if (!Caelestia.Available) return null;
+
+		if (_legacyMode == 2)
+		{
+			ProcessOutput legacy = await Call("isEnabled");
+			if (!legacy.TimedOut && legacy.ExitCode == 0 && bool.TryParse(legacy.StandardOutput.Trim(), out bool enabled))
+				return new(enabled ? "2" : "0", true);
+			if (legacy.TimedOut) return null;
+		}
+
 		ProcessOutput result = await Call("getMode");
 		string mode = result.StandardOutput.Trim();
-		if (!result.TimedOut && result.ExitCode == 0 && mode is "0" or "1" or "2") return new(mode, false);
-		if (result.TimedOut) return null;
+		if (!result.TimedOut && result.ExitCode == 0 && mode is "0" or "1" or "2")
+		{
+			_legacyMode = 1;
+			return new(mode, false);
+		}
+		if (result.TimedOut || _legacyMode == 2) return null;
 
 		result = await Call("isEnabled");
-		return !result.TimedOut && result.ExitCode == 0 && bool.TryParse(result.StandardOutput.Trim(), out bool enabled)
-			? new(enabled ? "2" : "0", true)
-			: null;
+		if (!result.TimedOut && result.ExitCode == 0 && bool.TryParse(result.StandardOutput.Trim(), out bool legacyEnabled))
+		{
+			_legacyMode = 2;
+			return new(legacyEnabled ? "2" : "0", true);
+		}
+		return null;
 	}
 
 	private static Task<ProcessOutput> Call(string command) =>

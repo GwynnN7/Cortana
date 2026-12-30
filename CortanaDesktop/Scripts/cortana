@@ -50,7 +50,7 @@ USAGE
 # --- agent -------------------------------------------------------------------
 
 build_agent() {
-	dotnet build "$BASE_PATH/CortanaDesktop" -o "$AGENT_DIR" --artifacts-path "$AGENT_DIR/lib"
+	dotnet build "$BASE_PATH/CortanaDesktop" -c Release -o "$AGENT_DIR" --artifacts-path "$AGENT_DIR/lib"
 }
 
 dispatch_agent() {

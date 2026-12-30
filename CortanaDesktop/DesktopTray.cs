@@ -7,7 +7,18 @@ namespace CortanaDesktop;
 
 internal static class DesktopTray
 {
+	private static readonly SemaphoreSlim StatusChanged = new(0, 1);
+
 	internal static string PortraitPath => Path.Combine(AppContext.BaseDirectory, "Storage", "cortana_round.png");
+
+	public static void NotifyConnectionChanged()
+	{
+		if (StatusChanged.CurrentCount == 0)
+		{
+			try { StatusChanged.Release(); }
+			catch (SemaphoreFullException) { }
+		}
+	}
 
 	public static async Task Run(Func<bool> connected)
 	{
@@ -28,6 +39,7 @@ internal static class DesktopTray
 			if (tray is null) return;
 
 			Task commands = ReadCommands(tray.StandardOutput);
+			Task exited = tray.WaitForExitAsync();
 			bool? previous = null;
 			while (!tray.HasExited)
 			{
@@ -37,7 +49,8 @@ internal static class DesktopTray
 					await tray.StandardInput.WriteLineAsync(online ? "online" : "offline");
 					previous = online;
 				}
-				await Task.Delay(TimeSpan.FromSeconds(1));
+				Task waitSignal = StatusChanged.WaitAsync();
+				if (await Task.WhenAny(waitSignal, exited) == exited) break;
 			}
 			await commands;
 			if (tray.ExitCode != 0) Log.Write("Tray", "Tray helper exited. Check Python 3 and PyGObject.");

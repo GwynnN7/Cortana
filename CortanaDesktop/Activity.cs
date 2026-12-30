@@ -208,13 +208,8 @@ internal static class Activity
 
 	private static async Task<bool> Listen()
 	{
-		string? signature = CortanaEnvironment.Read("HYPRLAND_INSTANCE_SIGNATURE");
-		string? runtime = CortanaEnvironment.Read("XDG_RUNTIME_DIR");
-		if (signature is not { Length: > 0 } || runtime is not { Length: > 0 }) return false;
-
-
-		string path = Path.Combine(runtime, "hypr", signature, ".socket2.sock");
-		if (!File.Exists(path)) return false;
+		string? path = Socket2();
+		if (path is null) return false;
 
 		using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
 		await socket.ConnectAsync(new UnixDomainSocketEndPoint(path));
@@ -300,7 +295,7 @@ internal static class Activity
 
 	private static async Task<bool> ScreenLocked()
 	{
-		if (!OperatingSystem.IsLinux()) return false;
+		if (!OperatingSystem.IsLinux() || !Caelestia.Available) return false;
 		ProcessOutput result = await Caelestia.Call("lock isLocked", TimeSpan.FromSeconds(2));
 		return result.ExitCode == 0 && result.StandardOutput.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
 	}
@@ -344,6 +339,7 @@ internal static class Activity
 		using Process? process = Process.Start(start);
 
 		if (process == null) return;
+		_ = process.StandardError.ReadToEndAsync();
 
 		while (await process.StandardOutput.ReadLineAsync() is { } line)
 		{

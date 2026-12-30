@@ -14,10 +14,15 @@ internal sealed class AudioControl(
 	bool supported)
 {
 	private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(5);
+	private static readonly TimeSpan WatchDebounce = TimeSpan.FromMilliseconds(250);
+	private static readonly TimeSpan WatchRetry = TimeSpan.FromSeconds(15);
 	private const int DefaultStepPercent = 5;
 	private readonly SemaphoreSlim _gate = new(1, 1);
+	private volatile bool _watching;
 
 	public static AudioControl Local { get; } = new(RunWpctl, OperatingSystem.IsLinux());
+
+	public bool Watching => _watching;
 
 	public static bool Handles(ComputerCommand command) =>
 		command is ComputerCommand.VolumeUp or ComputerCommand.VolumeDown
@@ -47,6 +52,98 @@ internal sealed class AudioControl(
 
 		return new AudioSnapshot(volume, muted, micMuted);
 	}
+
+	/// Event-driven PipeWire/PulseAudio watcher via `pactl subscribe` so volume/mute polling is avoided at idle.
+	public async Task Watch(Func<AudioSnapshot, Task> onChanged)
+	{
+		if (!supported) return;
+		string? pactl = Caelestia.ResolveExecutable("pactl");
+		if (pactl is null) return;
+
+		var wake = new SemaphoreSlim(0, 1);
+		_ = Task.Run(async () =>
+		{
+			while (true)
+			{
+				await wake.WaitAsync();
+				await Task.Delay(WatchDebounce);
+				while (wake.CurrentCount > 0) await wake.WaitAsync();
+				try
+				{
+					if (await ReadSnapshot() is { } snapshot)
+						await onChanged(snapshot);
+				}
+				catch (Exception ex)
+				{
+					Log.Write("Audio", $"Could not refresh audio state: {ex.Message}");
+				}
+			}
+		});
+
+		while (true)
+		{
+			try
+			{
+				var start = new ProcessStartInfo(pactl)
+				{
+					UseShellExecute = false,
+					RedirectStandardOutput = true,
+					RedirectStandardError = true,
+					CreateNoWindow = true
+				};
+				start.ArgumentList.Add("subscribe");
+
+				using Process? process = Process.Start(start);
+				if (process is null) return;
+				_ = process.StandardError.ReadToEndAsync();
+
+				// Wait briefly before assuming the stream connected so immediate failures do not suppress fallback polling.
+				Task<string?> firstRead = process.StandardOutput.ReadLineAsync();
+				Task exited = process.WaitForExitAsync();
+				Task ready = await Task.WhenAny(firstRead, exited, Task.Delay(TimeSpan.FromSeconds(1)));
+
+				if (ready == exited)
+				{
+					_watching = false;
+					await Task.Delay(WatchRetry);
+					continue;
+				}
+
+				_watching = true;
+				string? line = ready == firstRead ? await firstRead : await firstRead;
+				while (line is not null)
+				{
+					if (IsRelevantAudioEvent(line) && wake.CurrentCount == 0)
+					{
+						try { wake.Release(); } catch (SemaphoreFullException) { }
+					}
+					line = await process.StandardOutput.ReadLineAsync();
+				}
+
+				await process.WaitForExitAsync();
+			}
+			catch (Win32Exception)
+			{
+				_watching = false;
+				return;
+			}
+			catch (Exception ex)
+			{
+				Log.Write("Audio", $"Audio watch stopped: {ex.Message}");
+			}
+			finally
+			{
+				_watching = false;
+			}
+
+			await Task.Delay(WatchRetry);
+		}
+	}
+
+	internal static bool IsRelevantAudioEvent(string line) =>
+		line.Contains(" on sink #", StringComparison.Ordinal)
+		|| line.Contains(" on source #", StringComparison.Ordinal)
+		|| line.Contains(" on server #", StringComparison.Ordinal);
 
 	public async Task<AgentReply> Execute(string id, ComputerCommand command, string argument = "")
 	{
