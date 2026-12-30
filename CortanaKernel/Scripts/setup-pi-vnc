@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PC_IP="${1:-192.168.1.118}"
+PORT="${2:-5900}"
+KIOSK_SVC="cage@tty1.service"
+VNC_SVC="vnc-monitor@tty1.service"
+PI_USER="${SUDO_USER:-$USER}"
+PI_HOME="$(getent passwd "$PI_USER" | cut -d: -f6)"
+SYSTEMCTL_BIN="$(command -v systemctl)"
+
+if [[ -z "$PI_HOME" || "$PI_USER" == "root" ]]; then
+  echo "Run this script as your Pi user (e.g. cortana), not directly as root." >&2
+  exit 1
+fi
+
+SUDOERS_TMP="$(mktemp)"
+trap 'rm -f "$SUDOERS_TMP"' EXIT
+
+echo "==> Installing cage, Remmina, and VNC plugin..."
+sudo apt-get update
+sudo apt-get install -y cage remmina remmina-plugin-vnc
+
+echo "==> Writing Remmina profile and preferences..."
+mkdir -p "${PI_HOME}/.config/remmina"
+
+cat > "${PI_HOME}/.config/remmina/pc-monitor.remmina" <<EOF
+[remmina]
+name=PC Monitor
+protocol=VNC
+server=${PC_IP}:${PORT}
+viewmode=4
+scale=1
+quality=2
+EOF
+
+cat > "${PI_HOME}/.config/remmina/remmina.pref" <<EOF
+[remmina_pref]
+fullscreen_toolbar_visibility=2
+disable_tray_icon=true
+hide_toolbar=true
+EOF
+
+if [[ "$EUID" -eq 0 ]]; then
+  chown -R "${PI_USER}:${PI_USER}" "${PI_HOME}/.config/remmina"
+fi
+
+echo "==> Installing /etc/systemd/system/vnc-monitor@.service..."
+sudo tee /etc/systemd/system/vnc-monitor@.service >/dev/null <<EOF
+[Unit]
+Description=Cage VNC Second Monitor on %I
+After=systemd-user-sessions.service network-online.target cage@%i.service
+ConditionPathExists=/dev/tty0
+Conflicts=getty@%i.service cage@%i.service
+
+[Service]
+Type=simple
+User=${PI_USER}
+PAMName=cage
+Environment=WLR_LIBINPUT_NO_DEVICES=1
+Environment=XCURSOR_PATH=${PI_HOME}/.icons
+Environment=XCURSOR_THEME=default
+Environment=XCURSOR_SIZE=24
+Environment=GDK_BACKEND=wayland
+ExecStart=/usr/bin/cage -s -- /usr/bin/remmina -c ${PI_HOME}/.config/remmina/pc-monitor.remmina --enable-fullscreen --disable-toolbar --no-tray-icon --enable-extra-hardening
+Restart=on-failure
+RestartSec=2
+
+UtmpIdentifier=%I
+UtmpMode=user
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+EOF
+
+sudo systemctl daemon-reload
+
+echo "==> Applying HDMI phantom pointer udev fix..."
+sudo tee /etc/udev/rules.d/99-hide-hdmi-pointer.rules >/dev/null <<'EOF'
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="vc4-hdmi-0", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="vc4-hdmi-1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+EOF
+
+sudo udevadm control --reload-rules
+sudo udevadm trigger --subsystem-match=input
+
+echo "==> Installing validated passwordless sudoers rule..."
+cat > "$SUDOERS_TMP" <<EOF
+${PI_USER} ALL=(root) NOPASSWD: ${SYSTEMCTL_BIN} start ${KIOSK_SVC}, ${SYSTEMCTL_BIN} stop ${KIOSK_SVC}, ${SYSTEMCTL_BIN} restart ${KIOSK_SVC}, ${SYSTEMCTL_BIN} start ${VNC_SVC}, ${SYSTEMCTL_BIN} stop ${VNC_SVC}, ${SYSTEMCTL_BIN} restart ${VNC_SVC}
+EOF
+
+sudo visudo -cf "$SUDOERS_TMP"
+sudo install -m 0440 -o root -g root "$SUDOERS_TMP" /etc/sudoers.d/cortana-screen
+
+echo "Setup complete (${PC_IP}:${PORT})."

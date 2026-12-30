@@ -97,8 +97,10 @@ A DSI touchscreen attached to the Raspberry Pi runs `CortanaWeb`'s `/kiosk` view
 |---|---|---|
 | [cage@.service](../CortanaKernel/Scripts/cage@.service) | `/etc/systemd/system/cage@.service` | System unit that owns `tty1` (replaces `getty@tty1`) and launches `cage` as the Cortana user |
 | [cage.pam](../CortanaKernel/Scripts/cage.pam) | `/etc/pam.d/cage` | Minimal PAM session so `cage` gets a `logind` seat for DRM and touch input |
+| [vnc-monitor@.service](../CortanaKernel/Scripts/vnc-monitor@.service) | `/etc/systemd/system/vnc-monitor@.service` | System unit that owns `tty1` (replaces `getty@tty1`) and launches `vnc-monitor` as the Cortana user |
 | [cortana-kiosk](../CortanaKernel/Scripts/cortana-kiosk) | `/usr/local/bin/cortana-kiosk` | Waits for HTTP 200, clears stale Chromium tabs, and launches Chromium on Wayland (`--kiosk --ozone-platform=wayland`) |
 | [install-kiosk](../CortanaKernel/Scripts/install-kiosk) | Run in place | Installs packages, invisible cursor theme, PAM profile, launcher, and `cage@tty1.service` |
+| [setup-pi-vnc](../CortanaKernel/Scripts/setup-pi-vnc) | Run in place | Installs everything required to enable the desktop cortana screen share |
 
 ### Setup
 
@@ -131,5 +133,5 @@ A DSI touchscreen attached to the Raspberry Pi runs `CortanaWeb`'s `/kiosk` view
 `cortana screen [on|off|toggle|status]` runs inside `CortanaDesktop` over its local Unix domain socket (`$XDG_RUNTIME_DIR/cortana/desktop.sock`), sharing a virtual desktop output to the Pi touchscreen via `wayvnc` and switching the Pi between `cage@tty1.service` and `vnc-monitor@tty1.service`.
 
 - **Host resolution**: Uses `CORTANA_PI_HOST` if set; otherwise combines `CORTANA_PI_USER` (default `cortana`) with the default IPv4 gateway's `/24` prefix and `CORTANA_KERNEL_OCTET` (default `117`), falling back to the `CORTANA_API` host.
-- **Compositor behavior**: `wayvnc` does not create virtual outputs on its own. When running under Hyprland, `cortana screen` creates and removes the headless output (`VNC-1` by default) automatically, while leaving mode, position, and scale to your Hyprland config (e.g. `hl.monitor({ output = "VNC-1", mode = "800x480@60", position = "auto-left", scale = 1 })` or `monitor = VNC-1, 800x480@60, auto-left, 1`). On other Wayland compositors it manages `wayvnc` and the Pi services directly against `CORTANA_SCREEN_OUTPUT`.
-- **Optional overrides**: `CORTANA_SCREEN_OUTPUT` (`VNC-1`), `CORTANA_SCREEN_BIND` (`0.0.0.0`), `CORTANA_SCREEN_PORT` (`5900`), `CORTANA_KIOSK_SERVICE` (`cage@tty1.service`), `CORTANA_VNC_SERVICE` (`vnc-monitor@tty1.service`).
+- **Compositor behavior**: `wayvnc` does not create virtual outputs on its own. When running under Hyprland, `cortana screen` creates and removes the headless output (`CORTANA` by default) automatically, while leaving mode, position, and scale to your Hyprland config (e.g. `hl.monitor({ output = "CORTANA", mode = "800x480@60", position = "auto", scale = 1 })` or `monitor = CORTANA, 800x480@60, auto-left, 1`). On other Wayland compositors it manages `wayvnc` and the Pi services directly against `CORTANA_SCREEN_OUTPUT`.
+- **Optional overrides**: `CORTANA_SCREEN_OUTPUT` (`CORTANA`), `CORTANA_SCREEN_BIND` (`0.0.0.0`), `CORTANA_SCREEN_PORT` (`5900`), `CORTANA_KIOSK_SERVICE` (`cage@tty1.service`), `CORTANA_VNC_SERVICE` (`vnc-monitor@tty1.service`).

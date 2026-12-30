@@ -1,0 +1,29 @@
+[Unit]
+Description=Cage VNC Second Monitor on %I
+After=systemd-user-sessions.service network-online.target
+ConditionPathExists=/dev/tty0
+After=systemd-user-sessions.service network-online.target cage@%i.service
+Conflicts=getty@%i.service cage@%i.service
+
+[Service]
+Type=simple
+User=cortana
+PAMName=cage
+Environment=WLR_LIBINPUT_NO_DEVICES=1
+Environment=XCURSOR_PATH=/home/cortana/.icons
+Environment=XCURSOR_THEME=default
+Environment=XCURSOR_SIZE=24
+Environment=GDK_BACKEND=wayland
+ExecStart=/usr/bin/cage -s -- /usr/bin/remmina -c /home/cortana/.config/remmina/pc-monitor.remmina --enable-fullscreen --disable-toolbar --no-tray-icon --enable-extra-hardening
+Restart=on-failure
+RestartSec=2
+
+UtmpIdentifier=%I
+UtmpMode=user
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal

@@ -3,7 +3,7 @@ Description=Cortana Desktop Agent
 After=network.target
 
 [Service]
-ExecStartPre=/usr/bin/dotnet build %h/Projects/Cortana/CortanaDesktop -c Release -o %h/.local/share/cortana/desktop --artifacts-path %h/.local/share/cortana/desktop/lib
+ExecStartPre=/usr/bin/dotnet build --disable-build-servers %h/Projects/Cortana/CortanaDesktop -c Release -o %h/.local/share/cortana/desktop --artifacts-path %h/.local/share/cortana/desktop/lib
 ExecStartPre=/usr/bin/mkdir -p %h/.local/bin
 ExecStartPre=/usr/bin/ln -sfn %h/.local/share/cortana/desktop/CortanaDesktop %h/.local/bin/cortana
 ExecStart=%h/.local/share/cortana/desktop/CortanaDesktop

@@ -345,7 +345,7 @@ internal static class Cli
 				}
 				string output = ResolveAgentDir();
 				Console.WriteLine($"{Accent}Building CortanaDesktop...{Reset}");
-				int exit = await RunInteractive("dotnet", ["build", Path.Combine(repo, "CortanaDesktop"), "-c", "Release", "-o", output, "--artifacts-path", Path.Combine(output, "lib")]);
+				int exit = await RunInteractive("dotnet", ["build", "--disable-build-servers", Path.Combine(repo, "CortanaDesktop"), "-c", "Release", "-o", output, "--artifacts-path", Path.Combine(output, "lib")]);
 				if (exit == 0)
 				{
 					InstallCliSymlink(output);

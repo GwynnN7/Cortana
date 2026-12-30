@@ -69,7 +69,7 @@ The protocol is one newline-delimited JSON request followed by one JSON response
 ```
 
 ```json
-{"ok":true,"message":"Screen sharing enabled (VNC-1 -> cortana@192.168.1.117:5900)"}
+{"ok":true,"message":"Screen sharing enabled (CORTANA -> cortana@192.168.1.117:5900)"}
 ```
 
 ### IPC commands
@@ -80,16 +80,16 @@ The protocol is one newline-delimited JSON request followed by one JSON response
 
 ## Virtual screen sharing (`cortana screen`)
 
-`wayvnc` captures an existing Wayland output and does not create virtual outputs on its own. When running under Hyprland, `CortanaDesktop` creates and removes the headless output (`VNC-1` by default) automatically, while Hyprland applies the resolution, position, and scale from your Hyprland config:
+`wayvnc` captures an existing Wayland output and does not create virtual outputs on its own. When running under Hyprland, `CortanaDesktop` creates and removes the headless output (`CORTANA` by default) automatically, while Hyprland applies the resolution, position, and scale from your Hyprland config:
 
 ```lua
-hl.monitor({ output = "VNC-1", mode = "800x480@60", position = "auto-left", scale = 1 })
+hl.monitor({ output = "CORTANA", mode = "800x480@60", position = "auto-left", scale = 1 })
 ```
 
 Or in classic `.conf` syntax:
 
 ```ini
-monitor = VNC-1, 800x480@60, auto-left, 1
+monitor = CORTANA, 800x480@60, auto-left, 1
 ```
 
 On non-Hyprland Wayland compositors, `hyprctl` is skipped and `wayvnc` binds directly to `CORTANA_SCREEN_OUTPUT`.
@@ -106,7 +106,7 @@ On non-Hyprland Wayland compositors, `hyprctl` is skipped and `wayvnc` binds dir
 | `CORTANA_DESKTOP_OUT` | `~/.local/share/cortana/desktop` | Build/install directory for `CortanaDesktop` |
 | `CORTANA_PI_HOST` | `${CORTANA_PI_USER}@<gateway>.${CORTANA_KERNEL_OCTET}` | Explicit SSH target for `cortana screen` (falls back to `CORTANA_API` host if no IPv4 gateway) |
 | `CORTANA_PI_USER` | `cortana` | SSH user when deriving the Pi host |
-| `CORTANA_SCREEN_OUTPUT` | `VNC-1` | Wayland output captured by `wayvnc` |
+| `CORTANA_SCREEN_OUTPUT` | `CORTANA` | Wayland output captured by `wayvnc` |
 | `CORTANA_SCREEN_BIND` | `0.0.0.0` | Listen address for `wayvnc` |
 | `CORTANA_SCREEN_PORT` | `5900` | Listen port for `wayvnc` |
 | `CORTANA_KIOSK_SERVICE` | `cage@tty1.service` | Pi kiosk systemd unit stopped while sharing |

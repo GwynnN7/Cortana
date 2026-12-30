@@ -109,6 +109,9 @@ internal static class ScreenShare
 		if (piHost is null)
 			return new DesktopIpcResponse(false, "Could not resolve Pi host. Set CORTANA_PI_HOST or CORTANA_KERNEL_OCTET.");
 
+		if (WayvncAlive() && (FindHyprlandInstance() is null || await HasHyprlandOutput(config.Output)))
+			return new DesktopIpcResponse(true, $"Screen sharing is already enabled ({config.Output} -> {piHost}:{config.Port})");
+
 		StopWayvnc();
 
 		bool createdOutput = false;
@@ -145,7 +148,7 @@ internal static class ScreenShare
 		}
 
 		_wayvnc = process;
-		_createdHyprlandOutput = createdOutput;
+		_createdHyprlandOutput |= createdOutput;
 		_activeOutput = config.Output;
 
 		bool listening = await WaitForPort(config.Bind, config.Port, process, TimeSpan.FromSeconds(3));
@@ -237,7 +240,10 @@ internal static class ScreenShare
 			RedirectStandardOutput = true,
 			RedirectStandardError = true
 		};
+		if (FindWaylandDisplay() is { Length: > 0 } waylandDisplay)
+			start.Environment["WAYLAND_DISPLAY"] = waylandDisplay;
 		start.ArgumentList.Add("-v");
+		start.ArgumentList.Add("--render-cursor");
 		start.ArgumentList.Add("-o");
 		start.ArgumentList.Add(config.Output);
 		start.ArgumentList.Add(config.Bind);
@@ -299,7 +305,8 @@ internal static class ScreenShare
 				using var tcp = new TcpClient();
 				using var attempt = new CancellationTokenSource(200);
 				await tcp.ConnectAsync(probeHost, port, attempt.Token);
-				return true;
+				await Task.Delay(50);
+				return !process.HasExited;
 			}
 			catch { }
 
@@ -336,6 +343,22 @@ internal static class ScreenShare
 			return $"{user}@{uri.Host}";
 
 		return null;
+	}
+
+	private static string? FindWaylandDisplay()
+	{
+		string? runtime = CortanaEnvironment.Read("XDG_RUNTIME_DIR");
+		if (string.IsNullOrWhiteSpace(runtime) || !Directory.Exists(runtime)) return null;
+
+		string? display = CortanaEnvironment.Read("WAYLAND_DISPLAY");
+		if (!string.IsNullOrWhiteSpace(display) && File.Exists(Path.Combine(runtime, display)))
+			return display;
+
+		return Directory.EnumerateFiles(runtime, "wayland-*")
+			.Where(path => !path.EndsWith(".lock", StringComparison.Ordinal))
+			.OrderByDescending(File.GetLastWriteTimeUtc)
+			.Select(Path.GetFileName)
+			.FirstOrDefault();
 	}
 
 	private static string? FindHyprlandInstance()
@@ -471,7 +494,7 @@ internal static class ScreenShare
 	{
 		public static ScreenConfig Read()
 		{
-			string output = CortanaEnvironment.Read("CORTANA_SCREEN_OUTPUT", "VNC-1").Trim();
+			string output = CortanaEnvironment.Read("CORTANA_SCREEN_OUTPUT", "CORTANA").Trim();
 			string bind = CortanaEnvironment.Read("CORTANA_SCREEN_BIND", "0.0.0.0").Trim();
 			string portText = CortanaEnvironment.Read("CORTANA_SCREEN_PORT", "5900").Trim();
 			string kiosk = CortanaEnvironment.Read("CORTANA_KIOSK_SERVICE", "cage@tty1.service").Trim();
