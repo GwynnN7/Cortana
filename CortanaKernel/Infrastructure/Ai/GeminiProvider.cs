@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using CortanaKernel.Domain.Ai;
 using CortanaLib.Contracts;
@@ -9,7 +10,8 @@ namespace CortanaKernel.Infrastructure.Ai;
 public sealed class GeminiProvider : IAiProvider
 {
 	private const int MaxToolRounds = 6;
-	private static readonly TimeSpan DefaultAttemptTimeout = TimeSpan.FromSeconds(15);
+	private static readonly TimeSpan DefaultFirstChunkTimeout = TimeSpan.FromSeconds(25);
+	private static readonly TimeSpan DefaultChunkTimeout = TimeSpan.FromSeconds(15);
 	private static readonly TimeSpan OverloadCooldown = TimeSpan.FromMinutes(2);
 	private static readonly LlmFamily[] ChatFamilies = [LlmFamily.Helium, LlmFamily.Hydrogen, LlmFamily.Flash, LlmFamily.FlashLite, LlmFamily.Gemma];
 
@@ -25,17 +27,19 @@ public sealed class GeminiProvider : IAiProvider
 	private readonly ModelCatalogue _catalogue;
 	private readonly AiSettingsStore _settings;
 	private readonly HttpClient _http;
-	private readonly TimeSpan _attemptTimeout;
+	private readonly TimeSpan _firstChunkTimeout;
+	private readonly TimeSpan _chunkTimeout;
 
 	public GeminiProvider(ModelCatalogue catalogue, AiSettingsStore settings)
-		: this(catalogue, settings, new HttpClient { Timeout = TimeSpan.FromSeconds(90) }, DefaultAttemptTimeout) { }
+		: this(catalogue, settings, new HttpClient { Timeout = Timeout.InfiniteTimeSpan }) { }
 
 	internal GeminiProvider(ModelCatalogue catalogue, AiSettingsStore settings, HttpClient http, TimeSpan? attemptTimeout = null)
 	{
 		_catalogue = catalogue;
 		_settings = settings;
 		_http = http;
-		_attemptTimeout = attemptTimeout ?? DefaultAttemptTimeout;
+		_firstChunkTimeout = attemptTimeout ?? DefaultFirstChunkTimeout;
+		_chunkTimeout = attemptTimeout ?? DefaultChunkTimeout;
 	}
 
 	public bool IsConfigured => !string.IsNullOrWhiteSpace(CortanaEnvironment.Read("CORTANA_GEMINI_KEY"));
@@ -67,18 +71,24 @@ public sealed class GeminiProvider : IAiProvider
 		return Result.Fail<string>($"Unknown model '{model}'. Valid models: {string.Join(", ", DisplayNames.Values)}");
 	}
 
-	public async Task<Result<string>> Complete(AiRequest request, Func<AiToolCall, Task<string>> invokeTool, CancellationToken token = default)
+	public async Task<Result<string>> Complete(
+		AiRequest request,
+		Func<AiToolCall, Task<string>> invokeTool,
+		CancellationToken token = default,
+		Func<string, Task>? onChunk = null)
 	{
 		string? key = CortanaEnvironment.Read("CORTANA_GEMINI_KEY");
 		if (string.IsNullOrWhiteSpace(key)) return Result.Fail<string>("CORTANA_GEMINI_KEY is not configured");
 
-		string[] models = _catalogue.Candidates(request.Families is { Count: > 0 } families
+		ModelCandidate[] candidates = _catalogue.Ranked(request.Families is { Count: > 0 } families
 			? families
 			: request.Model is { } explicitModel
 				? [explicitModel]
 				: ChatFamilies.SkipWhile(option => option != Family));
 		var modelIndex = 0;
+		var skippedFamilies = new HashSet<LlmFamily>();
 		var toolTurns = new List<(int ContentIndex, int ModelIndex)>();
+		var emittedAcrossRounds = false;
 
 		JsonArray declarations = Declarations(request.Tools);
 		var contents = new JsonArray();
@@ -100,54 +110,54 @@ public sealed class GeminiProvider : IAiProvider
 			if (declarations.Count > 0)
 				body["tools"] = new JsonArray { new JsonObject { ["functionDeclarations"] = declarations.DeepClone() } };
 
-			(string payload, int status, int index) = await Send(body, key, models, modelIndex, toolTurns, token);
-			modelIndex = index;
-			if (status != 200)
-			{
-				if (modelIndex == models.Length) return Result.Fail<string>("All eligible models are temporarily unavailable, try again later");
-				Log.Error("Ai", $"{status} {Detail(payload)}");
-				return Result.Fail<string>($"The language model returned {status}");
-			}
+			StreamOutcome stream = await Send(body, key, candidates, modelIndex, skippedFamilies, toolTurns, onChunk, emittedAcrossRounds, token);
+			modelIndex = stream.ModelIndex;
+			if (stream.Error is { } error) return Result.Fail<string>(error);
 
-			JsonNode root = JsonNode.Parse(payload) ?? new JsonObject();
+			contents.Add(new JsonObject { ["role"] = "model", ["parts"] = stream.Parts.DeepClone() });
 
-			if (root["promptFeedback"]?["blockReason"]?.GetValue<string>() is { } blocked)
-				return Result.Fail<string>($"The language model refused that one ({blocked})");
-
-			if (root["candidates"] is not JsonArray { Count: > 0 } candidates) return Result.Fail<string>("The language model returned no answer");
-
-			JsonNode? candidate = candidates[0];
-			JsonArray parts = candidate?["content"]?["parts"]?.DeepClone().AsArray() ?? [];
-			contents.Add(new JsonObject { ["role"] = "model", ["parts"] = parts.DeepClone() });
-
-			JsonArray results = await RunTools(parts, invokeTool);
+			JsonArray results = await RunTools(stream.Parts, invokeTool);
 			if (results.Count > 0)
 			{
 				toolTurns.Add((contents.Count - 1, modelIndex));
 				contents.Add(new JsonObject { ["role"] = "user", ["parts"] = results });
+				if (stream.StreamedText) emittedAcrossRounds = true;
 				continue;
 			}
 
-			if (candidate?["finishReason"]?.GetValue<string>() is { } finish and ("SAFETY" or "RECITATION" or "PROHIBITED_CONTENT"))
-				return Result.Fail<string>($"The language model stopped early ({finish})");
+			if (stream.FinishReason is "SAFETY" or "RECITATION" or "PROHIBITED_CONTENT")
+				return Result.Fail<string>($"The language model stopped early ({stream.FinishReason})");
 
-			string reply = string.Concat(parts.Where(part => part?["thought"]?.GetValue<bool>() != true)
-				.Select(part => part?["text"]?.GetValue<string>()));
-			return string.IsNullOrWhiteSpace(reply)
+			return string.IsNullOrWhiteSpace(stream.Reply)
 				? Result.Fail<string>("The language model returned an empty answer")
-				: Result.Ok(reply.Trim());
+				: Result.Ok(stream.Reply.Trim());
 		}
 
 		return Result.Fail<string>("I got stuck checking the house, try asking again");
 	}
 
-	private async Task<(string Payload, int Status, int Index)> Send(
-		JsonObject body, string key, string[] models, int start, List<(int ContentIndex, int ModelIndex)> toolTurns, CancellationToken token)
+	private sealed record StreamOutcome(JsonArray Parts, string Reply, string? FinishReason, int ModelIndex, bool StreamedText, string? Error = null)
 	{
-		for (int index = start; index < models.Length; index++)
+		public static StreamOutcome Fail(string error, int modelIndex) => new([], "", null, modelIndex, false, error);
+	}
+
+	private async Task<StreamOutcome> Send(
+		JsonObject body,
+		string key,
+		ModelCandidate[] candidates,
+		int start,
+		HashSet<LlmFamily> skippedFamilies,
+		List<(int ContentIndex, int ModelIndex)> toolTurns,
+		Func<string, Task>? onChunk,
+		bool emittedAcrossRounds,
+		CancellationToken token)
+	{
+		for (int index = start; index < candidates.Length; index++)
 		{
 			token.ThrowIfCancellationRequested();
-			string model = models[index];
+			ModelCandidate candidate = candidates[index];
+			if (skippedFamilies.Contains(candidate.Family)) continue;
+			string model = candidate.Model;
 			if (!_catalogue.Available(model)) continue;
 
 			JsonNode modelBody = body;
@@ -184,38 +194,155 @@ public sealed class GeminiProvider : IAiProvider
 			}
 
 			using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
-			attempt.CancelAfter(_attemptTimeout);
+			attempt.CancelAfter(_firstChunkTimeout);
 
-			HttpResponseMessage response;
-			string payload;
+			var gotAnyChunk = false;
+			var streamedThisRound = false;
+			var emittedVisible = emittedAcrossRounds;
+			var turnParts = new JsonArray();
+			var reply = new StringBuilder();
+			string? finishReason = null;
+
 			try
 			{
-				response = await _http.PostAsJsonAsync(
-					$"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}", modelBody, attempt.Token);
-				using (response)
-					payload = await response.Content.ReadAsStringAsync(attempt.Token);
+				using var requestMessage = new HttpRequestMessage(
+					HttpMethod.Post,
+					$"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key={key}")
+				{
+					Content = new StringContent(modelBody.ToJsonString(), Encoding.UTF8, "application/json")
+				};
+
+				using HttpResponseMessage response = await _http.SendAsync(requestMessage, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
+
+				if (!response.IsSuccessStatusCode)
+				{
+					string payload = await response.Content.ReadAsStringAsync(attempt.Token);
+					var status = (int)response.StatusCode;
+					if (status is not (404 or 408 or 429 or 500 or 502 or 503 or 504))
+					{
+						Log.Error("Ai", $"{status} {Detail(payload)}");
+						return StreamOutcome.Fail($"The language model returned {status}", index);
+					}
+
+					Log.Write("Ai", $"{model} returned {status}: {Detail(payload)}");
+					var retry = response.Headers.RetryAfter;
+					TimeSpan? wait = retry?.Delta ?? retry?.Date - DateTimeOffset.UtcNow;
+					if (status is 408 or 500 or 502 or 503 or 504)
+					{
+						if (wait is null || wait < OverloadCooldown) wait = OverloadCooldown;
+						_catalogue.Penalise(model, payload, wait);
+						skippedFamilies.Add(candidate.Family);
+					}
+					else
+					{
+						// 429 (quota) and 404 (missing model) keep walking sibling models within the same family first.
+						_catalogue.Penalise(model, payload, wait);
+					}
+					continue;
+				}
+
+				await using Stream stream = await response.Content.ReadAsStreamAsync(attempt.Token);
+				using var reader = new StreamReader(stream);
+
+				var dataBuffer = new StringBuilder();
+				while (true)
+				{
+					if (gotAnyChunk) attempt.CancelAfter(_chunkTimeout);
+					string? line = await reader.ReadLineAsync(attempt.Token);
+					if (line is null)
+					{
+						if (dataBuffer.Length > 0)
+						{
+							string? blockError = await ProcessChunk(dataBuffer.ToString());
+							if (blockError is not null) return StreamOutcome.Fail(blockError, index);
+						}
+						break;
+					}
+
+					if (line.StartsWith("data:", StringComparison.Ordinal))
+					{
+						if (dataBuffer.Length > 0) dataBuffer.Append('\n');
+						dataBuffer.Append(line[5..].Trim());
+					}
+					else if (line.Length == 0 && dataBuffer.Length > 0)
+					{
+						string chunk = dataBuffer.ToString();
+						dataBuffer.Clear();
+						string? blockError = await ProcessChunk(chunk);
+						if (blockError is not null) return StreamOutcome.Fail(blockError, index);
+					}
+				}
+
+				if (!gotAnyChunk) return StreamOutcome.Fail("The language model returned no answer", index);
+				return new StreamOutcome(turnParts, reply.ToString(), finishReason, index, streamedThisRound);
 			}
 			catch (OperationCanceledException) when (attempt.IsCancellationRequested && !token.IsCancellationRequested)
 			{
-				Log.Write("Ai", $"{model} timed out after {_attemptTimeout.TotalSeconds:0}s, trying next model");
+				TimeSpan waited = gotAnyChunk ? _chunkTimeout : _firstChunkTimeout;
 				_catalogue.Penalise(model, "", OverloadCooldown);
+				if (streamedThisRound)
+				{
+					Log.Write("Ai", $"{model} stalled mid-stream after {waited.TotalSeconds:0}s");
+					return StreamOutcome.Fail("The language model stopped responding mid-answer", index);
+				}
+
+				Log.Write("Ai", $"{model} timed out after {waited.TotalSeconds:0}s, trying next family");
+				skippedFamilies.Add(candidate.Family);
 				continue;
 			}
 
-			if (response.IsSuccessStatusCode) return (payload, 200, index);
+			async Task<string?> ProcessChunk(string chunkJson)
+			{
+				JsonNode? root;
+				try
+				{
+					root = JsonNode.Parse(chunkJson);
+				}
+				catch (System.Text.Json.JsonException)
+				{
+					return null;
+				}
+				if (root is null) return null;
 
-			var status = (int)response.StatusCode;
-			if (status is not (404 or 408 or 429 or 500 or 502 or 503 or 504)) return (payload, status, index);
+				gotAnyChunk = true;
 
-			Log.Write("Ai", $"{model} returned {status}: {Detail(payload)}");
-			var retry = response.Headers.RetryAfter;
-			TimeSpan? wait = retry?.Delta ?? retry?.Date - DateTimeOffset.UtcNow;
-			if (status is 408 or 500 or 502 or 503 or 504 && (wait is null || wait < OverloadCooldown))
-				wait = OverloadCooldown;
-			_catalogue.Penalise(model, payload, wait);
+				if (root["promptFeedback"]?["blockReason"]?.GetValue<string>() is { } blocked)
+					return $"The language model refused that one ({blocked})";
+
+				if (root["candidates"] is not JsonArray { Count: > 0 } chunkCandidates) return null;
+
+				JsonNode? first = chunkCandidates[0];
+				if (first?["finishReason"]?.GetValue<string>() is { Length: > 0 } reason)
+					finishReason = reason;
+
+				if (first?["content"]?["parts"] is not JsonArray parts) return null;
+
+				foreach (JsonNode? part in parts)
+				{
+					if (part is null) continue;
+					turnParts.Add(part.DeepClone());
+
+					if (part["thought"]?.GetValue<bool>() == true) continue;
+					if (part["text"]?.GetValue<string>() is not { Length: > 0 } text) continue;
+
+					reply.Append(text);
+					if (onChunk is null) continue;
+
+					string emit = !emittedVisible ? text.TrimStart() : text;
+					if (emit.Length == 0) continue;
+
+					if (!streamedThisRound && emittedAcrossRounds)
+						await onChunk("\n");
+					await onChunk(emit);
+					emittedVisible = true;
+					streamedThisRound = true;
+				}
+
+				return null;
+			}
 		}
 
-		return ("", 429, models.Length);
+		return StreamOutcome.Fail("All eligible models are temporarily unavailable, try again later", candidates.Length);
 	}
 
 	private static async Task<JsonArray> RunTools(JsonArray parts, Func<AiToolCall, Task<string>> invokeTool)

@@ -13,6 +13,10 @@ public sealed record AskRequest(
 
 public sealed record AskResponse(string Reply, string Conversation);
 
+public sealed record AskDelta(string Text);
+
+public sealed record AskError(string Error);
+
 /// One stored turn, as any client would render it
 public sealed record ChatTurn(bool Mine, string Text, DateTimeOffset At, bool FromNotification = false);
 

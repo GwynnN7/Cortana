@@ -56,5 +56,9 @@ public interface IAiProvider
 	IReadOnlyList<ModelView> Models();
 	Result<string> SelectModel(string model);
 
-	Task<Result<string>> Complete(AiRequest request, Func<AiToolCall, Task<string>> invokeTool, CancellationToken token = default);
+	Task<Result<string>> Complete(
+		AiRequest request,
+		Func<AiToolCall, Task<string>> invokeTool,
+		CancellationToken token = default,
+		Func<string, Task>? onChunk = null);
 }

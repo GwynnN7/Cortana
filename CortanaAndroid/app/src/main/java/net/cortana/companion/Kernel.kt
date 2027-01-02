@@ -168,9 +168,58 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
         request("ai/${id.segment()}", method = "DELETE")
     }
 
-    fun send(id: String, text: String): String {
+    fun send(id: String, text: String, onChunk: ((String) -> Unit)? = null): String {
         val body = JSONObject().put("message", text).put("conversation", id).put("remember", true)
-        return JSONObject(request("ai", body.toString(), responseTimeout = 120000)).getString("reply")
+        val connection = connect("ai", "text/event-stream", responseTimeout = 120000)
+        try {
+            connection.requestMethod = "POST"
+            val bytes = body.toString().toByteArray(Charsets.UTF_8)
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setFixedLengthStreamingMode(bytes.size)
+            connection.outputStream.use { it.write(bytes) }
+            ensureSuccess(connection)
+
+            val accumulated = StringBuilder()
+            connection.inputStream.buffered().use { stream ->
+                var event = ""
+                var data: String? = null
+                while (true) {
+                    val line = stream.readSseLine() ?: break
+                    when {
+                        line.startsWith("event:") -> event = line.substring(6).trim()
+                        line.startsWith("data:") -> {
+                            val chunk = line.substring(5).trim()
+                            data = if (data == null) chunk else "$data\n$chunk"
+                        }
+                        line.isEmpty() -> {
+                            if (data != null) {
+                                when (event) {
+                                    "delta" -> {
+                                        val piece = JSONObject(data).optString("text")
+                                        if (piece.isNotEmpty()) {
+                                            accumulated.append(piece)
+                                            onChunk?.invoke(piece)
+                                        }
+                                    }
+                                    "done" -> return JSONObject(data).getString("reply")
+                                    "error" -> throw KernelFailure(
+                                        JSONObject(data).optString("error").ifBlank { "Request failed" },
+                                    )
+                                }
+                            }
+                            event = ""
+                            data = null
+                        }
+                    }
+                }
+            }
+            val partial = accumulated.toString().trim()
+            if (partial.isNotEmpty()) return partial
+            throw KernelFailure("Incomplete response from Cortana")
+        } finally {
+            connection.disconnect()
+        }
     }
 
     /** Posts a Messages-level update through the Kernel, which decides where it is delivered. */

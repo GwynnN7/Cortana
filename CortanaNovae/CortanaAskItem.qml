@@ -20,8 +20,9 @@ Item {
     readonly property string query: root.launcher ? root.launcher.extractAskQuery(root.list?.search.text ?? "") : ""
     readonly property bool matchesAsk: root.query !== "" && root.query === Cortana.askQuery
     readonly property bool isBusy: root.matchesAsk && Cortana.askBusy
+    readonly property bool isStreaming: root.isBusy && Cortana.askAnswer !== ""
     readonly property bool hasError: root.matchesAsk && Cortana.askError !== ""
-    readonly property bool hasAnswer: root.matchesAsk && !root.hasError && Cortana.askAnswer !== ""
+    readonly property bool hasAnswer: root.matchesAsk && !root.isBusy && !root.hasError && Cortana.askAnswer !== ""
     readonly property bool isReady: root.query !== "" && !root.matchesAsk && Cortana.online
     readonly property bool isOfflineReady: root.query !== "" && !root.matchesAsk && !Cortana.online
     readonly property bool activeInLauncher: root.visible && (root.list?.screenState?.launcher ?? false)
@@ -143,7 +144,7 @@ Item {
                         return Colours.palette.error;
                     if (!root.query)
                         return Colours.palette.onSurfaceVariant;
-                    if (root.isBusy)
+                    if (root.isBusy && !root.isStreaming)
                         return Colours.palette.primary;
                     return Colours.palette.onSurface;
                 }
@@ -153,6 +154,8 @@ Item {
                         return Cortana.askError;
                     if (!root.query)
                         return Tr.tr("Type a question to ask Cortana");
+                    if (root.isStreaming)
+                        return Cortana.askAnswer;
                     if (root.isBusy)
                         return Tr.tr("Asking Cortana…");
                     if (root.hasAnswer)
@@ -163,14 +166,14 @@ Item {
                 }
 
                 wrapMode: Text.Wrap
-                font: root.isBusy ? Tokens.font.body.builders.medium.weight(Font.Medium).build() : Tokens.font.body.medium
+                font: (root.isBusy && !root.isStreaming) ? Tokens.font.body.builders.medium.weight(Font.Medium).build() : Tokens.font.body.medium
 
                 Layout.fillWidth: true
             }
 
             StyledText {
                 readonly property string caption: {
-                    if (root.isBusy)
+                    if (root.isBusy && !root.isStreaming)
                         return Cortana.askQuery;
                     if (root.hasError)
                         return Tr.tr("Press Enter to try again");
@@ -222,6 +225,8 @@ Item {
             readonly property string pillText: {
                 if (root.hasAnswer)
                     return Tr.tr("Copy answer");
+                if (root.isStreaming)
+                    return Tr.tr("Streaming…");
                 if (root.isBusy)
                     return root.elapsedSeconds >= 2 ? Tr.tr("Thinking · %1s").arg(root.elapsedSeconds) : Tr.tr("Thinking…");
                 if (root.hasError)

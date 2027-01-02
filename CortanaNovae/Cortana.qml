@@ -406,6 +406,11 @@ Singleton {
             root.raspberry = msg.data.raspberry ?? [];
             root.services = msg.data.services ?? [];
             root._syncMeta(nextSensors, nextDevices);
+        } else if (msg.event === "askChunk") {
+            if (msg.id !== undefined && msg.id !== null && msg.id !== root.askRequestId)
+                return;
+            if (root.askBusy)
+                root.askAnswer = String(msg.text ?? "");
         } else if (msg.event === "askResult") {
             if (msg.id !== undefined && msg.id !== null && msg.id !== root.askRequestId)
                 return;

@@ -49,7 +49,14 @@
         @if (_busy)
         {
             <div class="chat-turn chat-hers">
-                <span class="chat-bubble chat-typing"><i></i><i></i><i></i></span>
+                @if (_streaming.Length > 0)
+                {
+                    <span class="chat-bubble">@_streaming</span>
+                }
+                else
+                {
+                    <span class="chat-bubble chat-typing"><i></i><i></i><i></i></span>
+                }
             </div>
         }
     </div>
@@ -69,6 +76,7 @@
     private string _conversation = Conversations.Web;
     private bool _fresh;
     private string _draft = "";
+    private string _streaming = "";
     private string? _message;
     private bool _busy;
 
@@ -168,13 +176,19 @@
         if (_busy || question.Length == 0) return;
 
         _draft = "";
+        _streaming = "";
         _busy = true;
         _turns.Add(new Turn(question, true));
         await Scroll();
 
         try
         {
-            _turns.Add(new Turn(await State.Ask(question, _conversation), false));
+            Result<string> result = await State.AskStream(question, _conversation, async chunk =>
+            {
+                _streaming += chunk;
+                await InvokeAsync(Scroll);
+            });
+            _turns.Add(new Turn(result.Match(reply => reply, error => error), false));
             await LoadChats();
         }
         catch (Exception ex)
@@ -183,6 +197,7 @@
         }
         finally
         {
+            _streaming = "";
             _busy = false;
             await Scroll();
         }

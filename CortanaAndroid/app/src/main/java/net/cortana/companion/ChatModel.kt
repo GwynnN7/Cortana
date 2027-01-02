@@ -23,6 +23,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     var working by mutableStateOf(false)
         private set
+    var streamingReply by mutableStateOf("")
+        private set
     var openingNotice by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -140,14 +142,27 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val request = ++generation
         val page = navigation
         working = true
+        streamingReply = ""
         error = null
         pendingSyncChatId = null
         // Show the user's bubble right away while Cortana thinks, like the web chat
         current = before.copy(turns = before.turns + NativeTurn(true, userText, false))
         viewModelScope.launch {
             try {
-                val reply = withContext(Dispatchers.IO) { Kernel(config).send(before.id, userText) }
+                val partial = StringBuilder()
+                val reply = withContext(Dispatchers.IO) {
+                    Kernel(config).send(before.id, userText) { chunk ->
+                        partial.append(chunk)
+                        val snapshot = partial.toString()
+                        viewModelScope.launch(Dispatchers.Main.immediate) {
+                            if (request == generation && page == navigation && current?.id == before.id) {
+                                streamingReply = snapshot
+                            }
+                        }
+                    }
+                }
                 if (request == generation && page == navigation && current?.id == before.id) {
+                    streamingReply = ""
                     current = before.copy(
                         turns = before.turns + listOf(NativeTurn(true, userText, false), NativeTurn(false, reply, false)),
                     )
@@ -156,6 +171,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 throw cancelled
             } catch (failure: Exception) {
                 if (request != generation) return@launch
+                streamingReply = ""
                 val synced = withContext(Dispatchers.IO) { runCatching { Kernel(config).chat(before.id) }.getOrNull() }
                 if (request != generation || page != navigation || current?.id != before.id) return@launch
                 if (synced != null && hasCompletedSend(before, synced, userText)) {
@@ -167,7 +183,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 onRestoreDraft(userText)
                 error = failure.message ?: "Could not complete the request"
             } finally {
-                if (request == generation) working = false
+                if (request == generation) {
+                    streamingReply = ""
+                    working = false
+                }
             }
         }
     }

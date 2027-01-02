@@ -1,7 +1,10 @@
+using System.Text.Json;
 using CortanaKernel.Domain.Ai;
 using CortanaKernel.Application;
 using CortanaKernel.Infrastructure.Ai;
 using CortanaLib.Contracts;
+using CortanaLib.Primitives;
+using CortanaLib.Runtime;
 
 namespace CortanaKernel.Api.Endpoints;
 
@@ -17,16 +20,33 @@ public static class AiEndpoints
 				ApiResults.Ok(request, "Chat ready", ai.NewNativeChat()))
 			.Access(ApiAccess.Sensitive).Produces<ConversationResponse>();
 
-		group.MapPost("", async (AskRequest body, AiService ai, HttpRequest request, CancellationToken token) =>
+		group.MapPost("", async (AskRequest body, AiService ai, HttpContext context, CancellationToken token) =>
 			{
-				if (!ai.IsConfigured) return ApiResults.Unavailable(request, "No language model is configured");
+				if (!ai.IsConfigured)
+				{
+					await ApiResults.Unavailable(context.Request, "No language model is configured").ExecuteAsync(context);
+					return;
+				}
 
-				return ApiResults.From(request, await ai.Ask(body, RequestOrigin.From(request), token),
-					reply => (reply, new AskResponse(reply, body.Conversation)));
+				context.Response.Headers.ContentType = "text/event-stream";
+				context.Response.Headers.CacheControl = "no-cache";
+				context.Response.Headers["X-Accel-Buffering"] = "no";
+				await context.Response.WriteAsync(": ok\n\n", token);
+				await context.Response.Body.FlushAsync(token);
+
+				Result<string> result = await ai.Ask(
+					body,
+					RequestOrigin.From(context.Request),
+					token,
+					chunk => SendEvent(context, "delta", new AskDelta(chunk), token));
+
+				if (result.IsOk)
+					await SendEvent(context, "done", new AskResponse(result.Value, body.Conversation), token);
+				else
+					await SendEvent(context, "error", new AskError(result.Error), token);
 			})
 			.Access(ApiAccess.Sensitive)
-			.WithSummary("Sends a message to Cortana. Set remember=false for a one-shot ask that is not stored in the conversation")
-			.Produces<AskResponse>();
+			.WithSummary("Streams a reply from Cortana as SSE events (delta, done, error). Set remember=false for a one-shot ask");
 
 		group.MapGet("/{conversation}", (string conversation, AiService ai, HttpRequest request) =>
 			{
@@ -138,5 +158,12 @@ public static class AiEndpoints
 					message => (message, new AiSettingView(parsed, ai.ReadSetting(parsed))));
 			})
 			.Access(ApiAccess.Sensitive).WithSummary("Updates one AI setting").Produces<AiSettingView>();
+	}
+
+	private static async Task SendEvent<T>(HttpContext context, string name, T payload, CancellationToken token)
+	{
+		string json = JsonSerializer.Serialize(payload, CortanaEnvironment.WireJson);
+		await context.Response.WriteAsync($"event: {name}\ndata: {json}\n\n", token);
+		await context.Response.Body.FlushAsync(token);
 	}
 }

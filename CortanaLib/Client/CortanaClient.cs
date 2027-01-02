@@ -15,7 +15,7 @@ public sealed class CortanaClient
 	private const string TimedOut = "Cortana timed out waiting for a reply";
 
 	private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(40);
-	private static readonly TimeSpan AiRequestTimeout = TimeSpan.FromSeconds(90);
+	private static readonly TimeSpan AiStreamIdleTimeout = TimeSpan.FromSeconds(120);
 	private static readonly Lazy<CortanaClient> Shared = new(() => new CortanaClient(CortanaEnvironment.Require("CORTANA_API")));
 
 	private readonly HttpClient _http;
@@ -123,8 +123,15 @@ public sealed class CortanaClient
 
 	// ---------- ai ----------
 
-	public Task<Result<string>> Ask(string message, string conversation, string author = "", bool remember = true, bool trusted = true) =>
-		SendText(HttpMethod.Post, "ai", new AskRequest(message, conversation, author, remember, trusted), default, AiRequestTimeout);
+	public Task<Result<string>> Ask(
+		string message,
+		string conversation,
+		string author = "",
+		bool remember = true,
+		bool trusted = true,
+		Func<string, Task>? onChunk = null,
+		CancellationToken token = default) =>
+		StreamAsk(new AskRequest(message, conversation, author, remember, trusted), onChunk, token);
 
 	public Task<Result<string>> ResetConversation(string conversation) => DeleteText($"ai/{conversation}");
 
@@ -375,6 +382,107 @@ public sealed class CortanaClient
 		catch (JsonException) { }
 
 		return $"Error {status}";
+	}
+
+	/// Server-sent events for POST /ai
+	private async Task<Result<string>> StreamAsk(AskRequest body, Func<string, Task>? onChunk, CancellationToken token)
+	{
+		using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
+		idle.CancelAfter(AiStreamIdleTimeout);
+
+		try
+		{
+			using HttpRequestMessage request = Build(HttpMethod.Post, "ai", "text/event-stream", body);
+			using HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, idle.Token);
+
+			if (!response.IsSuccessStatusCode)
+			{
+				string payload = (await response.Content.ReadAsStringAsync(idle.Token)).Trim();
+				string detail = Detail(payload, (int)response.StatusCode);
+				return Result.Fail<string>(detail != $"Error {(int)response.StatusCode}" || payload.Length == 0 ? detail : payload);
+			}
+
+			await using Stream stream = await response.Content.ReadAsStreamAsync(idle.Token);
+			using var reader = new StreamReader(stream);
+
+			var accumulated = new StringBuilder();
+			var eventName = "";
+			string? data = null;
+
+			while (!token.IsCancellationRequested)
+			{
+				idle.CancelAfter(AiStreamIdleTimeout);
+				string? line = await reader.ReadLineAsync(idle.Token);
+				if (line is null) break;
+
+				if (line.StartsWith("event:", StringComparison.Ordinal))
+				{
+					eventName = line[6..].Trim();
+				}
+				else if (line.StartsWith("data:", StringComparison.Ordinal))
+				{
+					string chunk = line[5..].Trim();
+					data = data is null ? chunk : $"{data}\n{chunk}";
+				}
+				else if (line.Length == 0 && data is not null)
+				{
+					string payload = data;
+					string kind = eventName;
+					eventName = "";
+					data = null;
+
+					if (kind == "delta")
+					{
+						AskDelta? delta = TryDeserialize<AskDelta>(payload);
+						if (delta is { Text.Length: > 0 })
+						{
+							accumulated.Append(delta.Text);
+							if (onChunk is not null) await onChunk(delta.Text);
+						}
+					}
+					else if (kind == "done")
+					{
+						AskResponse? done = TryDeserialize<AskResponse>(payload);
+						if (done is not null) return Result.Ok(done.Reply);
+					}
+					else if (kind == "error")
+					{
+						AskError? err = TryDeserialize<AskError>(payload);
+						return Result.Fail<string>(!string.IsNullOrWhiteSpace(err?.Error) ? err.Error : "Request failed");
+					}
+				}
+			}
+
+			string partial = accumulated.ToString().Trim();
+			return partial.Length > 0 ? Result.Ok(partial) : Result.Fail<string>(Offline);
+		}
+		catch (OperationCanceledException) when (idle.IsCancellationRequested && !token.IsCancellationRequested)
+		{
+			Log.Write("Client", "POST ai timed out");
+			return Result.Fail<string>(TimedOut);
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			throw;
+		}
+		catch (Exception ex)
+		{
+			Log.Write("Client", $"POST ai failed: {ex.Message}");
+			return Result.Fail<string>(Offline);
+		}
+	}
+
+	private static T? TryDeserialize<T>(string json)
+	{
+		try
+		{
+			return JsonSerializer.Deserialize<T>(json, CortanaEnvironment.WireJson);
+		}
+		catch (JsonException ex)
+		{
+			Log.Write("Client", $"Dropping malformed event: {ex.Message}");
+			return default;
+		}
 	}
 
 	/// Server-sent events

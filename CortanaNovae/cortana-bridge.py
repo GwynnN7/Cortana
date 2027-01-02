@@ -18,11 +18,13 @@ Reads newline-delimited JSON commands on stdin and writes newline-delimited JSON
   - {"event": "connection", "state": "connected|connecting|offline|unconfigured", "error": ...}
   - {"event": "snapshot", "data": <CortanaSnapshot>}
   - {"event": "actionResult", "ok": bool, "action": ..., "message": ...}
+  - {"event": "askChunk", "id": ..., "text": ...}
   - {"event": "askResult", "id": ..., "ok": bool, "question": ..., "reply": ..., "error": ...}
 """
 
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import re
@@ -384,9 +386,79 @@ def run_command(msg: dict) -> None:
             return
         req_id = msg.get("id")
         notify = bool(msg.get("notify", False))
-        rc, raw_out, raw_err = run_cortana(["ask", message], timeout=90.0)
-        clean_out = strip_ansi(raw_out)
-        clean_err = strip_ansi(raw_err)
+        try:
+            proc = subprocess.Popen(
+                [cortana_bin(), "ask", message],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+        except FileNotFoundError:
+            emit({
+                "event": "askResult",
+                "id": req_id,
+                "ok": False,
+                "question": message,
+                "reply": "",
+                "error": "cortana command not found in PATH",
+            })
+            return
+        except OSError as exc:
+            emit({
+                "event": "askResult",
+                "id": req_id,
+                "ok": False,
+                "question": message,
+                "reply": "",
+                "error": str(exc),
+            })
+            return
+
+        timed_out = threading.Event()
+
+        def _kill_on_timeout() -> None:
+            timed_out.set()
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+        timer = threading.Timer(120.0, _kill_on_timeout)
+        timer.daemon = True
+        timer.start()
+
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        chunks: list[str] = []
+        stderr_bytes = b""
+        rc = 1
+        try:
+            assert proc.stdout is not None
+            fd = proc.stdout.fileno()
+            while True:
+                raw = os.read(fd, 4096)
+                if not raw:
+                    break
+                piece = decoder.decode(raw)
+                if piece:
+                    chunks.append(piece)
+                    preview = strip_ansi("".join(chunks))
+                    if preview:
+                        emit({"event": "askChunk", "id": req_id, "text": preview})
+            tail = decoder.decode(b"", final=True)
+            if tail:
+                chunks.append(tail)
+            stderr_bytes = proc.stderr.read() if proc.stderr is not None else b""
+            rc = proc.wait(timeout=5.0)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            stderr_bytes = str(exc).encode("utf-8")
+            rc = 1
+        finally:
+            timer.cancel()
+
+        clean_out = strip_ansi("".join(chunks))
+        clean_err = strip_ansi(stderr_bytes.decode("utf-8", errors="replace"))
+        if timed_out.is_set():
+            clean_err = "cortana ask timed out"
+            rc = 124
         ok = rc == 0 and bool(clean_out)
         emit({
             "event": "askResult",

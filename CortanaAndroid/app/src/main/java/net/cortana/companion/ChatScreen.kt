@@ -99,7 +99,10 @@ internal fun ChatConversation(model: ChatModel, chat: NativeChat) {
                 }
             }
             for (turn in chat.turns) Bubble(turn)
-            if (model.working) TypingBubble()
+            if (model.working) {
+                if (model.streamingReply.isNotEmpty()) Bubble(NativeTurn(false, model.streamingReply, false))
+                else TypingBubble()
+            }
         }
         model.error?.let { message ->
             Surface(

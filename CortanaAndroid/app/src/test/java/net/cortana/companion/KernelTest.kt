@@ -164,6 +164,15 @@ class KernelTest {
     }
 
     @Test
+    fun sendStreamsSseDeltasAndReturnsDoneReply() = withKernel { kernel, requests ->
+        val chunks = mutableListOf<String>()
+        val reply = kernel.send("android-1", "hi") { chunks.add(it) }
+        assertEquals("Hello Chief!", reply)
+        assertEquals(listOf("Hello ", "Chief!"), chunks)
+        assertEquals(listOf("POST /api/ai"), requests.toList())
+    }
+
+    @Test
     fun completedSendDetectionCoversNormalAndTrimmedHistory() {
         val before = NativeChat(
             "android-1",
@@ -230,6 +239,13 @@ class KernelTest {
                     "/api/notifications/inbox/request/v2/chat" -> exchange.reply(200, """
                         {"conversation":"seeded","turns":[{"mine":false,"text":"The tests need your approval."}]}
                     """.trimIndent())
+                    "/api/ai" -> exchange.reply(
+                        200,
+                        "event: delta\ndata: {\"text\":\"Hello \"}\n\n" +
+                            "event: delta\ndata: {\"text\":\"Chief!\"}\n\n" +
+                            "event: done\ndata: {\"reply\":\"Hello Chief!\",\"conversation\":\"android-1\"}\n\n",
+                        "text/event-stream",
+                    )
                     "/api/ai/conversations" ->
                         exchange.reply(200, """{"conversations":[{"id":"seeded","title":"Approval needed"}]}""")
                     "/api/ai/seeded" -> exchange.reply(200, """{"message":"Conversation forgotten"}""")

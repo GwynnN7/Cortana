@@ -662,16 +662,7 @@ internal static class Cli
 	private static async Task<int> Chat(string message)
 	{
 		if (!string.IsNullOrWhiteSpace(message))
-		{
-			Result<string> reply = await AskKernel(message, remember: true);
-			if (!reply.IsOk)
-			{
-				Console.Error.WriteLine(reply.Error);
-				return 1;
-			}
-			Console.WriteLine(reply.Value);
-			return 0;
-		}
+			return await StreamToStdout(message, remember: true);
 
 		Console.WriteLine($"{AccentStrong}{Bold}Cortana{Reset} {Dim}- /reset clears the conversation, /exit or Ctrl-D quits{Reset}\n");
 
@@ -690,7 +681,29 @@ internal static class Cli
 				continue;
 			}
 
-			Console.WriteLine($"\n{Accent}{await Send(line, remember: true)}{Reset}\n");
+			var streamed = false;
+			Result<string> reply = await AskKernel(line, remember: true, chunk =>
+			{
+				if (!streamed)
+				{
+					Console.Write($"\n{Accent}");
+					streamed = true;
+				}
+				Console.Write(chunk);
+				Console.Out.Flush();
+				return Task.CompletedTask;
+			});
+
+			if (reply.IsOk)
+			{
+				if (!streamed) Console.Write($"\n{Accent}{reply.Value}");
+				Console.WriteLine($"{Reset}\n");
+			}
+			else
+			{
+				if (streamed) Console.WriteLine(Reset);
+				Console.WriteLine($"\n{Bad}{reply.Error}{Reset}\n");
+			}
 		}
 	}
 
@@ -703,22 +716,34 @@ internal static class Cli
 			return 1;
 		}
 
-		Result<string> reply = await AskKernel(question, remember: false);
+		return await StreamToStdout(question, remember: false);
+	}
+
+	private static async Task<int> StreamToStdout(string question, bool remember)
+	{
+		var streamed = false;
+		Result<string> reply = await AskKernel(question, remember, chunk =>
+		{
+			Console.Write(chunk);
+			Console.Out.Flush();
+			streamed = true;
+			return Task.CompletedTask;
+		});
+
 		if (!reply.IsOk)
 		{
+			if (streamed) Console.WriteLine();
 			Console.Error.WriteLine(reply.Error);
 			return 1;
 		}
 
-		Console.WriteLine(reply.Value);
+		if (streamed) Console.WriteLine();
+		else Console.WriteLine(reply.Value);
 		return 0;
 	}
 
-	private static Task<Result<string>> AskKernel(string message, bool remember) =>
-		Client.Ask(message, remember ? Conversation : $"ask:{Guid.NewGuid():N}", Environment.UserName, remember);
-
-	private static async Task<string> Send(string message, bool remember) =>
-		(await AskKernel(message, remember)).Match(reply => reply, error => $"{Bad}{error}{Reset}");
+	private static Task<Result<string>> AskKernel(string message, bool remember, Func<string, Task>? onChunk = null) =>
+		Client.Ask(message, remember ? Conversation : $"ask:{Guid.NewGuid():N}", Environment.UserName, remember, onChunk: onChunk);
 
 	private static readonly Regex TemperaturePattern = new(@"(\d+(?:\.\d+)?)°C", RegexOptions.Compiled);
 	private static readonly Regex PercentPattern = new(@"(\d+(?:\.\d+)?)%", RegexOptions.Compiled);

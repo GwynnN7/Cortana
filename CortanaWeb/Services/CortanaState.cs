@@ -176,6 +176,9 @@ public sealed class CortanaState : BackgroundService
 	public Task<string> Ask(string message, string conversation) =>
 		Text(_client.Ask(message, conversation, "Web"));
 
+	public Task<Result<string>> AskStream(string message, string conversation, Func<string, Task> onChunk, CancellationToken token = default) =>
+		_client.Ask(message, conversation, "Web", onChunk: onChunk, token: token);
+
 	public Task<string> ResetChat(string conversation) => Text(_client.ResetConversation(conversation));
 
 	public async Task<IReadOnlyList<ChatTurn>> ChatHistory(string conversation) =>

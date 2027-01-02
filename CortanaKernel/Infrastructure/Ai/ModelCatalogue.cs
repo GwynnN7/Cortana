@@ -7,6 +7,8 @@ using CortanaLib.Runtime;
 
 namespace CortanaKernel.Infrastructure.Ai;
 
+public readonly record struct ModelCandidate(LlmFamily Family, string Model);
+
 /// Provider-specific model ids, ranked per family, refreshed daily and removed when rate limited
 public sealed partial class ModelCatalogue
 {
@@ -49,6 +51,9 @@ public sealed partial class ModelCatalogue
 	public bool FamilyAvailable(LlmFamily family) => Chain(family).Any(Available);
 
 	public string[] Candidates(IEnumerable<LlmFamily> families) => [.. families.SelectMany(Chain)];
+
+	public ModelCandidate[] Ranked(IEnumerable<LlmFamily> families) =>
+		[.. families.SelectMany(family => Chain(family).Select(model => new ModelCandidate(family, model)))];
 
 	public void Penalise(string model, string payload, TimeSpan? retryAfter = null)
 	{

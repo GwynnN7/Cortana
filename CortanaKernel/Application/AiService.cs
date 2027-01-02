@@ -210,10 +210,20 @@ public sealed class AiService(
 		}
 	}
 
-	public Task<Result<string>> Ask(AskRequest request, CommandOrigin origin, CancellationToken token = default) =>
-		Ask(request, origin, tools: true, model: null, token);
+	public Task<Result<string>> Ask(
+		AskRequest request,
+		CommandOrigin origin,
+		CancellationToken token = default,
+		Func<string, Task>? onChunk = null) =>
+		Ask(request, origin, tools: true, model: null, token, onChunk);
 
-	private async Task<Result<string>> Ask(AskRequest request, CommandOrigin origin, bool tools, LlmFamily? model, CancellationToken token)
+	private async Task<Result<string>> Ask(
+		AskRequest request,
+		CommandOrigin origin,
+		bool tools,
+		LlmFamily? model,
+		CancellationToken token,
+		Func<string, Task>? onChunk = null)
 	{
 		if (!provider.IsConfigured) return Result.Fail<string>("No language model is configured");
 		if (string.IsNullOrWhiteSpace(request.Message)) return Result.Fail<string>("Nothing to answer");
@@ -222,7 +232,7 @@ public sealed class AiService(
 		{
 			// A one-shot ask has no shared history to protect.
 			return await _turns.Run(request.Remember ? request.Conversation : null,
-				() => Exchange(request, origin, tools, model, token), token);
+				() => Exchange(request, origin, tools, model, token, onChunk), token);
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
@@ -235,7 +245,13 @@ public sealed class AiService(
 		}
 	}
 
-	private async Task<Result<string>> Exchange(AskRequest request, CommandOrigin origin, bool withTools, LlmFamily? model, CancellationToken token)
+	private async Task<Result<string>> Exchange(
+		AskRequest request,
+		CommandOrigin origin,
+		bool withTools,
+		LlmFamily? model,
+		CancellationToken token,
+		Func<string, Task>? onChunk = null)
 	{
 		token.ThrowIfCancellationRequested();
 		Conversation? conversation = request.Remember ? conversations.Load(request.Conversation) : null;
@@ -293,7 +309,7 @@ public sealed class AiService(
 
 			if (fastCall is not null)
 			{
-				reply = await FastExchange(request, origin, fastCall, tools, history, message, doing, requestToken);
+				reply = await FastExchange(request, origin, fastCall, tools, history, message, doing, requestToken, onChunk);
 			}
 			else
 			{
@@ -320,7 +336,7 @@ public sealed class AiService(
 					settings.Number(AiSettingKey.Temperature),
 					model);
 
-				reply = await provider.Complete(aiRequest, call => Invoke(call, selectedTools, origin, requestToken), requestToken);
+				reply = await provider.Complete(aiRequest, call => Invoke(call, selectedTools, origin, requestToken), requestToken, onChunk);
 			}
 
 			requestToken.ThrowIfCancellationRequested();
@@ -361,7 +377,8 @@ public sealed class AiService(
 		IReadOnlyList<ChatMessage> history,
 		string message,
 		string doing,
-		CancellationToken token)
+		CancellationToken token,
+		Func<string, Task>? onChunk = null)
 	{
 		string outcome = await Invoke(call, tools, origin, token);
 		token.ThrowIfCancellationRequested();
@@ -387,12 +404,20 @@ public sealed class AiService(
 			settings.Number(AiSettingKey.Temperature),
 			Families: SimpleReplyChain);
 
+		var streamed = false;
 		Result<string> reply = await provider.Complete(
 			followUp,
 			_ => Task.FromResult("Tools are unavailable during fast-path narration"),
-			token);
+			token,
+			onChunk is null ? null : async chunk =>
+			{
+				streamed = true;
+				await onChunk(chunk);
+			});
 
-		return reply.IsOk ? reply : Result.Ok(outcome);
+		if (reply.IsOk) return reply;
+		if (!streamed && onChunk is not null) await onChunk(outcome);
+		return Result.Ok(outcome);
 	}
 
 	/// The single door between the model and Cortana
