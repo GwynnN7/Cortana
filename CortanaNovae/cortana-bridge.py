@@ -18,7 +18,7 @@ Reads newline-delimited JSON commands on stdin and writes newline-delimited JSON
   - {"event": "connection", "state": "connected|connecting|offline|unconfigured", "error": ...}
   - {"event": "snapshot", "data": <CortanaSnapshot>}
   - {"event": "actionResult", "ok": bool, "action": ..., "message": ...}
-  - {"event": "askResult", "ok": bool, "question": ..., "reply": ..., "error": ...}
+  - {"event": "askResult", "id": ..., "ok": bool, "question": ..., "reply": ..., "error": ...}
 """
 
 from __future__ import annotations
@@ -382,19 +382,30 @@ def run_command(msg: dict) -> None:
         message = str(msg.get("message", "")).strip()
         if not message:
             return
+        req_id = msg.get("id")
+        notify = bool(msg.get("notify", False))
         rc, raw_out, raw_err = run_cortana(["ask", message], timeout=90.0)
         clean_out = strip_ansi(raw_out)
         clean_err = strip_ansi(raw_err)
         ok = rc == 0 and bool(clean_out)
-        if ok:
-            run_cortana(["notify", "-t", "Cortana"], stdin_text=clean_out, timeout=10.0)
         emit({
             "event": "askResult",
+            "id": req_id,
             "ok": ok,
             "question": message,
             "reply": clean_out if ok else "",
             "error": "" if ok else (clean_err or clean_out or "Failed to get response from Cortana"),
         })
+        if ok and notify:
+            run_cortana(["notify", "-t", "Cortana"], stdin_text=clean_out, timeout=10.0)
+        return
+
+    if cmd == "notify":
+        message = str(msg.get("message", "")).strip()
+        title = str(msg.get("title", "Cortana")).strip() or "Cortana"
+        if not message:
+            return
+        run_cortana(["notify", "-t", title], stdin_text=message, timeout=10.0)
         return
 
 

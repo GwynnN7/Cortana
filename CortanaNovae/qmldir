@@ -1,2 +1,3 @@
 singleton Cortana 1.0 Cortana.qml
 singleton CortanaSettings 1.0 CortanaSettings.qml
+CortanaAskItem 1.0 CortanaAskItem.qml

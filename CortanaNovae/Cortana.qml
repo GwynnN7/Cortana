@@ -34,6 +34,16 @@ Singleton {
     property string connectionError: ""
     readonly property bool online: connectionState === "connected"
 
+    // Inline launcher AI ask state
+    property int askRequestId: 0
+    property int askSubmitSeq: 0
+    property double askSubmittedAt: 0
+    property string askQuery: ""
+    property string askAnswer: ""
+    property string askError: ""
+    property bool askBusy: false
+    property bool askLauncherOpen: false
+
     // Live CortanaSnapshot data
     property var sensors: []
     property var devices: []
@@ -178,14 +188,42 @@ Singleton {
         });
     }
 
+    function pulseAskFeedback(): void {
+        root.askSubmittedAt = Date.now();
+        root.askSubmitSeq++;
+    }
+
+    function clearAsk(): void {
+        root.askRequestId++;
+        root.askQuery = "";
+        root.askAnswer = "";
+        root.askError = "";
+        root.askBusy = false;
+    }
+
     function ask(message: string): void {
         const text = (message ?? "").trim();
         if (!text)
             return;
-        Toaster.toast(Tr.tr("Asking Cortana…"), text, "auto_awesome", Toast.Info);
+
+        const id = ++root.askRequestId;
+        root.askQuery = text;
+        root.askAnswer = "";
+        root.askError = "";
+        root.pulseAskFeedback();
+
+        if (!root.online) {
+            root.askBusy = false;
+            root.askError = root.connectionError || Tr.tr("Cortana Kernel is offline");
+            return;
+        }
+
+        root.askBusy = true;
         send({
             cmd: "ask",
-            message: text
+            id: id,
+            message: text,
+            notify: false
         });
     }
 
@@ -369,8 +407,27 @@ Singleton {
             root.services = msg.data.services ?? [];
             root._syncMeta(nextSensors, nextDevices);
         } else if (msg.event === "askResult") {
-            if (!msg.ok)
-                Toaster.toast(Tr.tr("Cortana ask failed"), msg.error || Tr.tr("Request failed"), "error", Toast.Error);
+            if (msg.id !== undefined && msg.id !== null && msg.id !== root.askRequestId)
+                return;
+            root.askBusy = false;
+            if (msg.ok) {
+                const reply = String(msg.reply ?? "").trim();
+                root.askAnswer = reply;
+                root.askError = reply ? "" : Tr.tr("Cortana returned no answer");
+                // If the launcher was closed while waiting, deliver the reply as a notification
+                if (!root.askLauncherOpen && reply) {
+                    send({
+                        cmd: "notify",
+                        title: "Cortana",
+                        message: reply
+                    });
+                }
+            } else {
+                root.askAnswer = "";
+                root.askError = msg.error || Tr.tr("Request failed");
+                if (!root.askLauncherOpen)
+                    Toaster.toast(Tr.tr("Cortana ask failed"), root.askError, "error", Toast.Error);
+            }
         } else if (msg.event === "actionResult") {
             const act = String(msg.action ?? "");
             if (act.startsWith("service:"))
@@ -397,6 +454,8 @@ Singleton {
             automation = {};
             sensorMeta = [];
             deviceMeta = [];
+            clearAsk();
+            askLauncherOpen = false;
         }
     }
 
