@@ -1,0 +1,63 @@
+@using CortanaLib.Contracts
+@using CortanaLib.Primitives
+@using CortanaWeb.Services
+
+<Modal Open="@Open" Title="Service Logs" OnClose="OnClose">
+    <HeaderContent>
+        <div class="kiosk-seg" role="tablist" aria-label="Service journal">
+            @foreach (ServiceId service in AllServices)
+            {
+                <button type="button" role="tab" aria-selected="@(ActiveService == service)"
+                        class="kiosk-seg-btn @(ActiveService == service ? "is-active" : "")"
+                        @key="service"
+                        @onclick="() => OnSelectService.InvokeAsync(service)">@service</button>
+            }
+        </div>
+    </HeaderContent>
+    <ChildContent>
+        @if (Busy && Entries.Count == 0)
+        {
+            <p class="section-hint">Loading @ActiveService logs…</p>
+        }
+        else if (Entries.Count == 0)
+        {
+            <p class="section-hint">No recent logs for @ActiveService.</p>
+        }
+        else
+        {
+            <ol class="kiosk-inbox">
+                @foreach (JournalEntry line in Entries)
+                {
+                    <li class="kiosk-inbox-item @NotificationPresentation.JournalLogClass(line.Severity)">
+                        <div class="kiosk-inbox-content">
+                            <div class="kiosk-inbox-meta">
+                                <span class="log-source">@line.Service</span>
+                                @if (line.Timestamp is { } at)
+                                {
+                                    <time>@at.ToLocalTime().ToString("HH:mm")</time>
+                                }
+                            </div>
+                            <p class="kiosk-inbox-message kiosk-log-msg">@line.Message</p>
+                        </div>
+                    </li>
+                }
+            </ol>
+        }
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn btn-ghost" disabled="@Busy" @onclick="OnRefresh">Refresh</button>
+        <button type="button" class="btn" @onclick="OnClose">Done</button>
+    </Footer>
+</Modal>
+
+@code {
+    private static readonly ServiceId[] AllServices = Enum.GetValues<ServiceId>();
+
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public ServiceId ActiveService { get; set; } = ServiceId.Kernel;
+    [Parameter] public IReadOnlyList<JournalEntry> Entries { get; set; } = [];
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<ServiceId> OnSelectService { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+}

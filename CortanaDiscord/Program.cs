@@ -260,12 +260,30 @@ async Task ShowActivity(CancellationToken token)
 
 async Task FollowNotifications(CancellationToken token)
 {
+	DateTimeOffset? lastReceived = null;
 	while (!token.IsCancellationRequested)
 	{
 		try
 		{
-			await foreach (NotificationEnvelope envelope in DiscordContext.Cortana.NotificationStream(NotificationChannel.Discord, token))
-				await DiscordContext.Post(envelope.Notification.Message, CortanaChannel.Log);
+			await foreach (NotificationEnvelope envelope in DiscordContext.Cortana.NotificationStream(NotificationChannel.Discord, lastReceived, token))
+			{
+				NotificationEntry entry = envelope.Notification;
+				lastReceived = entry.Timestamp;
+				Color color = entry switch
+				{
+					{ Level: NotificationLevel.Critical } => Color.Red,
+					{ Level: NotificationLevel.Warning } => Color.Gold,
+					{ EffectiveCategory: NotificationCategory.Job } => Color.Purple,
+					{ EffectiveCategory: NotificationCategory.Message } => Color.Blue,
+					_ => Color.LightGrey
+				};
+				string description = string.IsNullOrWhiteSpace(entry.Reason)
+					? entry.Message
+					: $"{entry.Message}\n*{entry.Reason}*";
+				Embed card = DiscordContext.Card($"{NotificationSettings.Label(entry.Source)} · {entry.EffectiveCategory}",
+					description: description, color: color, anonymous: true);
+				await DiscordContext.PostEmbed(card, CortanaChannel.Log);
+			}
 		}
 		catch (OperationCanceledException)
 		{

@@ -54,6 +54,7 @@ class StatusService : Service() {
     private var line = "Connecting…"
     private var chargerLine = PhoneChargerMonitor.DEFAULT_STATUS
     private var quiet: Alert? = null
+    private var quietMode = false
     private var inboxVersion: String? = null
     private var lastPublished: RenderedNotice? = null
     private var pendingPublish = false
@@ -84,12 +85,9 @@ class StatusService : Service() {
         super.onCreate()
         manager.createNotificationChannel(NotificationChannel(STATUS_CHANNEL, "Status", NotificationManager.IMPORTANCE_LOW))
         manager.createNotificationChannel(NotificationChannel(ALERTS_CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH))
-        // Keep the charger-only fallback channel silent and out of the status bar.
-        manager.deleteNotificationChannel(LEGACY_CHARGER_CHANNEL)
         manager.createNotificationChannel(
             NotificationChannel(CHARGER_CHANNEL, "Phone charger monitoring", NotificationManager.IMPORTANCE_MIN),
         )
-        manager.cancel(LEGACY_CHARGER_NOTIFICATION_ID)
 
         alertPlacement = store.alertPlacement()
         notificationActions = store.notificationActions()
@@ -162,10 +160,7 @@ class StatusService : Service() {
         line = "Connecting…"
         val kernel = Kernel(config)
         statusWorker = scope.launch {
-            var streamed = false
             var activeConnection = false
-            var legacyPolling: Job? = null
-            var refresh: Job? = null
 
             fun accept(current: StatusNotification) {
                 if (!current.enabled || !manager.areNotificationsEnabled()) {
@@ -178,69 +173,26 @@ class StatusService : Service() {
                 }
                 val lineChanged = line != current.line
                 line = current.line
-                if (current.inboxVersion == null) {
-                    inboxVersion = null
-                } else if (current.inboxVersion != inboxVersion) {
+                quietMode = current.quiet
+                if (current.inboxVersion != null && current.inboxVersion != inboxVersion) {
                     inboxVersion = current.inboxVersion
                     refreshInbox(kernel)
                 }
                 if (lineChanged || lastPublished?.channel != STATUS_CHANNEL) publish()
             }
 
-            // Kernels built before status streaming still support the same alert stream and GET.
-            fun refreshLegacy() {
-                if (!activeConnection || streamed || refresh?.isActive == true) return
-                refresh = launch {
-                    try {
-                        val current = withContext(Dispatchers.IO) { kernel.statusNotification() }
-                        if (activeConnection && !streamed) accept(current)
-                    } catch (_: Exception) {
-                        ensureActive()
-                        if (activeConnection && !streamed) reconnecting()
-                    }
-                }
-            }
-
-            fun startLegacyPolling() {
-                if (legacyPolling?.isActive == true) return
-                legacyPolling = launch {
-                    delay(LEGACY_INITIAL_DELAY_MILLIS)
-                    while (isActive) {
-                        refreshLegacy()
-                        delay(LEGACY_POLL_INTERVAL_MILLIS)
-                    }
-                }
-            }
-
             launch(Dispatchers.IO) {
                 listen(
                     kernel = kernel,
-                    onConnect = {
-                        activeConnection = true
-                        streamed = false
-                        startLegacyPolling()
-                    },
+                    onConnect = { activeConnection = true },
                     onStatus = { current ->
-                        streamed = true
                         InboxUpdates.streaming.value = true
-                        legacyPolling?.cancel()
-                        refresh?.cancel()
                         accept(current)
                     },
-                    onAlert = { alert ->
-                        if (activeConnection) {
-                            refreshLegacy()
-                            if (inboxVersion == null) {
-                                if (alert.important) promote(alert) else showQuiet(alert)
-                                publish()
-                            }
-                        }
-                    },
+                    onAlert = { },
                     onDisconnect = {
                         activeConnection = false
                         InboxUpdates.streaming.value = false
-                        legacyPolling?.cancel()
-                        refresh?.cancel()
                         inboxRefresh?.cancel()
                         reconnecting()
                     },
@@ -249,7 +201,6 @@ class StatusService : Service() {
             launch {
                 Controls.changed.collect {
                     if (!activeConnection) networkGate.nudge()
-                    refreshLegacy()
                 }
             }
             launch { InboxUpdates.changed.collect { if (inboxVersion != null) refreshInbox(kernel) } }
@@ -350,7 +301,7 @@ class StatusService : Service() {
             if (update != null) showQuiet(update)
             else if (quiet != null && quiet !in entries) showQuiet(null)
 
-            val important = entries.filter { it.important }
+            val important = entries.filter { it.important && it.unread }
             val keep = important.mapNotNull { it.id }.toSet()
             for (notice in manager.activeNotifications) {
                 val tag = notice.tag
@@ -363,7 +314,7 @@ class StatusService : Service() {
                 val version = entry.version ?: continue
                 val previous = active[id]
                 if (seen[id] != version || (previous != null && previous.notification.extras.getString(EXTRA_VERSION) != version))
-                    promote(entry)
+                    promote(entry, silent = quietMode && entry.priority != InboxLevel.Critical)
             }
             val versions = entries.mapNotNull { entry -> entry.id?.let { id -> entry.version?.let { id to it } } }.toMap()
             val updatedSeen = (versions.entries + seen.entries.filterNot { it.key in versions }).take(300).associate { it.toPair() }
@@ -402,17 +353,18 @@ class StatusService : Service() {
         }
     }
 
-    private fun promote(alert: Alert) {
+    private fun promote(alert: Alert, silent: Boolean = false) {
         val title = if (alert.source.equals("Sensors", ignoreCase = true)) "Hardware"
             else alert.type?.replace('-', ' ')?.replaceFirstChar(Char::uppercaseChar) ?: alert.source
-        val builder = Notification.Builder(this, ALERTS_CHANNEL)
+        val channel = if (silent) STATUS_CHANNEL else ALERTS_CHANNEL
+        val builder = Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_cortana)
             .setContentTitle(title)
             .setContentText(alert.message)
             .setStyle(Notification.BigTextStyle().bigText(alert.message))
             .setContentIntent(openInbox(this, alert.priority))
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(false)
             .setTimeoutAfter(promotedTimeout(alert))
             .setExtras(android.os.Bundle().apply { putString(EXTRA_VERSION, alert.version) })
         if (alert.id != null && alert.version != null) {
@@ -489,19 +441,14 @@ class StatusService : Service() {
     internal companion object {
         private const val ID = 1
         const val ALERT_ID = 2
-        private const val LEGACY_CHARGER_NOTIFICATION_ID = 3
         private const val STATUS_CHANNEL = "status"
         private const val ALERTS_CHANNEL = "alerts"
         private const val CHARGER_CHANNEL = "phone-charger-monitor"
-        private const val LEGACY_CHARGER_CHANNEL = "phone-charger"
         private const val ACTION_NUDGE = "net.cortana.companion.NUDGE"
         private const val INITIAL_RETRY_MILLIS = 2_000L
         private const val MAX_RETRY_MILLIS = 300_000L
-        private const val LEGACY_INITIAL_DELAY_MILLIS = 5_000L
-        private const val LEGACY_POLL_INTERVAL_MILLIS = 15_000L
 
-        // Retain the action value so notifications posted before the upgrade also open the inbox.
-        const val OPEN_INBOX = "net.cortana.companion.OPEN_CHAT"
+        const val OPEN_INBOX = "net.cortana.companion.OPEN_INBOX"
         const val EXTRA_LEVEL = "inbox-level"
         const val EXTRA_VERSION = "inbox-version"
 

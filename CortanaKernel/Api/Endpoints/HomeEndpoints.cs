@@ -1,6 +1,5 @@
 using System.Text.Json;
 using CortanaKernel.Application;
-using CortanaKernel.Infrastructure.Push;
 using CortanaLib.Contracts;
 using CortanaLib.Primitives;
 using CortanaLib.Runtime;
@@ -66,10 +65,12 @@ public static class HomeEndpoints
 		}
 	}
 
-	private static async Task StreamNotifications(HttpContext context, StateBroadcaster broadcaster, Lazy<PushService> statusService,
-		KernelModules modules, string? channel, bool? status, int? heartbeat, CancellationToken token)
+	private static async Task StreamNotifications(HttpContext context, StateBroadcaster broadcaster, Lazy<StatusLineService> statusService,
+		NotificationService notifications, KernelModules modules, string? channel, bool? status, int? heartbeat,
+		DateTimeOffset? since, CancellationToken token)
 	{
-		if (!Enum.TryParse(channel, true, out NotificationChannel target)) target = NotificationChannel.Web;
+		if (!Enum.TryParse(channel, true, out NotificationChannel target) || !Enum.IsDefined(target))
+			target = NotificationChannel.Kiosk;
 
 		if (target == NotificationChannel.Android && status == true)
 		{
@@ -89,6 +90,20 @@ public static class HomeEndpoints
 
 		using StateBroadcaster.NotificationSubscription subscription = broadcaster.SubscribeNotifications(target);
 		await context.Response.StartAsync(token);
+
+		// Optional reconnect catch-up for missed notifications since the caller's last seen timestamp
+		HashSet<string>? replayed = null;
+		if (since is { } after)
+		{
+			replayed = [];
+			bool quiet = notifications.IsChannelQuiet(target);
+			foreach (NotificationEntry missed in notifications.RecentSince(after, target))
+			{
+				if (missed.Id is not null && missed.Version is not null)
+					replayed.Add($"{missed.Id}:{missed.Version}");
+				await Send(context, "notification", new NotificationEnvelope(target, missed, quiet), token);
+			}
+		}
 
 		while (!token.IsCancellationRequested)
 		{
@@ -110,6 +125,10 @@ public static class HomeEndpoints
 				return;
 			}
 
+			if (replayed is not null && envelope.Notification is { Id: not null, Version: not null } n
+				&& replayed.Remove($"{n.Id}:{n.Version}"))
+				continue;
+
 			if (!token.IsCancellationRequested) await Send(context, "notification", envelope, token);
 		}
 	}
@@ -130,13 +149,13 @@ public static class HomeEndpoints
 
 		while (!token.IsCancellationRequested)
 		{
-			// Snapshot pending alerts before computing status, so the status sent ahead of them sees their effects.
-			var pending = new List<NotificationEnvelope>();
-			while (pending.Count < 64 && alerts.Reader.TryRead(out NotificationEnvelope? alert)) pending.Add(alert);
+			var hadAlerts = false;
+			while (alerts.Reader.TryRead(out _)) hadAlerts = true;
 
 			AndroidStatus current = readStatus();
 			if (displayed is null || displayed.StatusLine != current.StatusLine
-				|| displayed.Enabled != current.Enabled || displayed.InboxVersion != current.InboxVersion || pending.Count > 0)
+				|| displayed.Enabled != current.Enabled || displayed.InboxVersion != current.InboxVersion
+				|| displayed.Quiet != current.Quiet || hadAlerts)
 			{
 				await Send(context, "status", current, token);
 				displayed = current;
@@ -150,10 +169,6 @@ public static class HomeEndpoints
 			}
 			if (!current.Enabled) return;
 
-			foreach (NotificationEnvelope alert in pending)
-				await Send(context, "notification", alert, token);
-
-			if (alerts.Reader.TryPeek(out _)) continue;
 			TimeSpan untilHeartbeat = interval - System.Diagnostics.Stopwatch.GetElapsedTime(lastSent);
 			using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
 			wait.CancelAfter(untilHeartbeat > TimeSpan.Zero ? untilHeartbeat : TimeSpan.Zero);

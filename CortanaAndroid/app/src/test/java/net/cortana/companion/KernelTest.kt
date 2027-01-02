@@ -125,7 +125,7 @@ class KernelTest {
         assertFalse(quiet.important)
         assertTrue(promoted.important)
         assertEquals(InboxLevel.Info, quiet.priority)
-        assertEquals(InboxLevel.Messages, promoted.priority)
+        assertEquals(InboxLevel.Critical, promoted.priority)
         assertEquals(InboxLevel.Warning, warning.priority)
         kernel.dismiss(promoted.id!!, promoted.version!!)
         assertEquals(
@@ -214,7 +214,8 @@ class KernelTest {
                     "/api/snapshot" -> exchange.reply(200, """
                         {"timestamp":"2026-12-02T18:00:00+01:00",
                          "sources":[{"kind":"Computer","state":"Online"}],"automation":{"enabled":true,"sleepMode":false},
-                         "plugins":$modules,"settings":[{"setting":"NotifyAndroid","value":"On"},{"setting":"NotificationsEnabled","value":"On"}],
+                         "plugins":$modules,"notificationRoutes":[{"channel":"Android","enabled":true,"minLevel":"Warning","categories":["Alert","System","Message","Job"]}],
+                         "settings":[{"setting":"SleepEnabled","value":"On"}],
                          "devices":[{"device":"lamp","name":"Reading lamp","state":"Off","shortcutEligible":true},
                                     {"device":"computer","name":"Computer","state":"On","shortcutEligible":true},
                                     {"device":"power","name":"Power","state":"On","shortcutEligible":true},
@@ -230,7 +231,7 @@ class KernelTest {
                     "/api/notifications/inbox" -> exchange.reply(200, """
                         {"entries":[
                           {"id":"training","version":"v1","source":"Jobs","timestamp":"2026-12-02T18:00:00+01:00","level":"Info","message":"Fold 2 finished"},
-                          {"id":"request","version":"v2","source":"Jobs","timestamp":"2026-12-02T18:01:00+01:00","level":"Alert","message":"Approval needed"},
+                          {"id":"request","version":"v2","source":"Jobs","timestamp":"2026-12-02T18:01:00+01:00","level":"Critical","message":"Approval needed"},
                           {"id":"air","version":"v3","source":"Warnings","timestamp":"2026-12-02T18:02:00+01:00","level":"Warning","message":"Open a window"}
                         ]}
                     """.trimIndent())

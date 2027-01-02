@@ -98,16 +98,29 @@ public enum NotificationLevel
 {
 	Info,
 	Warning,
-	Messages
+	Critical
+}
+
+public enum NotificationCategory
+{
+	Alert,
+	System,
+	Message,
+	Job,
+	Activity
+}
+
+public enum NotificationState
+{
+	Active,
+	Resolved
 }
 
 public enum NotificationSource
 {
 	Kernel,
 	Devices,
-	Computer,
 	Sensors,
-	Motion,
 	Warnings,
 	Automation,
 	Sleep,
@@ -120,10 +133,12 @@ public enum NotificationSource
 
 public enum NotificationChannel
 {
-	Web,
+	Kiosk,
+	Desktop,
+	Android,
+	WebPush,
 	Telegram,
-	Discord,
-	Android
+	Discord
 }
 
 /// Every persisted runtime setting the user can change
@@ -140,9 +155,6 @@ public enum SettingKey
 	DaySleepMinutes,
 	ComputerShutdownGraceSeconds,
 	ComputerPollSeconds,
-	NotifyWeb,
-	NotifyTelegram,
-	NotifyDiscord,
 	SleepEnabled,
 	WarningsEnabled,
 	NotesEnabled,
@@ -151,21 +163,7 @@ public enum SettingKey
 	WrapupEnabled,
 	VolitionEnabled,
 	MorningGreetingEnabled,
-	NotifyAndroid,
 	NotificationsEnabled,
-	NotifyFromKernel,
-	NotifyFromDevices,
-	NotifyFromComputer,
-	NotifyFromSensors,
-	NotifyFromMotion,
-	NotifyFromWarnings,
-	NotifyFromAutomation,
-	NotifyFromSleep,
-	NotifyFromSchedule,
-	NotifyFromService,
-	NotifyFromAi,
-	NotifyFromCortana,
-	NotifyFromJobs,
 	HardwareOfflineLevel,
 	HardwareOnlineLevel
 }

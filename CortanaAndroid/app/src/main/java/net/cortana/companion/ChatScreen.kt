@@ -206,10 +206,25 @@ private fun bubbleShape(mine: Boolean) = RoundedCornerShape(
 @Composable
 private fun Inbox(model: ChatModel, selected: InboxLevel?, select: (InboxLevel) -> Unit) {
     val groups = model.inbox.groupBy { it.priority }
-    val active = selected ?: InboxLevel.entries.firstOrNull { !groups[it].isNullOrEmpty() } ?: InboxLevel.Messages
+    val active = selected ?: InboxLevel.entries.firstOrNull { !groups[it].isNullOrEmpty() } ?: InboxLevel.Critical
+    val hasUnread = model.inbox.any { it.unread }
 
     CompanionCard {
-        Text("Inbox", style = MaterialTheme.typography.titleLarge)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Inbox", style = MaterialTheme.typography.titleLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (hasUnread) {
+                    TextButton(onClick = model::markAllRead, enabled = !model.working) { Text("Mark read") }
+                }
+                if (model.inbox.isNotEmpty()) {
+                    TextButton(onClick = model::clearInbox, enabled = !model.working) { Text("Clear") }
+                }
+            }
+        }
         if (model.openingNotice) Text("Opening chat…", color = CompanionPalette.Muted)
         PrimaryTabRow(selectedTabIndex = active.ordinal, containerColor = Color.Transparent) {
             for (level in InboxLevel.entries) {
@@ -231,7 +246,23 @@ private fun Inbox(model: ChatModel, selected: InboxLevel?, select: (InboxLevel) 
         for (alert in entries) {
             val id = alert.id ?: continue
             val version = alert.version ?: continue
-            Surface(shape = MaterialTheme.shapes.medium, color = CompanionPalette.Raised) {
+            val tint = alertTint(alert)
+            val sourceLabel = when (alert.source) {
+                "Sensors" -> "Hardware"
+                "Ai" -> "AI"
+                "Jobs" -> "Job"
+                else -> alert.source
+            }
+            val meta = listOfNotNull(
+                sourceLabel,
+                if (alert.resolved) "Resolved" else null,
+                readableDate(alert.timestamp),
+            ).joinToString(" · ")
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = CompanionPalette.Raised,
+                modifier = if (alert.resolved) Modifier.alpha(0.65f) else Modifier,
+            ) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier.weight(1f)
@@ -241,13 +272,16 @@ private fun Inbox(model: ChatModel, selected: InboxLevel?, select: (InboxLevel) 
                         verticalAlignment = Alignment.Top,
                     ) {
                         Icon(
-                            painterResource(if (active == InboxLevel.Info) R.drawable.ic_cortana else R.drawable.ic_control_bolt),
-                            null, Modifier.size(20.dp), tint = inboxColor(active),
+                            painterResource(if (alert.effectiveCategory == "Message" || active == InboxLevel.Info) R.drawable.ic_cortana else R.drawable.ic_control_bolt),
+                            null, Modifier.size(20.dp), tint = tint,
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(alert.message, style = MaterialTheme.typography.bodyMedium)
-                            readableDate(alert.timestamp)?.let {
-                                Text(it, color = CompanionPalette.Muted, style = MaterialTheme.typography.labelSmall)
+                            alert.reason?.takeIf(String::isNotBlank)?.let {
+                                Text(it, color = CompanionPalette.Muted, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (meta.isNotEmpty()) {
+                                Text(meta, color = CompanionPalette.Muted, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -260,9 +294,19 @@ private fun Inbox(model: ChatModel, selected: InboxLevel?, select: (InboxLevel) 
 
 @Composable
 private fun inboxColor(level: InboxLevel): Color = when (level) {
-    InboxLevel.Messages -> MaterialTheme.colorScheme.error
+    InboxLevel.Critical -> MaterialTheme.colorScheme.error
     InboxLevel.Warning -> Color(0xFFFFC078)
     InboxLevel.Info -> MaterialTheme.colorScheme.primary
+}
+
+@Composable
+private fun alertTint(alert: Alert): Color = when {
+    alert.priority == InboxLevel.Critical && alert.effectiveCategory in listOf("Alert", "System") -> MaterialTheme.colorScheme.error
+    alert.effectiveCategory == "Job" -> Color(0xFFB4A9FF)
+    alert.effectiveCategory == "Message" -> CompanionPalette.Accent
+    alert.priority == InboxLevel.Warning -> Color(0xFFFFC078)
+    alert.priority == InboxLevel.Critical -> MaterialTheme.colorScheme.error
+    else -> MaterialTheme.colorScheme.primary
 }
 
 @Composable
@@ -322,37 +366,43 @@ private fun readableDate(value: String?): String? = value?.let {
 
 @Composable
 internal fun NotificationRouting(model: ChatModel, onChanged: () -> Unit) {
-    var showSources by rememberSaveable { mutableStateOf(false) }
     CompanionCard {
-        Text("Notifications", style = MaterialTheme.typography.titleLarge)
-        for ((key, label) in listOf(
-            "NotifyAndroid" to "Android", "NotifyWeb" to "Browser", "NotifyTelegram" to "Telegram",
-            "NotifyDiscord" to "Discord",
-        )) {
-            RoutingSwitch(key, label, model, onChanged)
-        }
-        TextButton(onClick = { showSources = !showSources }) { Text(if (showSources) "Hide sources" else "Sources") }
-        if (showSources) {
-            for (key in model.routes.keys.filter { it.startsWith("NotifyFrom") }.sorted()) {
-                val label = when (val source = key.removePrefix("NotifyFrom")) {
-                    "Ai" -> "AI"
-                    "Sensors" -> "Hardware"
-                    "Jobs" -> "Job updates"
-                    else -> source
+        Text("Notification channels", style = MaterialTheme.typography.titleLarge)
+        for (route in model.routes) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(route.label)
+                    Text(
+                        "${route.minLevel}+ · ${route.categories.joinToString(", ")}",
+                        color = CompanionPalette.Muted,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
-                RoutingSwitch(key, label, model, onChanged)
+                Switch(
+                    checked = route.enabled,
+                    enabled = !model.working,
+                    onCheckedChange = { model.saveRoute(route.copy(enabled = it), onChanged) },
+                )
+            }
+            if (route.channel.equals("Android", ignoreCase = true) && route.enabled) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Quiet when at desk", color = CompanionPalette.Muted, style = MaterialTheme.typography.bodySmall)
+                    Switch(
+                        checked = route.quietWhenAtDesk,
+                        enabled = !model.working,
+                        onCheckedChange = { model.saveRoute(route.copy(quietWhenAtDesk = it), onChanged) },
+                    )
+                }
             }
         }
         model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    }
-}
-
-@Composable
-private fun RoutingSwitch(key: String, label: String, model: ChatModel, onChanged: () -> Unit) {
-    val enabled = model.routes[key] ?: return
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(label)
-        Switch(checked = enabled, enabled = !model.working, onCheckedChange = { model.setRoute(key, it, onChanged) })
     }
 }

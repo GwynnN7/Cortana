@@ -36,6 +36,13 @@ public sealed class JsonNotificationRepository : INotificationRepository
 	public bool Save(IReadOnlyList<NotificationEntry> entries) => JsonStore.Write(File, entries);
 }
 
+public sealed class JsonNotificationRoutingRepository : INotificationRoutingRepository
+{
+	private static readonly string File = KernelFiles.Path("NotificationRouting.json");
+	public IReadOnlyList<ChannelRouteRule>? Load() => JsonStore.Read<List<ChannelRouteRule>>(File);
+	public bool Save(IReadOnlyList<ChannelRouteRule> rules) => JsonStore.Write(File, rules);
+}
+
 public sealed class JsonSettingsRepository : ISettingsRepository
 {
 	private static readonly string File = KernelFiles.Path("Settings.json");

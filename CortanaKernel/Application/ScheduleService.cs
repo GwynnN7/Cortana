@@ -206,7 +206,8 @@ public sealed class ScheduleService(
 
 			case ScheduleActionType.SendNotification:
 				NotificationChannel? channel = Enum.TryParse(action.Target, true, out NotificationChannel parsed) ? parsed : null;
-				return notifications.Send(new NotifyRequest(action.Value, NotificationSource.Schedule, NotificationLevel.Messages, channel, schedule.Id));
+				return notifications.Send(new NotifyRequest(action.Value, NotificationSource.Schedule, NotificationLevel.Warning, channel, schedule.Id,
+					Category: NotificationCategory.Message));
 
 			case ScheduleActionType.ControlService:
 				return await services.Control(Enum.Parse<ServiceId>(action.Target, true), Enum.Parse<ServiceAction>(action.Value, true), token);
@@ -239,7 +240,8 @@ public sealed class ScheduleService(
 		if (!result.IsOk || schedule.Action.Type != ScheduleActionType.SendNotification)
 			notifications.Raise(NotificationSource.Schedule, $"{schedule.Name}: {outcome}",
 				result.IsOk ? NotificationLevel.Info : NotificationLevel.Warning,
-				Why(schedule), type: schedule.Id);
+				Why(schedule), type: schedule.Id,
+				category: result.IsOk ? NotificationCategory.Activity : NotificationCategory.System);
 
 		lock (_gate)
 		{

@@ -42,6 +42,8 @@ RECONNECT = threading.Event()
 WRITE_LOCK = threading.Lock()
 EVENTS_PROC_LOCK = threading.Lock()
 EVENTS_PROC: subprocess.Popen[str] | None = None
+INBOX_LOCK = threading.Lock()
+LAST_INBOX_VERSION: str | None = None
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 SERVICE_INTERVAL_SECONDS = 8.0
@@ -119,7 +121,32 @@ def normalize_snapshot(raw: object) -> dict | None:
         "automation": raw.get("automation") if isinstance(raw.get("automation"), dict) else {},
         "raspberry": raw.get("raspberry") if isinstance(raw.get("raspberry"), list) else [],
         "services": raw.get("services") if isinstance(raw.get("services"), list) else [],
+        "inboxVersion": raw.get("inboxVersion") or "",
+        "unreadNotifications": int(raw.get("unreadNotifications") or 0),
+        "activeWarning": raw.get("activeWarning") or "",
     }
+
+
+def fetch_notifications_async(force: bool = False, version: str | None = None) -> None:
+    global LAST_INBOX_VERSION
+    with INBOX_LOCK:
+        if not force and version is not None and version == LAST_INBOX_VERSION:
+            return
+        LAST_INBOX_VERSION = version
+
+    def _run() -> None:
+        rc, raw_out, _ = run_cortana(["notifications", "--json"], timeout=10.0)
+        if rc != 0:
+            return
+        try:
+            data = json.loads(raw_out)
+            entries = data.get("entries") if isinstance(data, dict) else None
+            if isinstance(entries, list):
+                emit({"event": "notifications", "entries": entries})
+        except json.JSONDecodeError:
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
 
 
 def query_service_status() -> dict:
@@ -186,6 +213,7 @@ def fetch_snapshot_once() -> bool:
             if snap is not None:
                 emit({"event": "connection", "state": "connected", "error": ""})
                 emit({"event": "snapshot", "data": snap})
+                fetch_notifications_async(force=True, version=snap.get("inboxVersion") or "")
                 return True
         except json.JSONDecodeError:
             pass
@@ -233,6 +261,7 @@ def stream_events_once() -> tuple[str, str]:
                 connected = True
                 emit({"event": "connection", "state": "connected", "error": ""})
             emit({"event": "snapshot", "data": snap})
+            fetch_notifications_async(version=snap.get("inboxVersion") or "")
 
         if STOP.is_set() or RECONNECT.is_set():
             terminate_events_proc()
@@ -378,6 +407,24 @@ def run_command(msg: dict) -> None:
         rc, raw_out, raw_err = run_cortana(["api", "-delete", "automation/holds"], timeout=15.0)
         detail = strip_ansi(raw_err) or strip_ansi(raw_out)
         emit({"event": "actionResult", "ok": rc == 0, "action": "release_holds", "message": detail})
+        return
+
+    if cmd == "dismiss_notification":
+        nid = str(msg.get("id", "")).strip()
+        ver = str(msg.get("version", "")).strip()
+        if not nid or not ver:
+            return
+        rc, raw_out, raw_err = run_cortana(["notifications", "dismiss", nid, ver], timeout=15.0)
+        detail = strip_ansi(raw_err) or strip_ansi(raw_out)
+        emit({"event": "actionResult", "ok": rc == 0, "action": "dismiss_notification", "message": detail})
+        fetch_notifications_async(force=True)
+        return
+
+    if cmd == "read_all_notifications":
+        rc, raw_out, raw_err = run_cortana(["notifications", "read-all"], timeout=15.0)
+        detail = strip_ansi(raw_err) or strip_ansi(raw_out)
+        emit({"event": "actionResult", "ok": rc == 0, "action": "read_all_notifications", "message": detail})
+        fetch_notifications_async(force=True)
         return
 
     if cmd == "ask":

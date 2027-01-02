@@ -15,7 +15,10 @@ public sealed record CortanaSnapshot(
 	IReadOnlyList<PluginView> Plugins,
 	DesktopActivity? Activity,
 	IntegrationStatus? Integrations = null,
-	string? InboxVersion = null);
+	string? InboxVersion = null,
+	int UnreadNotifications = 0,
+	string? ActiveWarning = null,
+	IReadOnlyList<ChannelRouteRule>? NotificationRoutes = null);
 
 public sealed record DeviceView(string Device, string Name, string Icon, string Source, PowerState State,
 	DateTimeOffset? OverrideUntil, bool Partial = false, bool Uncertain = false, bool ShortcutEligible = false,

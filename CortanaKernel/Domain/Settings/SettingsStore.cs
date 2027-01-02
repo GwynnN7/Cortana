@@ -31,10 +31,6 @@ public sealed class SettingsStore(ISettingsRepository repository)
 			new(SettingKey.DaySleepMinutes, "90", 1, 1440),
 			new(SettingKey.ComputerPollSeconds, "5", 1, 60),
 			new(SettingKey.NotificationsEnabled, "On", 0, 1, IsFlag: true),
-			new(SettingKey.NotifyWeb, "On", 0, 1, IsFlag: true),
-			new(SettingKey.NotifyTelegram, "Off", 0, 1, IsFlag: true),
-			new(SettingKey.NotifyDiscord, "Off", 0, 1, IsFlag: true),
-			new(SettingKey.NotifyAndroid, "Off", 0, 1, IsFlag: true),
 			new(SettingKey.SleepEnabled, "On", 0, 1, IsFlag: true),
 			new(SettingKey.WarningsEnabled, "On", 0, 1, IsFlag: true),
 			new(SettingKey.NotesEnabled, "On", 0, 1, IsFlag: true),
@@ -45,8 +41,7 @@ public sealed class SettingsStore(ISettingsRepository repository)
 			new(SettingKey.MorningGreetingEnabled, "Off", 0, 1, IsFlag: true),
 			new(SettingKey.HardwareOfflineLevel, nameof(NotificationLevel.Warning), 0, 0, Choices: Enum.GetNames<NotificationLevel>()),
 			new(SettingKey.HardwareOnlineLevel, nameof(NotificationLevel.Info), 0, 0, Choices: Enum.GetNames<NotificationLevel>())
-		}.Concat(NotificationSettings.Sources.Values.Select(key => new SettingDefinition(key, "On", 0, 1, IsFlag: true)))
-		.ToDictionary(definition => definition.Key);
+		}.ToDictionary(definition => definition.Key);
 
 	private readonly Dictionary<SettingKey, string> _values = Initialise(repository);
 	private readonly Lock _gate = new();

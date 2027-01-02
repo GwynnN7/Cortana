@@ -18,6 +18,18 @@ public static class ServiceEndpoints
 			})
 			.Access(ApiAccess.ReadOnly).WithSummary("Running state of every Cortana service").Produces<IReadOnlyList<ServiceView>>();
 
+		group.MapGet("/journal", async (int? lines, ServiceControlService services, HttpRequest request, CancellationToken token) =>
+			{
+				Result<IReadOnlyList<JournalEntry>> result = await services.AllStructuredJournals(lines ?? 40, token);
+				if (!result.IsOk) return ApiResults.Unavailable(request, result.Error);
+
+				string text = result.Value.Count == 0
+					? "No journal entries"
+					: string.Join("\n", result.Value.Select(entry => $"{entry.Timestamp?.ToLocalTime():HH:mm:ss} [{entry.Service}/{entry.Severity}] {entry.Message}"));
+				return ApiResults.Ok(request, text, new JournalListResponse(result.Value));
+			})
+			.Access(ApiAccess.ReadOnly).WithSummary("Merged structured systemd journal entries across all services").Produces<JournalListResponse>();
+
 		group.MapGet("/{service}", async (string service, ServiceControlService services, HttpRequest request, CancellationToken token) =>
 			{
 				if (!ApiResults.TryParse(service, out ServiceId parsed)) return ApiResults.Unknown<ServiceId>(request, "Service", service);
@@ -39,8 +51,22 @@ public static class ServiceEndpoints
 			{
 				if (!ApiResults.TryParse(service, out ServiceId parsed)) return ApiResults.Unknown<ServiceId>(request, "Service", service);
 
+				if (WantsJson(request))
+				{
+					Result<IReadOnlyList<JournalEntry>> structured = await services.StructuredJournal(parsed, lines ?? 100, token);
+					return structured.IsOk
+						? ApiResults.Json(new JournalListResponse(structured.Value))
+						: ApiResults.Unavailable(request, structured.Error);
+				}
+
 				return ApiResults.From(request, await services.Journal(parsed, lines ?? 100, token));
 			})
-			.Access(ApiAccess.ReadOnly).WithSummary("Recent systemd journal lines for one service");
+			.Access(ApiAccess.ReadOnly).WithSummary("Recent systemd journal lines for one service").Produces<JournalListResponse>();
+	}
+
+	private static bool WantsJson(HttpRequest request)
+	{
+		string accept = request.Headers.Accept.ToString();
+		return accept.Contains("application/json", StringComparison.OrdinalIgnoreCase);
 	}
 }

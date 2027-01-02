@@ -24,7 +24,7 @@ internal static class Cli
 	private const string Hot = "\e[38;2;255;122;107m";          // .metric-temp      #ff7a6b
 	private const string Bad = "\e[38;2;255;107;107m";          // --bad             #ff6b6b
 
-	private const string PublishUsage = "Usage: cortana publish <type> [--level Info|Warning|Messages] <message|->";
+	private const string PublishUsage = "Usage: cortana publish <type> [--level Info|Warning|Critical] [--category Alert|System|Message|Job|Activity] <message|->";
 
 	private static readonly Regex AnsiPattern = new(@"\x1b\[[0-9;]*m", RegexOptions.Compiled);
 
@@ -46,6 +46,7 @@ internal static class Cli
 		"events" => Events(),
 		"open" => Open(),
 		"modules" => Modules(),
+		"notifications" => Notifications(args[1..]),
 		"publish" => Publish(args[1..]),
 		"screen" => Screen(args[1..]),
 		"service" => Service(args[1..]),
@@ -65,33 +66,93 @@ internal static class Cli
 		return result.IsOk ? 0 : 1;
 	}
 
+	private static async Task<int> Notifications(string[] args)
+	{
+		if (string.IsNullOrWhiteSpace(CortanaEnvironment.Read("CORTANA_API")))
+		{
+			Console.Error.WriteLine("CORTANA_API is not set");
+			return 1;
+		}
+
+		if (args is ["read-all"])
+		{
+			Result<string> marked = await Client.MarkAllNotificationsRead();
+			if (marked.IsOk) Console.WriteLine(marked.Value);
+			else Console.Error.WriteLine(marked.Error);
+			return marked.IsOk ? 0 : 1;
+		}
+
+		if (args is ["dismiss", var id, var version])
+		{
+			Result<string> dismissed = await Client.DismissNotification(id, version);
+			if (dismissed.IsOk) Console.WriteLine(dismissed.Value);
+			else Console.Error.WriteLine(dismissed.Error);
+			return dismissed.IsOk ? 0 : 1;
+		}
+
+		bool json = args.Any(arg => arg is "--json" or "-json");
+		Result<NotificationListResponse> list = await Client.Notifications(40);
+		if (!list.IsOk)
+		{
+			Console.Error.WriteLine(list.Error);
+			return 1;
+		}
+
+		if (json)
+		{
+			Console.WriteLine(JsonSerializer.Serialize(list.Value, CortanaEnvironment.WireJson));
+			return 0;
+		}
+
+		if (list.Value.Entries.Count == 0)
+		{
+			Console.WriteLine("No notifications");
+			return 0;
+		}
+
+		foreach (NotificationEntry entry in list.Value.Entries)
+		{
+			string status = entry.State == NotificationState.Resolved ? " [resolved]" : entry.IsUnread ? " *" : "";
+			Console.WriteLine($"{entry.Timestamp.ToLocalTime():dd MMM HH:mm} [{entry.EffectiveCategory}/{entry.Level}] {NotificationSettings.Label(entry.Source)}: {entry.Message}{status}");
+		}
+		return 0;
+	}
+
 	private static async Task<int> Publish(string[] args)
 	{
 		if (args is ["--help" or "-h"])
 		{
 			Console.WriteLine(PublishUsage);
-			Console.WriteLine("The default level is Messages. Use - to read the message from stdin.");
+			Console.WriteLine("The default level is Critical and category is Job. Use - to read the message from stdin.");
 			Console.WriteLine("Set CORTANA_API and CORTANA_API_KEY to connect.");
 			return 0;
 		}
 
-		(string type, string levelName, string message) = args switch
+		string levelName = "critical";
+		string? categoryName = null;
+		List<string> positional = [];
+		for (int i = 0; i < args.Length; i++)
 		{
-			[var kind, var text] when text != "--level" => (kind, "messages", text),
-			[var kind, "--level", var level, var text] => (kind, level, text),
-			[var kind, var text, "--level", var level] => (kind, level, text),
-			_ => ("", "", "")
-		};
+			if (args[i] == "--level" && i + 1 < args.Length) levelName = args[++i];
+			else if (args[i] == "--category" && i + 1 < args.Length) categoryName = args[++i];
+			else positional.Add(args[i]);
+		}
+
+		if (positional.Count != 2) return PublishError(PublishUsage);
+		string type = positional[0];
+		string message = positional[1];
 		if (string.IsNullOrWhiteSpace(type)) return PublishError(PublishUsage);
 
-		NotificationLevel? importance = levelName.ToLowerInvariant() switch
+		if (!Enum.TryParse(levelName, true, out NotificationLevel importance) || !Enum.IsDefined(importance))
+			return PublishError("Use Info, Warning, or Critical for --level.");
+
+		NotificationCategory? category = null;
+		if (categoryName is not null)
 		{
-			"info" => NotificationLevel.Info,
-			"warning" => NotificationLevel.Warning,
-			"messages" or "message" or "alert" => NotificationLevel.Messages,
-			_ => null
-		};
-		if (importance is null) return PublishError("Use Info, Warning, or Messages for --level.");
+			if (!Enum.TryParse(categoryName, true, out NotificationCategory parsedCategory) || !Enum.IsDefined(parsedCategory))
+				return PublishError("Use Alert, System, Message, Job, or Activity for --category.");
+			category = parsedCategory;
+		}
 
 		if (message == "-") message = await Console.In.ReadToEndAsync();
 		if (string.IsNullOrWhiteSpace(message)) return PublishError("Enter a notification message.");
@@ -103,7 +164,7 @@ internal static class Cli
 		if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? address) || address.Scheme is not ("http" or "https"))
 			return PublishError("Set CORTANA_API to the Kernel API URL.");
 
-		Result<string> result = await Client.Publish(new IncomingNotification(type, message, importance.Value));
+		Result<string> result = await Client.Publish(new IncomingNotification(type, message, importance, Category: category));
 		if (!result.IsOk) return PublishError(result.Error);
 
 		Console.WriteLine(result.Value);

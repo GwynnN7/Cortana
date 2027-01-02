@@ -4,23 +4,33 @@ public static class NotificationSettings
 {
 	public const string AvailabilityTypePrefix = "availability:";
 
-	public static string Label(NotificationSource source) => source == NotificationSource.Sensors ? "Hardware" : source.ToString();
+	public static string Label(NotificationSource source) => source switch
+	{
+		NotificationSource.Sensors => "Hardware",
+		NotificationSource.Ai => "AI",
+		NotificationSource.Jobs => "Job updates",
+		_ => source.ToString()
+	};
 
-	public static IReadOnlyDictionary<NotificationSource, SettingKey> Sources { get; } =
-		new Dictionary<NotificationSource, SettingKey>
-		{
-			[NotificationSource.Kernel] = SettingKey.NotifyFromKernel,
-			[NotificationSource.Devices] = SettingKey.NotifyFromDevices,
-			[NotificationSource.Computer] = SettingKey.NotifyFromComputer,
-			[NotificationSource.Sensors] = SettingKey.NotifyFromSensors,
-			[NotificationSource.Motion] = SettingKey.NotifyFromMotion,
-			[NotificationSource.Warnings] = SettingKey.NotifyFromWarnings,
-			[NotificationSource.Automation] = SettingKey.NotifyFromAutomation,
-			[NotificationSource.Sleep] = SettingKey.NotifyFromSleep,
-			[NotificationSource.Schedule] = SettingKey.NotifyFromSchedule,
-			[NotificationSource.Service] = SettingKey.NotifyFromService,
-			[NotificationSource.Ai] = SettingKey.NotifyFromAi,
-			[NotificationSource.Cortana] = SettingKey.NotifyFromCortana,
-			[NotificationSource.Jobs] = SettingKey.NotifyFromJobs
-		};
+	public static string ChannelLabel(NotificationChannel channel) => channel switch
+	{
+		NotificationChannel.WebPush => "Web Push",
+		_ => channel.ToString()
+	};
+
+	public static NotificationCategory DefaultCategory(NotificationSource source, NotificationLevel level) => source switch
+	{
+		NotificationSource.Warnings => NotificationCategory.Alert,
+		NotificationSource.Sensors or NotificationSource.Service => NotificationCategory.System,
+		NotificationSource.Devices => level >= NotificationLevel.Warning ? NotificationCategory.System : NotificationCategory.Activity,
+		NotificationSource.Jobs => NotificationCategory.Job,
+		NotificationSource.Cortana or NotificationSource.Kernel => NotificationCategory.Message,
+		NotificationSource.Ai => level == NotificationLevel.Warning ? NotificationCategory.System : NotificationCategory.Message,
+		NotificationSource.Schedule => level == NotificationLevel.Critical ? NotificationCategory.Message
+			: level == NotificationLevel.Warning ? NotificationCategory.System
+			: NotificationCategory.Activity,
+		NotificationSource.Automation => level >= NotificationLevel.Warning ? NotificationCategory.System : NotificationCategory.Activity,
+		NotificationSource.Sleep => NotificationCategory.Activity,
+		_ => NotificationCategory.Activity
+	};
 }

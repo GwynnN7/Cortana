@@ -70,9 +70,9 @@
                     title="@UnreadButtonTitle" aria-label="@UnreadButtonTitle"
                     @onclick="OpenInbox">
                 <Icon Name="bell" Size="18"/>
-                @if (_unreadCount > 0)
+                @if (UnreadCount > 0)
                 {
-                    <span class="kiosk-bell-badge" aria-hidden="true">@(_unreadCount > 9 ? "9+" : _unreadCount.ToString(CultureInfo.InvariantCulture))</span>
+                    <span class="kiosk-bell-badge" aria-hidden="true">@(UnreadCount > 9 ? "9+" : UnreadCount.ToString(CultureInfo.InvariantCulture))</span>
                 }
             </button>
 
@@ -553,9 +553,9 @@
                 @onclick="ExitDimAsync" @onclick:stopPropagation="true">
             <time datetime="@_now.ToString("yyyy-MM-ddTHH:mm")">@_now.ToString("HH:mm")</time>
             <span>@(State.Automation.SleepMode ? "Sleep · Tap to wake" : "Tap to wake")</span>
-            @if (_unreadCount > 0)
+            @if (UnreadCount > 0)
             {
-                <small class="kiosk-dim-unread">@_unreadCount unread @(_unreadCount == 1 ? "notification" : "notifications")</small>
+                <small class="kiosk-dim-unread">@UnreadCount unread @(UnreadCount == 1 ? "notification" : "notifications")</small>
                 @if (DimPreviewNotification is { } preview)
                 {
                     <small class="kiosk-dim-preview">@NotificationSettings.Label(preview.Source): @preview.Message</small>
@@ -920,122 +920,25 @@
     </Footer>
 </Modal>
 
-<Modal Open="@_inboxOpen" Title="Notifications" OnClose="CloseInbox">
-    <HeaderContent>
-        <div class="kiosk-seg" role="tablist" aria-label="Notification filter">
-            <button type="button" role="tab" aria-selected="@(_inboxFilter == InboxFilter.All)"
-                    class="kiosk-seg-btn @(_inboxFilter == InboxFilter.All ? "is-active" : "")"
-                    @onclick="() => _inboxFilter = InboxFilter.All">All</button>
-            <button type="button" role="tab" aria-selected="@(_inboxFilter == InboxFilter.Alerts)"
-                    class="kiosk-seg-btn @(_inboxFilter == InboxFilter.Alerts ? "is-active" : "")"
-                    @onclick="() => _inboxFilter = InboxFilter.Alerts">Alerts</button>
-            <button type="button" role="tab" aria-selected="@(_inboxFilter == InboxFilter.Jobs)"
-                    class="kiosk-seg-btn @(_inboxFilter == InboxFilter.Jobs ? "is-active" : "")"
-                    @onclick="() => _inboxFilter = InboxFilter.Jobs">Jobs</button>
-        </div>
-    </HeaderContent>
-    <ChildContent>
-        @{
-            IReadOnlyList<NotificationEntry> filtered = FilteredNotifications;
-        }
-        @if (filtered.Count == 0)
-        {
-            <p class="section-hint">@(_notifications.Count == 0 ? "No notifications in inbox." : "No matching notifications.")</p>
-        }
-        else
-        {
-            <ol class="kiosk-inbox">
-                @foreach (NotificationEntry entry in filtered)
-                {
-                    string key = EntryKey(entry);
-                    bool unread = _unreadKeys.Contains(key);
-                    <li class="kiosk-inbox-item @EntryLogClass(entry) @(unread ? "is-unread" : "")" @key="key">
-                        <div class="kiosk-inbox-content">
-                            <div class="kiosk-inbox-meta">
-                                <span class="kiosk-inbox-badges">
-                                    @if (unread)
-                                    {
-                                        <span class="kiosk-unread-dot" aria-label="Unread"></span>
-                                    }
-                                    <span class="log-source">@NotificationSettings.Label(entry.Source)</span>
-                                </span>
-                                <time>@entry.Timestamp.ToLocalTime().ToString("dd MMM HH:mm")</time>
-                            </div>
-                            <p class="kiosk-inbox-message">@entry.Message</p>
-                            @if (!string.IsNullOrWhiteSpace(entry.Reason))
-                            {
-                                <p class="kiosk-inbox-reason">@entry.Reason</p>
-                            }
-                        </div>
-                        @if (CanDismiss(entry))
-                        {
-                            <button type="button" class="kiosk-inbox-dismiss"
-                                    disabled="@_inboxBusy"
-                                    title="Dismiss notification" aria-label="Dismiss notification"
-                                    @onclick="() => DismissEntryAsync(entry)">×</button>
-                        }
-                    </li>
-                }
-            </ol>
-        }
-    </ChildContent>
-    <Footer>
-        @if (_unreadKeys.Count > 0)
-        {
-            <button type="button" class="btn btn-ghost" @onclick="MarkAllRead">Mark read</button>
-        }
-        <button type="button" class="btn btn-off" disabled="@(_inboxBusy || _notifications.Count == 0)" @onclick="ClearInbox">Clear inbox</button>
-        <button type="button" class="btn" @onclick="CloseInbox">Done</button>
-    </Footer>
-</Modal>
+<KioskInboxModal Open="@_inboxOpen"
+                 @bind-Filter="_inboxFilter"
+                 Entries="_notifications"
+                 UnreadCount="UnreadCount"
+                 Busy="_inboxBusy"
+                 OnClose="CloseInbox"
+                 OnDismiss="DismissEntryAsync"
+                 OnMarkAllRead="MarkAllReadAsync"
+                 OnClear="ClearInbox"
+                 OnOpenSensor="OpenSensorFromInbox"
+                 OnOpenService="OpenServiceFromInbox"/>
 
-<Modal Open="@_logsModalOpen" Title="Service Logs" OnClose="() => _logsModalOpen = false">
-    <HeaderContent>
-        <div class="kiosk-seg" role="tablist" aria-label="Service journal">
-            @foreach (ServiceId service in AllCoreServices)
-            {
-                <button type="button" role="tab" aria-selected="@(_logsTab == service)"
-                        class="kiosk-seg-btn @(_logsTab == service ? "is-active" : "")"
-                        @key="service"
-                        @onclick="() => SelectServiceLogsTabAsync(service)">@service</button>
-            }
-        </div>
-    </HeaderContent>
-    <ChildContent>
-        @if (_logsBusy && _activeServiceLogs.Count == 0)
-        {
-            <p class="section-hint">Loading @_logsTab logs…</p>
-        }
-        else if (_activeServiceLogs.Count == 0)
-        {
-            <p class="section-hint">No recent logs for @_logsTab.</p>
-        }
-        else
-        {
-            <ol class="kiosk-inbox">
-                @foreach (ServiceLogLine line in _activeServiceLogs)
-                {
-                    <li class="kiosk-inbox-item @(line.IsError ? "log-messages" : line.IsWarning ? "log-warning" : "")">
-                        <div class="kiosk-inbox-content">
-                            <div class="kiosk-inbox-meta">
-                                <span class="log-source">@line.Service</span>
-                                @if (!string.IsNullOrEmpty(line.TimeText))
-                                {
-                                    <time>@line.TimeText</time>
-                                }
-                            </div>
-                            <p class="kiosk-inbox-message kiosk-log-msg">@line.Message</p>
-                        </div>
-                    </li>
-                }
-            </ol>
-        }
-    </ChildContent>
-    <Footer>
-        <button type="button" class="btn btn-ghost" disabled="@_logsBusy" @onclick="() => LoadServiceLogsAsync(_logsTab)">Refresh</button>
-        <button type="button" class="btn" @onclick="() => _logsModalOpen = false">Done</button>
-    </Footer>
-</Modal>
+<KioskLogsModal Open="@_logsModalOpen"
+                ActiveService="_logsTab"
+                Entries="_activeServiceLogs"
+                Busy="_logsBusy"
+                OnSelectService="SelectServiceLogsTabAsync"
+                OnRefresh="() => LoadServiceLogsAsync(_logsTab)"
+                OnClose="() => _logsModalOpen = false"/>
 
 <Modal Open="@_customizing" Title="Customize" OnClose="() => _customizing = false">
     <HeaderContent>
@@ -1195,14 +1098,12 @@
 
 @code {
     private enum KioskView { Pc = 0, Home = 1, Core = 2 }
-    private enum InboxFilter { All, Alerts, Jobs }
     private enum ProcSort { None, Cpu, Gpu, Vram, Ram }
 
     private sealed record KioskPrefs(
         string[]? Devices = null,
         string[]? Sensors = null,
         bool ReDimAfterWake = true,
-        string NotificationPopups = "Warning",
         bool ShowDeviceNames = true,
         string[]? PcSensors = null,
         string[]? PcCommands = null,
@@ -1211,7 +1112,6 @@
         string[]? CoreServices = null,
         string[]? CoreFacts = null,
         bool AutoSwitchPc = true,
-        bool StickyUrgentAlerts = true,
         string[]? PcPinnedDevices = null,
         int PcVisibleSensors = 6,
         int HomeVisibleSensors = 6,
@@ -1227,8 +1127,6 @@
 
     private sealed record ProcTile(string Name, double CpuPercent, double GpuPercent, int RamMb, int VramMb, int Count, string RawName, int PrimaryPid);
 
-    private sealed record ServiceLogLine(ServiceId Service, DateTimeOffset? At, string TimeText, string Message, bool IsError, bool IsWarning);
-
     private static readonly PcCommandTile[] PowerPcCommands =
     [
         new("suspend", "Suspend", "moon", ComputerCommand.Suspend, Tone: "sleep"),
@@ -1242,7 +1140,7 @@
 
     private KioskView _view = KioskView.Home;
     private KioskView _customTab = KioskView.Home;
-    private InboxFilter _inboxFilter = InboxFilter.All;
+    private KioskInboxModal.InboxTab _inboxFilter = KioskInboxModal.InboxTab.Active;
     private ProcSort _procSort = ProcSort.None;
     private DashboardLayout _dashboardLayout = new([], []);
     private KioskPrefs _prefs = new();
@@ -1262,10 +1160,11 @@
     private bool _logsModalOpen;
     private bool _logsBusy;
     private ServiceId _logsTab = ServiceId.Kernel;
-    private ServiceLogLine? _latestServiceLog;
-    private IReadOnlyList<ServiceLogLine> _activeServiceLogs = [];
+    private JournalEntry? _latestServiceLog;
+    private IReadOnlyList<JournalEntry> _activeServiceLogs = [];
     private DateTimeOffset _lastServiceLogFetch = DateTimeOffset.MinValue;
     private bool _dimmed;
+    private bool _peekActive;
     private bool _wakeShield;
     private int? _lastHardwareBrightness;
     private int _lastVisibleBrightness = 70;
@@ -1292,14 +1191,11 @@
     private CancellationTokenSource? _wakeShieldCts;
     private CancellationTokenSource? _pcOfflineCts;
 
-    private int _inboxRequest;
-    private bool _notificationsPrimed;
-    private string? _lastInboxVersion;
-    private readonly HashSet<string> _seenNotifications = [];
-    private readonly HashSet<string> _unreadKeys = [];
-    private IReadOnlyList<NotificationEntry> _notifications = [];
+    private bool _criticalPrimed;
+    private readonly HashSet<string> _seenCritical = [];
+    private IReadOnlyList<NotificationEntry> _notifications => State.CachedNotifications;
 
-    private int _unreadCount => _unreadKeys.Count;
+    private int UnreadCount => _notifications.Count(entry => entry.IsUnread);
     private bool HasOpenModal => _customizing || _inboxOpen || _pcPowerOpen || _mediaModalOpen || _logsModalOpen || _selectedProc is not null || _serviceModal is not null || _confirm is not null || _historySensor is not null;
 
     private ProcTile? CurrentProcTile => _selectedProc is null
@@ -1391,16 +1287,10 @@
         _ => "kiosk-grid-rows-3"
     };
 
-    private IReadOnlyList<NotificationEntry> FilteredNotifications => _inboxFilter switch
-    {
-        InboxFilter.Alerts => [.. _notifications.Where(entry => entry.Level >= NotificationLevel.Warning)],
-        InboxFilter.Jobs => [.. _notifications.Where(entry => entry.Source == NotificationSource.Jobs)],
-        _ => _notifications
-    };
-
     private NotificationEntry? DimPreviewNotification =>
-        _notifications.FirstOrDefault(entry => _unreadKeys.Contains(EntryKey(entry)) && entry.Level >= NotificationLevel.Warning)
-        ?? _notifications.FirstOrDefault(entry => _unreadKeys.Contains(EntryKey(entry)));
+        _notifications.FirstOrDefault(entry => entry.IsUnread && entry.Level == NotificationLevel.Critical)
+        ?? _notifications.FirstOrDefault(entry => entry.IsUnread && entry.Level >= NotificationLevel.Warning)
+        ?? _notifications.FirstOrDefault(entry => entry.IsUnread);
 
     private string? AmbientSummary
     {
@@ -1421,42 +1311,11 @@
         }
     }
 
-    private string UnreadButtonClass
-    {
-        get
-        {
-            if (_unreadCount == 0) return "";
-            bool hasWarning = false;
-            bool hasJobOrMessage = false;
-            foreach (NotificationEntry entry in _notifications)
-            {
-                if (!_unreadKeys.Contains(EntryKey(entry))) continue;
-                if (entry.Level == NotificationLevel.Warning) hasWarning = true;
-                else if (entry.Level == NotificationLevel.Messages || entry.Source == NotificationSource.Jobs) hasJobOrMessage = true;
-            }
-            if (hasWarning) return "kiosk-bell-warning";
-            if (hasJobOrMessage) return "kiosk-bell-messages";
-            return "kiosk-bell-info";
-        }
-    }
+    private string UnreadButtonClass => NotificationPresentation.BellClass(_notifications);
 
-    private static string EntryAlertClass(NotificationEntry entry) =>
-        entry.Level == NotificationLevel.Warning
-            ? "kiosk-alert-warning"
-            : entry.Source == NotificationSource.Jobs || entry.Level == NotificationLevel.Messages
-                ? "kiosk-alert-messages"
-                : "kiosk-alert-info";
-
-    private static string EntryLogClass(NotificationEntry entry) =>
-        entry.Level == NotificationLevel.Warning
-            ? "log-warning"
-            : entry.Source == NotificationSource.Jobs || entry.Level == NotificationLevel.Messages
-                ? "log-messages"
-                : "log-info";
-
-    private string UnreadButtonTitle => _unreadCount == 0
+    private string UnreadButtonTitle => UnreadCount == 0
         ? "Notifications"
-        : $"Notifications ({_unreadCount} unread)";
+        : $"Notifications ({UnreadCount} unread)";
 
     private static IReadOnlyList<T> OrderByIds<T>(IReadOnlyList<T> all, IReadOnlyList<string> order, Func<T, string> keyOf)
     {
@@ -1671,9 +1530,26 @@
             return;
         }
 
-        NotificationEntry? latest = _notifications.Count > 0 ? _notifications[0] : null;
+        NotificationEntry? latest = NotificationPresentation.PickDockEntry(_notifications);
         bool warningActive = State.Automation.WarningActive;
-        if (latest is null)
+        int activeCount = _notifications.Count(entry => entry.State == NotificationState.Active);
+
+        if (latest is null && warningActive)
+        {
+            string warnMessage = State.ActiveWarning ?? "Warning active";
+            <div class="kiosk-dock kiosk-home-inbox kiosk-dock-alert kiosk-alert-warning" aria-label="Active warning">
+                <button type="button" class="kiosk-dock-main" title="Open alerts" @onclick="OpenInboxAlerts">
+                    <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">⚠️</span>
+                    <div class="kiosk-dock-text">
+                        <span class="kiosk-dock-meta">
+                            <span class="kiosk-alert-source">Warning active</span>
+                        </span>
+                        <strong>@warnMessage</strong>
+                    </div>
+                </button>
+            </div>
+        }
+        else if (latest is null)
         {
             <div class="kiosk-dock kiosk-home-inbox is-clear" aria-label="Notifications">
                 <button type="button" class="kiosk-dock-main" title="Open notifications" @onclick="OpenInbox">
@@ -1685,22 +1561,14 @@
                         <span>No notifications</span>
                     </div>
                 </button>
-                @if (warningActive)
-                {
-                    <button type="button" class="kiosk-dock-warn-badge"
-                            title="Active warning · Tap to view" aria-label="Active warning"
-                            @onclick="OpenInboxAlerts">
-                        <Icon Name="alert" Size="16"/>
-                    </button>
-                }
             </div>
         }
         else
         {
-            int more = _notifications.Count - 1;
-            <div class="kiosk-dock kiosk-home-inbox kiosk-dock-alert @EntryAlertClass(latest)" aria-label="Latest notification">
+            int more = Math.Max(0, activeCount - 1);
+            <div class="kiosk-dock kiosk-home-inbox kiosk-dock-alert @NotificationPresentation.DockClass(latest)" aria-label="Latest notification">
                 <button type="button" class="kiosk-dock-main" title="Open notifications" @onclick="OpenInbox">
-                    <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@AlertIcon(latest.Level)</span>
+                    <span class="kiosk-orb kiosk-dock-orb" aria-hidden="true">@NotificationPresentation.AlertIcon(latest)</span>
                     <div class="kiosk-dock-text">
                         <span class="kiosk-dock-meta">
                             <span class="kiosk-alert-source">@NotificationSettings.Label(latest.Source)</span>
@@ -1713,7 +1581,7 @@
                         <strong>@latest.Message</strong>
                     </div>
                 </button>
-                @if (warningActive)
+                @if (warningActive && latest.EffectiveCategory != NotificationCategory.Alert)
                 {
                     <button type="button" class="kiosk-dock-warn-badge"
                             title="Active warning · Tap to view" aria-label="Active warning"
@@ -1721,7 +1589,7 @@
                         <Icon Name="alert" Size="16"/>
                     </button>
                 }
-                @if (CanDismiss(latest))
+                @if (NotificationPresentation.CanDismiss(latest))
                 {
                     <button type="button" class="btn btn-ghost kiosk-alert-btn kiosk-alert-dismiss"
                             disabled="@_inboxBusy"
@@ -1744,17 +1612,17 @@
 
         ServiceId? stopped = AllCoreServices.FirstOrDefault(service => !State.ServiceRunning(service));
         bool anyStopped = AllCoreServices.Any(service => !State.ServiceRunning(service));
-        ServiceLogLine? latest = _latestServiceLog;
+        JournalEntry? latest = _latestServiceLog;
 
-        string dockClass = anyStopped || latest?.IsError == true
+        string dockClass = anyStopped || latest?.Severity == JournalSeverity.Error
             ? "kiosk-dock-alert kiosk-alert-error"
-            : latest?.IsWarning == true
+            : latest?.Severity == JournalSeverity.Warning
                 ? "kiosk-dock-alert kiosk-alert-warning"
                 : "is-clear";
 
         <div class="kiosk-dock kiosk-home-inbox @dockClass" aria-label="Service logs">
             <button type="button" class="kiosk-dock-main" title="Open service logs" @onclick="() => OpenServiceLogsAsync(anyStopped ? stopped : latest?.Service)">
-                <span class="kiosk-orb kiosk-dock-orb @(anyStopped || latest?.IsError == true || latest?.IsWarning == true ? "" : "kiosk-clear-orb")" aria-hidden="true">
+                <span class="kiosk-orb kiosk-dock-orb @(anyStopped || latest?.Severity is JournalSeverity.Error or JournalSeverity.Warning ? "" : "kiosk-clear-orb")" aria-hidden="true">
                     <Icon Name="logs" Size="19"/>
                 </span>
                 <div class="kiosk-dock-text">
@@ -1762,9 +1630,9 @@
                     {
                         <span class="kiosk-dock-meta">
                             <span class="kiosk-alert-source">@latest.Service</span>
-                            @if (!string.IsNullOrEmpty(latest.TimeText))
+                            @if (latest.Timestamp is { } at)
                             {
-                                <time>@latest.TimeText</time>
+                                <time>@at.ToLocalTime().ToString("HH:mm")</time>
                             }
                         </span>
                         <strong>@latest.Message</strong>
@@ -1788,7 +1656,8 @@
         Result<DashboardLayout> layout = await State.Layout();
         if (layout.IsOk) _dashboardLayout = layout.Value;
 
-        await ReloadNotificationsAsync(force: true);
+        await State.RefreshInboxCacheAsync(force: true);
+        PrimeCriticalSeen();
         _ = InvokeAsync(RefreshCoreLogSummaryAsync);
     }
 
@@ -1827,12 +1696,7 @@
             if (!string.IsNullOrWhiteSpace(raw) &&
                 System.Text.Json.JsonSerializer.Deserialize<KioskPrefs>(raw) is { } loaded)
             {
-                _prefs = loaded with
-                {
-                    NotificationPopups = string.IsNullOrWhiteSpace(loaded.NotificationPopups)
-                        ? "Warning"
-                        : loaded.NotificationPopups
-                };
+                _prefs = loaded;
             }
         }
         catch (JSDisconnectedException)
@@ -1853,13 +1717,8 @@
         SyncBacklightOverlay();
         SyncPcAutoSwitch();
         ClearStaleOptimisticState();
+        await CheckCriticalDimPeekAsync();
 
-        string? version = State.Snapshot?.InboxVersion;
-        if (version is null || version != _lastInboxVersion)
-        {
-            _lastInboxVersion = version;
-            await ReloadNotificationsAsync();
-        }
         if (_view == KioskView.Core && DateTimeOffset.UtcNow - _lastServiceLogFetch >= CoreLogPollInterval)
             _ = InvokeAsync(RefreshCoreLogSummaryAsync);
 
@@ -1987,6 +1846,7 @@
     private async Task ExitDimAsync()
     {
         _dimmed = false;
+        _peekActive = false;
         ActivateWakeShield();
 
         if (HasBacklight && State.Online)
@@ -2005,8 +1865,74 @@
 
     private void OnKioskActivity()
     {
+        if (_peekActive)
+        {
+            _peekActive = false;
+            CancelSleepRedim();
+        }
         if (!_dimmed && State.Automation.SleepMode && _prefs.ReDimAfterWake)
             ScheduleSleepRedim();
+    }
+
+    private void PrimeCriticalSeen()
+    {
+        _criticalPrimed = true;
+        foreach (NotificationEntry entry in _notifications)
+            if (entry.Level == NotificationLevel.Critical)
+                _seenCritical.Add(NotificationPresentation.EntryKey(entry));
+    }
+
+    /// Briefly peek the dimmed screen at low brightness when a new Critical alert arrives outside Sleep mode.
+    private async Task CheckCriticalDimPeekAsync()
+    {
+        if (!_criticalPrimed)
+        {
+            PrimeCriticalSeen();
+            return;
+        }
+
+        bool hasNewCritical = false;
+        foreach (NotificationEntry entry in _notifications)
+        {
+            if (entry.Level == NotificationLevel.Critical && entry.IsUnread)
+            {
+                if (_seenCritical.Add(NotificationPresentation.EntryKey(entry)))
+                    hasNewCritical = true;
+            }
+        }
+
+        if (!hasNewCritical || !_dimmed || State.Automation.SleepMode || !HasBacklight || !State.Online) return;
+
+        _dimmed = false;
+        _peekActive = true;
+        await State.RaspberryCommand(RaspberryCommand.SetBrightness, SleepPeekBrightness.ToString(CultureInfo.InvariantCulture));
+        SchedulePeekRedim();
+    }
+
+    private void SchedulePeekRedim()
+    {
+        CancelSleepRedim();
+        _sleepRedimCts = new CancellationTokenSource();
+        CancellationToken token = _sleepRedimCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(SleepWakeTimeout, token);
+                await InvokeAsync(async () =>
+                {
+                    if (!_dimmed && _peekActive)
+                    {
+                        _peekActive = false;
+                        await EnterDimAsync();
+                        StateHasChanged();
+                    }
+                });
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, token);
     }
 
     private void ActivateWakeShield()
@@ -2208,56 +2134,18 @@
         await RunWithAutoClear(pending.Action);
     }
 
-    private async Task ReloadNotificationsAsync(bool force = false)
-    {
-        if (force) _lastInboxVersion = State.Snapshot?.InboxVersion;
-        int request = ++_inboxRequest;
-        IReadOnlyList<NotificationEntry> entries = await State.Notifications(40);
-        if (request != _inboxRequest) return;
-
-        _notifications = entries;
-        HashSet<string> liveKeys = [.. entries.Select(EntryKey)];
-        _unreadKeys.IntersectWith(liveKeys);
-
-        if (!_notificationsPrimed)
-        {
-            _notificationsPrimed = true;
-            foreach (string key in liveKeys) _seenNotifications.Add(key);
-            return;
-        }
-
-        List<NotificationEntry> fresh = [];
-        foreach (NotificationEntry entry in entries)
-        {
-            if (_seenNotifications.Add(EntryKey(entry))) fresh.Add(entry);
-        }
-
-        if (fresh.Count == 0 || _inboxOpen) return;
-
-        foreach (NotificationEntry entry in fresh)
-        {
-            _unreadKeys.Add(EntryKey(entry));
-        }
-    }
-
-    private static bool CanDismiss(NotificationEntry entry) =>
-        !string.IsNullOrWhiteSpace(entry.Id) && !string.IsNullOrWhiteSpace(entry.Version);
-
     private async Task DismissEntryAsync(NotificationEntry entry)
     {
-        if (_inboxBusy || !CanDismiss(entry)) return;
+        if (_inboxBusy || !NotificationPresentation.CanDismiss(entry)) return;
         _inboxBusy = true;
         try
         {
             string result = await State.DismissNotification(entry.Id!, entry.Version!);
-            string key = EntryKey(entry);
-            _unreadKeys.Remove(key);
             if (LooksLikeError(result))
             {
                 Message = result;
                 ScheduleToastClear();
             }
-            await ReloadNotificationsAsync(force: true);
         }
         finally
         {
@@ -2268,22 +2156,46 @@
     private async Task OpenInbox()
     {
         _inboxOpen = true;
-        await ReloadNotificationsAsync(force: true);
+        await State.RefreshInboxCacheAsync(force: true);
     }
 
     private async Task OpenInboxAlerts()
     {
-        _inboxFilter = InboxFilter.Alerts;
+        _inboxFilter = KioskInboxModal.InboxTab.Alerts;
         _inboxOpen = true;
-        await ReloadNotificationsAsync(force: true);
+        await State.RefreshInboxCacheAsync(force: true);
     }
 
-    private void MarkAllRead() => _unreadKeys.Clear();
-
-    private void CloseInbox()
+    private async Task MarkAllReadAsync()
     {
-        _unreadKeys.Clear();
+        if (_inboxBusy) return;
+        _inboxBusy = true;
+        try
+        {
+            await State.MarkAllNotificationsRead();
+        }
+        finally
+        {
+            _inboxBusy = false;
+        }
+    }
+
+    private async Task CloseInbox()
+    {
         _inboxOpen = false;
+        if (UnreadCount > 0) await State.MarkAllNotificationsRead();
+    }
+
+    private void OpenSensorFromInbox(string sensorId)
+    {
+        _inboxOpen = false;
+        if (State.Sensor(sensorId) is { } sensor) OpenHistory(sensor);
+    }
+
+    private void OpenServiceFromInbox(ServiceId service)
+    {
+        _inboxOpen = false;
+        _serviceModal = service;
     }
 
     private async Task ClearInbox()
@@ -2294,9 +2206,6 @@
         {
             Message = await State.ClearNotifications();
             ScheduleToastClear();
-            _unreadKeys.Clear();
-            _seenNotifications.Clear();
-            await ReloadNotificationsAsync(force: true);
         }
         finally
         {
@@ -2506,16 +2415,6 @@
         ServiceId.Discord => ("chat", "hw-gpu"),
         ServiceId.Web => ("globe", "hw-ram"),
         _ => ("settings", "hw-muted")
-    };
-
-    private static string EntryKey(NotificationEntry entry) =>
-        $"{entry.Id}|{entry.Version}|{entry.Timestamp.UtcTicks}|{entry.Source}|{entry.Message}";
-
-    private static string AlertIcon(NotificationLevel level) => level switch
-    {
-        NotificationLevel.Messages => "💬",
-        NotificationLevel.Warning => "⚠️",
-        _ => "🔔"
     };
 
     private static string DockActivityClass(bool online, DesktopActivity? activity) => !online
@@ -2835,9 +2734,8 @@
         _logsBusy = true;
         try
         {
-            string raw = await State.Journal(service, 50);
-            _activeServiceLogs = ParseServiceLogs(service, raw);
-            if (_activeServiceLogs.Count > 0 && (_latestServiceLog is null || (_activeServiceLogs[0].At ?? DateTimeOffset.MinValue) >= (_latestServiceLog.At ?? DateTimeOffset.MinValue)))
+            _activeServiceLogs = await State.StructuredJournal(service, 50);
+            if (_activeServiceLogs.Count > 0 && (_latestServiceLog is null || (_activeServiceLogs[0].Timestamp ?? DateTimeOffset.MinValue) >= (_latestServiceLog.Timestamp ?? DateTimeOffset.MinValue)))
                 _latestServiceLog = _activeServiceLogs[0];
         }
         finally
@@ -2853,18 +2751,9 @@
         _lastServiceLogFetch = DateTimeOffset.UtcNow;
         try
         {
-            Task<(ServiceId Service, string Text)>[] tasks =
-                [.. AllCoreServices.Select(async svc => (svc, await State.Journal(svc, 10)))];
-            var results = await Task.WhenAll(tasks);
-
-            ServiceLogLine? newest = null;
-            foreach ((ServiceId svc, string text) in results)
-            {
-                ServiceLogLine? first = ParseServiceLogs(svc, text).FirstOrDefault();
-                if (first is null) continue;
-                if (newest is null || (first.At ?? DateTimeOffset.MinValue) > (newest.At ?? DateTimeOffset.MinValue))
-                    newest = first;
-            }
+            IReadOnlyList<JournalEntry> merged = await State.StructuredJournal(null, 20);
+            JournalEntry? newest = merged.FirstOrDefault(entry => entry.Severity == JournalSeverity.Error)
+                ?? merged.FirstOrDefault();
             if (newest is not null)
             {
                 _latestServiceLog = newest;
@@ -2874,51 +2763,6 @@
         catch
         {
         }
-    }
-
-    private static IReadOnlyList<ServiceLogLine> ParseServiceLogs(ServiceId service, string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw) || raw.Equals("No journal entries", StringComparison.OrdinalIgnoreCase))
-            return [];
-
-        List<ServiceLogLine> lines = [];
-        foreach (string entry in raw.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (entry.StartsWith("Cortana is offline", StringComparison.OrdinalIgnoreCase)
-                || entry.StartsWith("Could not read", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            DateTimeOffset? at = null;
-            string timeText = "";
-            string body = entry;
-
-            int firstSpace = entry.IndexOf(' ');
-            if (firstSpace > 10 && DateTimeOffset.TryParse(entry[..firstSpace], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset parsed))
-            {
-                at = parsed;
-                timeText = parsed.ToLocalTime().ToString("HH:mm");
-                body = entry[(firstSpace + 1)..].TrimStart();
-            }
-
-            // Strip "<host> <process>[<pid>]: " prefix from systemd short-iso output
-            int colonSpace = body.IndexOf(": ", StringComparison.Ordinal);
-            if (colonSpace > 0 && colonSpace < 64 && (body[..colonSpace].Contains('[') || body[..colonSpace].Contains(' ')))
-                body = body[(colonSpace + 2)..].TrimStart();
-
-            if (body.StartsWith("info: ", StringComparison.OrdinalIgnoreCase))
-                body = body[6..].TrimStart();
-
-            bool isError = body.Contains("fail:", StringComparison.OrdinalIgnoreCase)
-                || body.Contains("error", StringComparison.OrdinalIgnoreCase)
-                || body.Contains("exception", StringComparison.OrdinalIgnoreCase)
-                || body.Contains("failed", StringComparison.OrdinalIgnoreCase);
-            bool isWarning = !isError && (body.Contains("warn:", StringComparison.OrdinalIgnoreCase)
-                || body.Contains("warning", StringComparison.OrdinalIgnoreCase)
-                || body.Contains("stopped", StringComparison.OrdinalIgnoreCase));
-
-            lines.Add(new ServiceLogLine(service, at, timeText, body, isError, isWarning));
-        }
-        return lines;
     }
 
     private static string FormatProcRam(int ramMb) => ramMb >= 1024

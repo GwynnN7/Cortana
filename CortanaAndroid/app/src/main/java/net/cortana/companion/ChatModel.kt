@@ -19,7 +19,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     var current by mutableStateOf<NativeChat?>(null)
         private set
-    var routes by mutableStateOf<Map<String, Boolean>>(emptyMap())
+    var routes by mutableStateOf<List<ChannelRoute>>(emptyList())
         private set
     var working by mutableStateOf(false)
         private set
@@ -42,7 +42,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         generation++
         inbox = emptyList()
         chats = emptyList()
-        routes = emptyMap()
+        routes = emptyList()
         current = null
         working = false
         openingNotice = false
@@ -64,7 +64,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val kernel = Kernel(config)
-                val entries = withContext(Dispatchers.IO) { kernel.inbox() }
+                val entries = withContext(Dispatchers.IO) {
+                    val routed = kernel.inbox(androidOnly = true)
+                    if (routed.isNotEmpty()) routed else kernel.inbox(androidOnly = false)
+                }
                 if (request != generation) return@launch
                 inbox = entries
                 val threads = withContext(Dispatchers.IO) {
@@ -91,6 +94,16 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun dismiss(id: String, version: String) = runCommand({ it.dismiss(id, version) }) {
         removeNotice(id, version)
+    }
+
+    fun markAllRead() = runCommand({ it.markAllRead() }) {
+        inbox = inbox.map { if (it.readAt == null) it.copy(readAt = it.timestamp) else it }
+        InboxUpdates.changed.tryEmit(Unit)
+    }
+
+    fun clearInbox() = runCommand({ it.clearInbox() }) {
+        inbox = emptyList()
+        InboxUpdates.changed.tryEmit(Unit)
     }
 
     fun openNotice(id: String, version: String) {
@@ -191,11 +204,11 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadRoutes() = runCommand(Kernel::routes) { routes = it }
+    fun loadRoutes() = runCommand(Kernel::notificationRoutes) { routes = it }
 
-    fun setRoute(key: String, value: Boolean, changed: () -> Unit) = runCommand({ kernel ->
-        kernel.route(key, value)
-        kernel.routes()
+    fun saveRoute(route: ChannelRoute, changed: () -> Unit) = runCommand({ kernel ->
+        kernel.saveRoute(route)
+        kernel.notificationRoutes()
     }) {
         routes = it
         changed()

@@ -12,7 +12,16 @@ public sealed record RaspberryRequest(RaspberryCommand Command, string Argument 
 
 public sealed record ServiceRequest(ServiceAction Action);
 
-public sealed record NotifyRequest(string Message, NotificationSource Source = NotificationSource.Kernel, NotificationLevel Level = NotificationLevel.Messages, NotificationChannel? Channel = null, string? Type = null);
+public sealed record NotifyRequest(
+	string Message,
+	NotificationSource Source = NotificationSource.Kernel,
+	NotificationLevel Level = NotificationLevel.Critical,
+	NotificationChannel? Channel = null,
+	string? Type = null,
+	NotificationCategory? Category = null,
+	string? Reason = null,
+	string? ContextRef = null,
+	DateTimeOffset? ExpiresAt = null);
 
 public sealed record WarningLevelRequest(NotificationLevel? Level);
 

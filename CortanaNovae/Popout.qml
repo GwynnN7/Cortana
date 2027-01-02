@@ -147,6 +147,101 @@ Item {
         text: Cortana.connectionState === "unconfigured" ? Tr.tr("Configure CortanaDesktop (CORTANA_API in your session environment).") : (Cortana.connectionError || Tr.tr("Cannot reach Cortana Kernel"))
     }
 
+    // Active notifications strip (up to 3 items with quick dismiss)
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: Cortana.online && Cortana.activeNotifications.length > 0
+        spacing: Tokens.spacing.extraSmall
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Tokens.spacing.small
+
+            StyledText {
+                Layout.fillWidth: true
+                text: Cortana.unreadNotifications > 0
+                    ? Tr.tr("Notifications (%1 unread)").arg(Cortana.unreadNotifications)
+                    : Tr.tr("Notifications")
+                color: Colours.palette.onSurfaceVariant
+                font: Tokens.font.label.medium
+            }
+
+            IconButton {
+                visible: Cortana.unreadNotifications > 0
+                type: IconButton.Text
+                icon: "done_all"
+                padding: Tokens.padding.extraSmall / 2
+                font: Tokens.font.icon.small
+                onClicked: Cortana.markAllNotificationsRead()
+            }
+        }
+
+        Repeater {
+            model: ScriptModel {
+                values: Cortana.activeNotifications.slice(0, 3)
+            }
+
+            StyledRect {
+                id: noticeRow
+
+                required property var modelData
+                readonly property string lvl: (modelData.level ?? "Info").toLowerCase()
+                readonly property color tint: lvl === "critical" ? Colours.palette.error : lvl === "warning" ? Colours.palette.tertiary : Colours.palette.primary
+
+                Layout.fillWidth: true
+                implicitHeight: noticeInner.implicitHeight + Tokens.padding.small * 2
+                radius: Tokens.rounding.large
+                color: Colours.tPalette.surfaceContainerHigh
+
+                RowLayout {
+                    id: noticeInner
+
+                    anchors.fill: parent
+                    anchors.margins: Tokens.padding.small
+                    spacing: Tokens.spacing.small
+
+                    MaterialIcon {
+                        text: noticeRow.lvl === "critical" || noticeRow.lvl === "warning" ? "warning" : "notifications"
+                        color: noticeRow.tint
+                        fontStyle: Tokens.font.icon.small
+                        fill: 1
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: noticeRow.modelData.message ?? ""
+                            color: Colours.palette.onSurface
+                            font: Tokens.font.label.medium
+                            elide: Text.ElideRight
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            visible: !!(noticeRow.modelData.reason || noticeRow.modelData.source)
+                            text: noticeRow.modelData.reason || noticeRow.modelData.source || ""
+                            color: Colours.palette.onSurfaceVariant
+                            font: Tokens.font.label.small
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    IconButton {
+                        visible: !!(noticeRow.modelData.id && noticeRow.modelData.version)
+                        type: IconButton.Text
+                        icon: "close"
+                        padding: Tokens.padding.extraSmall / 2
+                        font: Tokens.font.icon.small
+                        onClicked: Cortana.dismissNotification(noticeRow.modelData.id, noticeRow.modelData.version)
+                    }
+                }
+            }
+        }
+    }
+
     // Compact 2x2 sensors grid
     ColumnLayout {
         Layout.fillWidth: true

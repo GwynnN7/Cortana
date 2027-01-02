@@ -1,0 +1,188 @@
+@using CortanaLib.Contracts
+@using CortanaLib.Primitives
+@using CortanaWeb.Services
+@inject CortanaState State
+
+<Modal Open="@Open" Title="Notifications" OnClose="HandleClose">
+    <HeaderContent>
+        <div class="kiosk-seg" role="tablist" aria-label="Notification filter">
+            <button type="button" role="tab" aria-selected="@(Filter == InboxTab.Active)"
+                    class="kiosk-seg-btn @(Filter == InboxTab.Active ? "is-active" : "")"
+                    @onclick="() => SelectTab(InboxTab.Active)">Active</button>
+            <button type="button" role="tab" aria-selected="@(Filter == InboxTab.Alerts)"
+                    class="kiosk-seg-btn @(Filter == InboxTab.Alerts ? "is-active" : "")"
+                    @onclick="() => SelectTab(InboxTab.Alerts)">Alerts</button>
+            <button type="button" role="tab" aria-selected="@(Filter == InboxTab.Messages)"
+                    class="kiosk-seg-btn @(Filter == InboxTab.Messages ? "is-active" : "")"
+                    @onclick="() => SelectTab(InboxTab.Messages)">Messages</button>
+            <button type="button" role="tab" aria-selected="@(Filter == InboxTab.Activity)"
+                    class="kiosk-seg-btn @(Filter == InboxTab.Activity ? "is-active" : "")"
+                    @onclick="() => SelectTab(InboxTab.Activity)">Activity</button>
+        </div>
+    </HeaderContent>
+    <ChildContent>
+        @{
+            IReadOnlyList<NotificationEntry> items = VisibleItems;
+        }
+        @if (Filter == InboxTab.Activity && _loadingActivity && items.Count == 0)
+        {
+            <p class="section-hint">Loading activity…</p>
+        }
+        else if (items.Count == 0)
+        {
+            <p class="section-hint">@EmptyHint</p>
+        }
+        else
+        {
+            <ol class="kiosk-inbox">
+                @foreach (NotificationEntry entry in items)
+                {
+                    string key = NotificationPresentation.EntryKey(entry);
+                    bool unread = entry.IsUnread;
+                    bool resolved = entry.State == NotificationState.Resolved && Filter != InboxTab.Activity;
+                    string? deepLabel = DeepLinkLabel(entry);
+                    <li class="kiosk-inbox-item @NotificationPresentation.LogClass(entry) @(unread ? "is-unread" : "") @(resolved ? "is-resolved" : "")" @key="key">
+                        <div class="kiosk-inbox-content">
+                            <div class="kiosk-inbox-meta">
+                                <span class="kiosk-inbox-badges">
+                                    @if (unread)
+                                    {
+                                        <span class="kiosk-unread-dot" aria-label="Unread"></span>
+                                    }
+                                    <span class="log-source">@NotificationSettings.Label(entry.Source)</span>
+                                    @if (resolved)
+                                    {
+                                        <span class="kiosk-resolved-pill">Resolved</span>
+                                    }
+                                </span>
+                                <time>@entry.Timestamp.ToLocalTime().ToString("dd MMM HH:mm")</time>
+                            </div>
+                            <p class="kiosk-inbox-message">@entry.Message</p>
+                            @if (!string.IsNullOrWhiteSpace(entry.Reason))
+                            {
+                                <p class="kiosk-inbox-reason">@entry.Reason</p>
+                            }
+                            @if (deepLabel is not null)
+                            {
+                                <button type="button" class="kiosk-inbox-link" @onclick="() => FollowContextAsync(entry)">
+                                    @deepLabel →
+                                </button>
+                            }
+                        </div>
+                        @if (Filter != InboxTab.Activity && NotificationPresentation.CanDismiss(entry))
+                        {
+                            <button type="button" class="kiosk-inbox-dismiss"
+                                    disabled="@Busy"
+                                    title="Dismiss notification" aria-label="Dismiss notification"
+                                    @onclick="() => OnDismiss.InvokeAsync(entry)">×</button>
+                        }
+                    </li>
+                }
+            </ol>
+        }
+    </ChildContent>
+    <Footer>
+        @if (UnreadCount > 0)
+        {
+            <button type="button" class="btn btn-ghost" disabled="@Busy" @onclick="OnMarkAllRead">Mark read</button>
+        }
+        @if (Filter != InboxTab.Activity)
+        {
+            <button type="button" class="btn btn-off" disabled="@(Busy || Entries.Count == 0)" @onclick="OnClear">Clear inbox</button>
+        }
+        <button type="button" class="btn" @onclick="HandleClose">Done</button>
+    </Footer>
+</Modal>
+
+@code {
+    public enum InboxTab { Active, Alerts, Messages, Activity }
+
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public InboxTab Filter { get; set; } = InboxTab.Active;
+    [Parameter] public EventCallback<InboxTab> FilterChanged { get; set; }
+    [Parameter] public IReadOnlyList<NotificationEntry> Entries { get; set; } = [];
+    [Parameter] public int UnreadCount { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<NotificationEntry> OnDismiss { get; set; }
+    [Parameter] public EventCallback OnMarkAllRead { get; set; }
+    [Parameter] public EventCallback OnClear { get; set; }
+    [Parameter] public EventCallback<string> OnOpenSensor { get; set; }
+    [Parameter] public EventCallback<ServiceId> OnOpenService { get; set; }
+
+    private IReadOnlyList<NotificationEntry> _activity = [];
+    private bool _loadingActivity;
+    private bool _wasOpen;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Open && !_wasOpen && Filter == InboxTab.Activity)
+            await LoadActivityAsync();
+        _wasOpen = Open;
+    }
+
+    private IReadOnlyList<NotificationEntry> VisibleItems => Filter switch
+    {
+        InboxTab.Active => [.. Entries.Where(entry => entry.State == NotificationState.Active)],
+        InboxTab.Alerts => [.. Entries.Where(entry => entry.EffectiveCategory is NotificationCategory.Alert or NotificationCategory.System || entry.Level == NotificationLevel.Critical)],
+        InboxTab.Messages => [.. Entries.Where(entry => entry.EffectiveCategory is NotificationCategory.Message or NotificationCategory.Job)],
+        InboxTab.Activity => _activity,
+        _ => Entries
+    };
+
+    private string EmptyHint => Filter switch
+    {
+        InboxTab.Active => Entries.Count == 0 ? "No notifications in inbox." : "No active notifications.",
+        InboxTab.Alerts => "No alerts or system warnings.",
+        InboxTab.Messages => "No messages or job updates.",
+        InboxTab.Activity => "No recent activity yet.",
+        _ => "No notifications."
+    };
+
+    private async Task SelectTab(InboxTab tab)
+    {
+        Filter = tab;
+        await FilterChanged.InvokeAsync(tab);
+        if (tab == InboxTab.Activity) await LoadActivityAsync();
+    }
+
+    private async Task LoadActivityAsync()
+    {
+        if (_loadingActivity) return;
+        _loadingActivity = true;
+        try
+        {
+            _activity = await State.ActivityFeed(60);
+        }
+        finally
+        {
+            _loadingActivity = false;
+        }
+    }
+
+    private string? DeepLinkLabel(NotificationEntry entry)
+    {
+        if (NotificationPresentation.ParseContextRef(entry.ContextRef) is not var (kind, target)) return null;
+        return kind switch
+        {
+            "sensor" when State.Sensor(target) is { } sensor => $"View {sensor.Name} history",
+            "service" when Enum.TryParse(target, true, out ServiceId svc) => $"Inspect {svc}",
+            _ => null
+        };
+    }
+
+    private async Task FollowContextAsync(NotificationEntry entry)
+    {
+        if (NotificationPresentation.ParseContextRef(entry.ContextRef) is not var (kind, target)) return;
+        if (kind == "sensor")
+        {
+            await OnOpenSensor.InvokeAsync(target);
+        }
+        else if (kind == "service" && Enum.TryParse(target, true, out ServiceId svc))
+        {
+            await OnOpenService.InvokeAsync(svc);
+        }
+    }
+
+    private Task HandleClose() => OnClose.InvokeAsync();
+}

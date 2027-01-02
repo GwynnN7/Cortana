@@ -12,8 +12,10 @@ StyledRect {
     id: root
 
     readonly property color accent: {
-        if (Cortana.warningActive || Cortana.serviceFailed)
+        if (Cortana.warningActive || Cortana.hasCriticalUnread || Cortana.serviceFailed)
             return Colours.palette.error;
+        if (Cortana.unreadNotifications > 0)
+            return Colours.palette.tertiary;
         if (Cortana.online && Cortana.serviceActive)
             return Colours.palette.primary;
         if (Cortana.online || Cortana.serviceActive)
@@ -46,7 +48,7 @@ StyledRect {
         fontStyle: Tokens.font.icon.small
 
         SequentialAnimation on opacity {
-            running: Cortana.warningActive && root.visible && PowerSaving.animations
+            running: (Cortana.warningActive || Cortana.hasCriticalUnread) && root.visible && PowerSaving.animations
             alwaysRunToEnd: true
             loops: Animation.Infinite
 
@@ -63,6 +65,17 @@ StyledRect {
                 easing: Tokens.anim.standardDecel
             }
         }
+    }
+
+    Rectangle {
+        visible: Cortana.unreadNotifications > 0 && !Cortana.warningActive && !Cortana.hasCriticalUnread
+        width: 7
+        height: 7
+        radius: 4
+        color: Colours.palette.tertiary
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 2
     }
 
     StateLayer {

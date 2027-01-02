@@ -57,7 +57,8 @@ public sealed class AutomationEffects(
 				notifications.Raise(NotificationSource.Automation,
 					result.IsOk ? $"{name}: {result.Value}" : $"Could not switch {name}",
 					result.IsOk ? NotificationLevel.Info : NotificationLevel.Warning,
-					result.IsOk ? reason : result.Error, type: $"device:{device}");
+					result.IsOk ? reason : result.Error, type: $"device:{device}",
+					category: result.IsOk ? NotificationCategory.Activity : NotificationCategory.System);
 			}
 			catch (Exception ex) { CortanaLib.Runtime.Log.Error("Automation", ex.Message); }
 			finally { _switching.TryRemove(device, out _); }
@@ -84,7 +85,8 @@ public sealed class AutomationEffects(
 			notifications.Raise(NotificationSource.Automation,
 				result.IsOk ? $"{bindName}: {result.Value}" : $"{bindName}: {BindRules.DescribeAction(action)} failed",
 				result.IsOk ? NotificationLevel.Info : NotificationLevel.Warning,
-				result.IsOk ? reason : result.Error, type: $"bind:{bindName}");
+				result.IsOk ? reason : result.Error, type: $"bind:{bindName}",
+				category: result.IsOk ? NotificationCategory.Activity : NotificationCategory.System);
 		}
 		catch (Exception ex) { CortanaLib.Runtime.Log.Error("Automation", ex.Message); }
 	}
@@ -105,7 +107,8 @@ public sealed class AutomationEffects(
 		_ = devices.Value.CommandComputer(ComputerCommand.Notify, message, CommandOrigin.Automation);
 
 	public void Notify(NotificationSource source, string message, string type, NotificationLevel level = NotificationLevel.Info, string? reason = null) =>
-		notifications.Raise(source, message, level, reason, type);
+		notifications.Raise(source, message, level, reason, type,
+			category: level >= NotificationLevel.Warning ? NotificationCategory.System : NotificationCategory.Activity);
 
 	public void Publish(IDomainEvent domainEvent) => bus.Publish(domainEvent);
 }

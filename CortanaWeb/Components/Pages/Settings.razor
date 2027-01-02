@@ -143,36 +143,83 @@ else if (_tab == "notifications")
 {
     <section class="section">
         <header class="section-head">
-            <h2>Where to send notifications</h2>
+            <h2>Channel routing</h2>
         </header>
 
-        @foreach ((SettingKey setting, string title) in Destinations)
+        @if (_routes.Count == 0)
         {
-            <div class="toggle-row">
-                <div>
-                    <strong>@title</strong>
-                </div>
-                <button class="switch @(State.SettingEnabled(setting) ? "switch-on" : "")" role="switch"
-                        aria-checked="@Aria(setting)" aria-label="@title"
-                        disabled="@Busy" @onclick="() => Toggle(setting)"><span class="knob"></span></button>
+            <p class="section-hint">Loading routing rules…</p>
+        }
+        else
+        {
+            <div class="routing-grid">
+                @foreach (ChannelRouteRule rule in _routes)
+                {
+                    <article class="card routing-card @(rule.Enabled ? "" : "is-off")" @key="rule.Channel">
+                        <div class="toggle-row">
+                            <strong>@NotificationSettings.ChannelLabel(rule.Channel)</strong>
+                            <button type="button" class="switch @(rule.Enabled ? "switch-on" : "")" role="switch"
+                                    aria-checked="@(rule.Enabled ? "true" : "false")" aria-label="@NotificationSettings.ChannelLabel(rule.Channel)"
+                                    disabled="@Busy" @onclick="() => SaveRoute(rule with { Enabled = !rule.Enabled })">
+                                <span class="knob"></span>
+                            </button>
+                        </div>
+
+                        @if (rule.Enabled)
+                        {
+                            <label class="routing-level">
+                                <span>Minimum severity</span>
+                                <select value="@rule.MinLevel" disabled="@Busy"
+                                        @onchange="args => UpdateRouteLevel(rule, args)">
+                                    @foreach (NotificationLevel level in Enum.GetValues<NotificationLevel>())
+                                    {
+                                        <option value="@level">@level</option>
+                                    }
+                                </select>
+                            </label>
+
+                            <div class="routing-cats">
+                                @foreach (NotificationCategory category in Enum.GetValues<NotificationCategory>())
+                                {
+                                    bool active = rule.Categories.Contains(category);
+                                    <label class="routing-chip @(active ? "is-active" : "")">
+                                        <input type="checkbox" checked="@active" disabled="@Busy"
+                                               @onchange="args => ToggleRouteCategory(rule, category, args.Value is true)"/>
+                                        <span>@category</span>
+                                    </label>
+                                }
+                            </div>
+
+                            <div class="routing-context">
+                                <label>
+                                    <input type="checkbox" checked="@rule.RespectSleep" disabled="@Busy"
+                                           @onchange="args => SaveRoute(rule with { RespectSleep = args.Value is true })"/>
+                                    Quiet during Sleep
+                                </label>
+                                @if (rule.Channel == NotificationChannel.Desktop)
+                                {
+                                    <label>
+                                        <input type="checkbox" checked="@rule.RespectDesktopDnd" disabled="@Busy"
+                                               @onchange="args => SaveRoute(rule with { RespectDesktopDnd = args.Value is true })"/>
+                                        Hold during fullscreen / gaming
+                                    </label>
+                                }
+                                @if (rule.Channel == NotificationChannel.Android)
+                                {
+                                    <label>
+                                        <input type="checkbox" checked="@rule.QuietWhenAtDesk" disabled="@Busy"
+                                               @onchange="args => SaveRoute(rule with { QuietWhenAtDesk = args.Value is true })"/>
+                                        Quiet when at desk
+                                    </label>
+                                }
+                            </div>
+                        }
+                    </article>
+                }
             </div>
         }
     </section>
 
-    <section class="section">
-        <details>
-            <summary>Event sources</summary>
-            <div class="source-grid">
-                @foreach (var (source, key) in NotificationSettings.Sources)
-                {
-                    <label>
-                        <input type="checkbox" checked="@State.SettingEnabled(key)" disabled="@Busy"
-                               @onchange="() => Toggle(key)"/> @NotificationSettings.Label(source)
-                    </label>
-                }
-            </div>
-        </details>
-    </section>
     @if (State.SettingValue(SettingKey.HardwareOfflineLevel) != "-")
     {
         <section class="section">
@@ -189,14 +236,6 @@ else if (_tab == "notifications")
 @code {
     private static readonly (string Key, string Label)[] Tabs =
         [("automation", "Automation"), ("ai", "AI"), ("history", "History"), ("computer", "Computer"), ("notifications", "Notifications")];
-
-    private static readonly (SettingKey Setting, string Title)[] Destinations =
-    [
-        (SettingKey.NotifyWeb, "Browser"),
-        (SettingKey.NotifyAndroid, "Android"),
-        (SettingKey.NotifyTelegram, "Telegram"),
-        (SettingKey.NotifyDiscord, "Discord")
-    ];
 
     private string SwitchClass => State.Automation.Status switch
     {
@@ -216,10 +255,34 @@ else if (_tab == "notifications")
 
     private string _tab = "automation";
     private IDisposable? _subscription;
+    private IReadOnlyList<ChannelRouteRule> _routes = [];
 
-    protected override void OnInitialized() => _subscription = State.Subscribe(() => InvokeAsync(StateHasChanged));
+    protected override async Task OnInitializedAsync()
+    {
+        _subscription = State.Subscribe(() => InvokeAsync(StateHasChanged));
+        _routes = await State.NotificationRouting();
+    }
 
     public void Dispose() => _subscription?.Dispose();
+
+    private async Task SaveRoute(ChannelRouteRule rule)
+    {
+        await Run(() => State.SaveNotificationRoute(rule));
+        _routes = await State.NotificationRouting();
+    }
+
+    private Task UpdateRouteLevel(ChannelRouteRule rule, ChangeEventArgs args) =>
+        Enum.TryParse(args.Value?.ToString(), out NotificationLevel level)
+            ? SaveRoute(rule with { MinLevel = level })
+            : Task.CompletedTask;
+
+    private Task ToggleRouteCategory(ChannelRouteRule rule, NotificationCategory category, bool included)
+    {
+        List<NotificationCategory> next = [.. rule.Categories];
+        if (included) { if (!next.Contains(category)) next.Add(category); }
+        else next.Remove(category);
+        return SaveRoute(rule with { Categories = next });
+    }
 
     private void Report(string result) => Message = result;
 
@@ -239,7 +302,7 @@ else if (_tab == "notifications")
             <select value="@State.SettingValue(setting)" disabled="@Busy" @onchange="args => SetAlertLevel(setting, args)">
                 @foreach (NotificationLevel level in Enum.GetValues<NotificationLevel>())
                 {
-                    <option value="@level">@(level == NotificationLevel.Messages ? "Message" : level.ToString())</option>
+                    <option value="@level">@level</option>
                 }
             </select>
         </label>;

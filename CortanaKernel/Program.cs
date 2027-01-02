@@ -69,6 +69,8 @@ builder.Services.AddSingleton<VolitionStore>();
 builder.Services.AddSingleton<VolitionService>();
 builder.Services.AddSingleton<NotificationLog>();
 builder.Services.AddSingleton<INotificationRepository, JsonNotificationRepository>();
+builder.Services.AddSingleton<INotificationRoutingRepository, JsonNotificationRoutingRepository>();
+builder.Services.AddSingleton<NotificationRoutingStore>();
 builder.Services.AddSingleton<SettingsStore>();
 builder.Services.AddSingleton<AiSettingsStore>();
 builder.Services.AddSingleton<DayNightClock>();
@@ -98,6 +100,8 @@ builder.Services.AddSingleton<ModelCatalogue>();
 builder.Services.AddSingleton<AiPromptStore>();
 builder.Services.AddSingleton<IDecisionClient, GeminiDecisionClient>();
 builder.Services.AddSingleton<IAiProvider, GeminiProvider>();
+builder.Services.AddSingleton<StatusLineService>();
+builder.Services.AddSingleton(provider => new Lazy<StatusLineService>(provider.GetRequiredService<StatusLineService>));
 builder.Services.AddSingleton<PushService>();
 builder.Services.AddSingleton(provider => new Lazy<PushService>(provider.GetRequiredService<PushService>));
 builder.Services.AddSingleton(provider => new Lazy<SnapshotService>(provider.GetRequiredService<SnapshotService>));
@@ -116,6 +120,7 @@ builder.Services.AddSingleton<IAutomationWorld, AutomationWorld>();
 builder.Services.AddSingleton<IAutomationEffects, AutomationEffects>();
 builder.Services.AddSingleton(provider => new Lazy<DeviceService>(provider.GetRequiredService<DeviceService>));
 builder.Services.AddSingleton<NotificationService>();
+builder.Services.AddSingleton(provider => new Lazy<NotificationService>(provider.GetRequiredService<NotificationService>));
 builder.Services.AddSingleton<DeviceService>();
 builder.Services.AddSingleton<SensorService>();
 builder.Services.AddSingleton<SettingsService>();
@@ -125,6 +130,9 @@ builder.Services.AddSingleton<CapabilityRegistry>();
 builder.Services.AddSingleton<AiService>();
 
 builder.Services.AddSingleton<INotificationSink, WebPushSink>();
+builder.Services.AddSingleton<INotificationSink, DesktopNotificationSink>();
+builder.Services.AddSingleton<INotificationSink>(provider =>
+	new StreamNotificationSink(NotificationChannel.Kiosk, provider.GetRequiredService<StateBroadcaster>()));
 builder.Services.AddSingleton<INotificationSink>(provider =>
 	new StreamNotificationSink(NotificationChannel.Android, provider.GetRequiredService<StateBroadcaster>()));
 builder.Services.AddSingleton<INotificationSink>(provider =>
@@ -139,6 +147,7 @@ builder.Services.AddSingleton<IntegrationHealth>();
 builder.Services.AddSingleton<ScheduleService>();
 builder.Services.AddSingleton<MetricsService>();
 builder.Services.AddSingleton<HistoryService>();
+builder.Services.AddHostedService<ServiceHealthMonitor>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<KernelModules>());
 
 WebApplication app = builder.Build();

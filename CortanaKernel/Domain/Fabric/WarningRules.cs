@@ -58,7 +58,7 @@ public sealed class WarningStore(IWarningRepository repository)
 	{
 		if (string.IsNullOrWhiteSpace(warning.Id)) return Result.Fail<Warning>("A warning needs an id");
 		if (warning.Triggers is not { Count: > 0 }) return Result.Fail<Warning>("A warning needs at least one trigger");
-		if (!Enum.IsDefined(warning.Level)) return Result.Fail<Warning>("Choose Info, Warning, or Alert");
+		if (!Enum.IsDefined(warning.Level)) return Result.Fail<Warning>("Choose Info, Warning, or Critical");
 
 		ScheduleAction? onFire = null;
 		if (warning.OnFire is { } rawFire)
@@ -87,7 +87,7 @@ public sealed class WarningStore(IWarningRepository repository)
 
 	public Result<Warning> SetLevel(string id, NotificationLevel level)
 	{
-		if (!Enum.IsDefined(level)) return Result.Fail<Warning>("Choose Info, Warning, or Alert");
+		if (!Enum.IsDefined(level)) return Result.Fail<Warning>("Choose Info, Warning, or Critical");
 
 		lock (_gate)
 		{

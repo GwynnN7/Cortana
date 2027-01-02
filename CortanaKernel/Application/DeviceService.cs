@@ -311,7 +311,7 @@ public sealed class DeviceService(
 	private Result<string> ReportPulseFailure(VirtualDevice device, Result<string> failure, bool report)
 	{
 		if (report) notifications.Raise(NotificationSource.Devices, $"{device.Name}: Pulse failed", NotificationLevel.Warning,
-			failure.Error, type: $"pulse:{device.Id}");
+			failure.Error, type: $"pulse:{device.Id}", category: NotificationCategory.System);
 		return failure;
 	}
 
@@ -438,7 +438,8 @@ public sealed class DeviceService(
 			notifications.Raise(NotificationSource.Devices,
 				result.IsOk ? $"{chain[0].Name}: {result.Value}" : $"Could not turn {chain[0].Name} off",
 				failures.Count == 0 ? NotificationLevel.Info : NotificationLevel.Warning,
-				failures.Count == 0 ? null : string.Join(". ", failures), type: $"device-off:{chain[0].Id}");
+				failures.Count == 0 ? null : string.Join(". ", failures), type: $"device-off:{chain[0].Id}",
+				category: failures.Count == 0 ? NotificationCategory.Activity : NotificationCategory.System);
 		}
 		catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
 		catch (Exception ex)

@@ -130,6 +130,22 @@ async Task OnCallback(CallbackQuery query)
 	if (query.Message?.Chat.Id != TelegramSession.HomeId) return;
 
 	string command = query.Data ?? "";
+	if (command.StartsWith("notif-dismiss:", StringComparison.Ordinal))
+	{
+		string[] parts = command.Split(':');
+		if (parts.Length == 3)
+		{
+			Result<string> result = await TelegramSession.Cortana.DismissNotification(parts[1], parts[2]);
+			TelegramSession.Ack(query, result.IsOk ? "Dismissed" : result.Error);
+			if (result.IsOk && query.Message is { } msg)
+			{
+				try { await bot.EditMessageReplyMarkup(msg.Chat.Id, msg.MessageId, replyMarkup: null); }
+				catch { }
+			}
+		}
+		return;
+	}
+
 	string tag = command.Split('-')[0];
 
 	if (!menus.TryGetValue(tag, out Menu? menu)) return;
@@ -142,12 +158,22 @@ async Task OnCallback(CallbackQuery query)
 
 async Task FollowNotifications(CancellationToken token)
 {
+	DateTimeOffset? lastReceived = null;
 	while (!token.IsCancellationRequested)
 	{
 		try
 		{
-			await foreach (NotificationEnvelope envelope in TelegramSession.Cortana.NotificationStream(NotificationChannel.Telegram, token))
-				await TelegramSession.Post(envelope.Notification.Message, TelegramSession.Topics.Log, silent: true);
+			await foreach (NotificationEnvelope envelope in TelegramSession.Cortana.NotificationStream(NotificationChannel.Telegram, lastReceived, token))
+			{
+				NotificationEntry entry = envelope.Notification;
+				lastReceived = entry.Timestamp;
+				string text = FormatNotification(entry);
+				InlineKeyboardMarkup? markup = entry is { Id: not null, Version: not null }
+					? new InlineKeyboardMarkup().AddButton("Dismiss", $"notif-dismiss:{entry.Id}:{entry.Version}")
+					: null;
+				bool silent = envelope.Silent || entry.Level == NotificationLevel.Info;
+				await TelegramSession.Post(text, TelegramSession.Topics.Log, ParseMode.Html, markup, silent: silent);
+			}
 		}
 		catch (OperationCanceledException)
 		{
@@ -159,6 +185,23 @@ async Task FollowNotifications(CancellationToken token)
 			await Task.Delay(TimeSpan.FromSeconds(5), token);
 		}
 	}
+}
+
+static string FormatNotification(NotificationEntry entry)
+{
+	string icon = entry switch
+	{
+		{ Level: NotificationLevel.Critical } => "🚨",
+		{ Level: NotificationLevel.Warning } => "⚠️",
+		{ EffectiveCategory: NotificationCategory.Job } => "⚡",
+		{ EffectiveCategory: NotificationCategory.Message } => "💬",
+		_ => "🔔"
+	};
+	string source = System.Net.WebUtility.HtmlEncode(NotificationSettings.Label(entry.Source));
+	string message = System.Net.WebUtility.HtmlEncode(entry.Message);
+	if (string.IsNullOrWhiteSpace(entry.Reason)) return $"{icon} <b>{source}</b>\n{message}";
+	string reason = System.Net.WebUtility.HtmlEncode(entry.Reason);
+	return $"{icon} <b>{source}</b>\n{message}\n<i>{reason}</i>";
 }
 
 async Task FollowState(CancellationToken token)

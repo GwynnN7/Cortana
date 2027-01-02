@@ -28,6 +28,15 @@ public sealed class CortanaState : BackgroundService
 
 	public DateTimeOffset? LastUpdate { get; private set; }
 
+	public IReadOnlyList<NotificationEntry> CachedNotifications { get; private set; } = [];
+
+	public int UnreadCount => Snapshot?.UnreadNotifications ?? CachedNotifications.Count(entry => entry.IsUnread);
+
+	public string? ActiveWarning => Snapshot?.ActiveWarning;
+
+	private string? _cachedInboxVersion;
+	private int _inboxFetchId;
+
 	// ---------- projections ----------
 
 	public DeviceView? Device(string device) => Snapshot?.Devices.FirstOrDefault(view => view.Device == device);
@@ -90,16 +99,67 @@ public sealed class CortanaState : BackgroundService
 
 	public Task<string> Journal(ServiceId service, int lines) => Text(_client.Journal(service, lines));
 
-	public Task<string> Notify(NotificationChannel? channel, string message) =>
-		Text(_client.Notify(new NotifyRequest(message, NotificationSource.Kernel, NotificationLevel.Messages, channel)));
+	public async Task<IReadOnlyList<JournalEntry>> StructuredJournal(ServiceId? service = null, int lines = 50) =>
+		(await _client.StructuredJournal(service, lines)).Match(list => list.Entries, _ => []);
 
-	public async Task<IReadOnlyList<NotificationEntry>> Notifications(int limit = 200) =>
-		(await _client.Notifications(limit)).Match(list => list.Entries, _ => []);
+	public Task<string> Notify(NotificationChannel? channel, string message, NotificationLevel level = NotificationLevel.Warning, NotificationCategory category = NotificationCategory.Message) =>
+		Text(_client.Notify(new NotifyRequest(message, NotificationSource.Kernel, level, channel, Category: category)));
 
-	public Task<string> DismissNotification(string id, string version) =>
-		Text(_client.DismissNotification(id, version));
+	public async Task<IReadOnlyList<NotificationEntry>> Notifications(int limit = 200, NotificationChannel? channel = null) =>
+		(await _client.Notifications(limit, channel)).Match(list => list.Entries, _ => []);
 
-	public Task<string> ClearNotifications() => Text(_client.ClearNotifications());
+	public async Task<IReadOnlyList<NotificationEntry>> ActivityFeed(int limit = 100) =>
+		(await _client.ActivityFeed(limit)).Match(list => list.Entries, _ => []);
+
+	public async Task<string> MarkNotificationRead(string id, string version)
+	{
+		string text = await Text(_client.MarkNotificationRead(id, version));
+		await RefreshInboxCacheAsync(force: true);
+		return text;
+	}
+
+	public async Task<string> MarkAllNotificationsRead()
+	{
+		string text = await Text(_client.MarkAllNotificationsRead());
+		await RefreshInboxCacheAsync(force: true);
+		return text;
+	}
+
+	public Task<Result<ConversationResponse>> OpenNotificationChat(string id, string version) =>
+		_client.OpenNotificationChat(id, version);
+
+	public async Task<IReadOnlyList<ChannelRouteRule>> NotificationRouting() =>
+		(await _client.NotificationRouting()).Match(list => list.Channels, _ => []);
+
+	public Task<string> SaveNotificationRoute(ChannelRouteRule rule) => Act(() => _client.SaveNotificationRoute(rule));
+
+	public async Task<string> DismissNotification(string id, string version)
+	{
+		string text = await Text(_client.DismissNotification(id, version));
+		await RefreshInboxCacheAsync(force: true);
+		return text;
+	}
+
+	public async Task<string> ClearNotifications()
+	{
+		string text = await Text(_client.ClearNotifications());
+		await RefreshInboxCacheAsync(force: true);
+		return text;
+	}
+
+	public async Task RefreshInboxCacheAsync(bool force = false)
+	{
+		string? version = Snapshot?.InboxVersion;
+		if (!force && version is not null && version == _cachedInboxVersion) return;
+
+		int request = Interlocked.Increment(ref _inboxFetchId);
+		IReadOnlyList<NotificationEntry> entries = await Notifications(200);
+		if (request != _inboxFetchId) return;
+
+		CachedNotifications = entries;
+		_cachedInboxVersion = Snapshot?.InboxVersion;
+		Notify();
+	}
 
 	public async Task<IReadOnlyList<SourceView>> Sources() =>
 		(await _client.Sources()).Match(list => list.Sources, _ => []);
@@ -148,6 +208,9 @@ public sealed class CortanaState : BackgroundService
 
 	public bool FeatureOn(string plugin) =>
 		(Snapshot?.Plugins ?? []).FirstOrDefault(view => view.Id == plugin)?.Active ?? true;
+
+	public bool ChannelEnabled(NotificationChannel channel) =>
+		(Snapshot?.NotificationRoutes ?? []).FirstOrDefault(route => route.Channel == channel)?.Enabled ?? false;
 
 	public Task<Result<IReadOnlyList<ModuleStatus>>> Modules() => _client.Modules();
 
@@ -319,10 +382,13 @@ public sealed class CortanaState : BackgroundService
 
 	private void Apply(CortanaSnapshot snapshot)
 	{
+		bool inboxChanged = _cachedInboxVersion is null
+			|| (snapshot.InboxVersion is not null && snapshot.InboxVersion != _cachedInboxVersion);
 		Snapshot = snapshot;
 		Online = true;
 		LastUpdate = DateTimeOffset.Now;
 		Notify();
+		if (inboxChanged) _ = RefreshInboxCacheAsync();
 	}
 
 	private void Notify()

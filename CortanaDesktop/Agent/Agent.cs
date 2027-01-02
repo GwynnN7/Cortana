@@ -89,7 +89,6 @@ internal static class Agent
 			}
 			DesktopTray.NotifyConnectionChanged();
 			Log.Write("Agent", $"Connected to the Kernel at {endpoint}");
-			_ = DesktopOs.Execute(ComputerCommand.Notify, "Cortana connected");
 			Activity.Resend(Report);
 			return true;
 		}
@@ -118,7 +117,6 @@ internal static class Agent
 		finally
 		{
 			Disconnect(peer);
-			_ = DesktopOs.Execute(ComputerCommand.Notify, "Cortana disconnected");
 		}
 	}
 

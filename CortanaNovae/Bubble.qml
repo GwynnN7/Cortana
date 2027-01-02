@@ -18,8 +18,10 @@ Item {
     readonly property real detailWidth: detail.implicitWidth
 
     readonly property color accent: {
-        if (Cortana.warningActive || Cortana.serviceFailed)
+        if (Cortana.warningActive || Cortana.hasCriticalUnread || Cortana.serviceFailed)
             return Colours.palette.error;
+        if (Cortana.unreadNotifications > 0)
+            return Colours.palette.tertiary;
         if (Cortana.online && Cortana.serviceActive)
             return Colours.palette.primary;
         if (Cortana.online || Cortana.serviceActive)
@@ -31,8 +33,12 @@ Item {
     readonly property real textProg: Math.max(0, Math.min(1, (root.expandProg - 0.4) / 0.6))
 
     readonly property string headline: {
+        if (Cortana.activeWarning)
+            return Cortana.activeWarning;
         if (Cortana.warningActive)
             return Tr.tr("Cortana warning");
+        if (Cortana.unreadNotifications > 0 && Cortana.topNotification?.message)
+            return Cortana.topNotification.message;
         if (Cortana.primarySensorSummary)
             return Cortana.primarySensorSummary;
         return Tr.tr("Cortana");

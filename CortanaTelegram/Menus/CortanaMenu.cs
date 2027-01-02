@@ -202,7 +202,7 @@ public sealed class CortanaMenu : Menu
 
 			case "broadcast":
 				await Finish(message, pending, await TelegramSession.Text(TelegramSession.Cortana.Notify(
-					new NotifyRequest(message.Text, NotificationSource.Kernel, NotificationLevel.Messages, NotificationChannel.Discord))));
+					new NotifyRequest(message.Text, NotificationSource.Kernel, NotificationLevel.Warning, null, Category: NotificationCategory.Message))));
 				return;
 		}
 	}

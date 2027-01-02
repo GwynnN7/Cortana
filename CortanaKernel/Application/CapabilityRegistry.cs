@@ -322,19 +322,21 @@ public sealed class CapabilityRegistry
 				new AiToolParameter("id", "Notification ID from GetNotificationInbox", AiParameterType.String, true),
 				new AiToolParameter("version", "Notification version from GetNotificationInbox", AiParameterType.String, true)),
 
-			Action("SendNotification", "Send a message through the dashboard, Android, Telegram or Discord.",
+			Action("SendNotification", "Send a message through Kiosk, Desktop, Android, WebPush, Telegram or Discord.",
 				(arguments, _, _) =>
 				{
 					NotificationChannel? channel = arguments.TryEnum("channel", out NotificationChannel parsed) ? parsed : null;
-					NotificationLevel level = arguments.TryEnum("level", out NotificationLevel importance) ? importance : NotificationLevel.Messages;
+					NotificationLevel level = arguments.TryEnum("level", out NotificationLevel importance) ? importance : NotificationLevel.Warning;
+					NotificationCategory category = arguments.TryEnum("category", out NotificationCategory cat) ? cat : NotificationCategory.Message;
 					return Task.FromResult(notifications
-						.Send(new NotifyRequest(arguments.Text("message"), NotificationSource.Ai, level, channel, arguments.Text("type")))
+						.Send(new NotifyRequest(arguments.Text("message"), NotificationSource.Ai, level, channel, arguments.Text("type"), Category: category))
 						.Match(result => result, error => error));
 				},
 				new AiToolParameter("message", "What to say", AiParameterType.String, true),
-				new AiToolParameter("channel", "Web, Android, Telegram or Discord. Leave empty to use the configured channels", AiParameterType.String, false),
+				new AiToolParameter("channel", "Kiosk, Desktop, Android, WebPush, Telegram or Discord. Leave empty to use all configured channels", AiParameterType.String, false),
 				new AiToolParameter("type", "Stable label for one topic. Reuse it to replace a prior update about that topic", AiParameterType.String, false),
-				new AiToolParameter("level", "Messages by default, Warning for a quiet warning, Info for a quiet update", AiParameterType.String, false)),
+				new AiToolParameter("level", "Warning by default, Critical for an urgent alert, Info for a quiet update", AiParameterType.String, false),
+				new AiToolParameter("category", "Message by default, or Alert, System, Job, Activity", AiParameterType.String, false)),
 
 			// ---------- management ----------
 			Management("ChangeSetting", "Change one automation setting. On/Off settings accept On, Off or Toggle; the others take a number.",

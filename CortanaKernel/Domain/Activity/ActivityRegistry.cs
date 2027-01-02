@@ -38,4 +38,7 @@ public static class ActivityRules
 {
 	public static bool DoNotDisturb(DesktopActivity? activity) =>
 		activity is { Fullscreen: true, Category: ActivityCategory.Gaming or ActivityCategory.Media };
+
+	public static bool AtDesk(bool connected, DesktopActivity? activity) =>
+		connected && activity is { Locked: false } && (activity.Gaming || activity.IdleSeconds == 0);
 }

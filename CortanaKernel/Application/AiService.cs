@@ -449,7 +449,7 @@ public sealed class AiService(
 		catch (Exception ex)
 		{
 			Log.Error("Ai", $"{call.Name} failed: {ex.Message}");
-			notifications.Raise(NotificationSource.Ai, $"The tool {call.Name} failed: {ex.Message}", NotificationLevel.Warning, type: $"tool-error:{call.Name}");
+			notifications.Raise(NotificationSource.Ai, $"The tool {call.Name} failed: {ex.Message}", NotificationLevel.Warning, type: $"tool-error:{call.Name}", category: NotificationCategory.System);
 			return $"'{call.Name}' failed: {ex.Message}";
 		}
 	}

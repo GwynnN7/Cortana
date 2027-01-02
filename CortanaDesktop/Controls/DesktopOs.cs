@@ -96,7 +96,7 @@ internal static class DesktopOs
 		Run(OnWindows ? "shutdown /r /f /t 0" : "sudo efibootmgr --bootnext 0000 && systemctl reboot");
 
 	/// Sends a desktop notification directly via notify-send on Linux or msg on Windows.
-	public static async Task<bool> SendNotification(string title, string text)
+	public static async Task<bool> SendNotification(string title, string text, string urgency = "normal")
 	{
 		if (OnWindows)
 		{
@@ -111,6 +111,12 @@ internal static class DesktopOs
 			if (File.Exists(fallback)) icon = fallback;
 		}
 
+		string level = urgency.ToLowerInvariant() switch
+		{
+			"low" or "normal" or "critical" => urgency.ToLowerInvariant(),
+			_ => "normal"
+		};
+
 		var start = new ProcessStartInfo("notify-send")
 		{
 			UseShellExecute = false,
@@ -122,7 +128,7 @@ internal static class DesktopOs
 			start.ArgumentList.Add(icon);
 		}
 		start.ArgumentList.Add("-u");
-		start.ArgumentList.Add("low");
+		start.ArgumentList.Add(level);
 		start.ArgumentList.Add("-a");
 		start.ArgumentList.Add("cortana");
 		start.ArgumentList.Add(title);
@@ -141,8 +147,34 @@ internal static class DesktopOs
 		}
 	}
 
-	private static async Task<string> Notify(string text) =>
-		await SendNotification("Cortana", text) ? "(no output)" : "Could not send desktop notification";
+	private static async Task<string> Notify(string argument)
+	{
+		string title = "Cortana";
+		string body = argument;
+		string urgency = "normal";
+
+		if (argument.StartsWith('{'))
+		{
+			try
+			{
+				using JsonDocument doc = JsonDocument.Parse(argument);
+				JsonElement root = doc.RootElement;
+				if (root.TryGetProperty("body", out JsonElement bodyProp) && bodyProp.ValueKind == JsonValueKind.String)
+				{
+					body = bodyProp.GetString() ?? argument;
+					if (root.TryGetProperty("title", out JsonElement titleProp) && titleProp.ValueKind == JsonValueKind.String
+						&& !string.IsNullOrWhiteSpace(titleProp.GetString()))
+						title = titleProp.GetString()!;
+					if (root.TryGetProperty("urgency", out JsonElement urgencyProp) && urgencyProp.ValueKind == JsonValueKind.String
+						&& !string.IsNullOrWhiteSpace(urgencyProp.GetString()))
+						urgency = urgencyProp.GetString()!;
+				}
+			}
+			catch (JsonException) { }
+		}
+
+		return await SendNotification(title, body, urgency) ? "(no output)" : "Could not send desktop notification";
+	}
 
 	private static async Task<string> Launch(string application)
 	{

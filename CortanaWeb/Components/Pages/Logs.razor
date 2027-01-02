@@ -9,122 +9,290 @@
 <h1>Logs</h1>
 <Toast @bind-Message="_message"/>
 
-<section class="section">
-    <header class="section-head">
-        <h2>Notifications</h2>
-        <div class="log-controls">
-            <select aria-label="Notification source" @bind="_filter">
-                <option value="">All sources</option>
-                @foreach (NotificationSource source in Enum.GetValues<NotificationSource>())
-                {
-                    <option value="@source">@NotificationSettings.Label(source)</option>
-                }
-            </select>
-            <button class="btn btn-small" disabled="@_busy" @onclick="Reload">Refresh</button>
-            <button class="btn btn-off btn-small" disabled="@(_busy || _entries.Count == 0)" @onclick="Clear">Clear inbox</button>
-        </div>
-    </header>
+<TabStrip Tabs="Tabs" Current="@_tab" CurrentChanged="OnTabChanged">
 
-    @if (Visible.Count == 0)
-    {
-        <p class="section-hint">@(string.IsNullOrEmpty(_filter) ? "No notifications" : "No notifications from this source")</p>
-    }
-    else
-    {
-        <ol class="log-list">
-            @foreach (NotificationEntry entry in Visible)
-            {
-                <li class="log-row log-@entry.Level.ToString().ToLower()">
-                    <time>@entry.Timestamp.ToString("dd MMM HH:mm:ss")</time>
-                    <span class="log-source">@NotificationSettings.Label(entry.Source)</span>
-                    <span class="log-message">
-                        @entry.Message
-                        @if (!string.IsNullOrEmpty(entry.Reason))
-                        {
-                            <button class="log-why" @onclick="() => Toggle(entry)">@(_expanded.Contains(entry) ? "why ▾" : "why ▸")</button>
-                            @if (_expanded.Contains(entry))
+@if (_tab == "inbox")
+{
+    <section class="section">
+        <header class="section-head">
+            <h2>Inbox</h2>
+            <div class="log-controls">
+                <select aria-label="Category" @bind="_categoryFilter">
+                    <option value="">All categories</option>
+                    @foreach (NotificationCategory category in InboxCategories)
+                    {
+                        <option value="@category">@category</option>
+                    }
+                </select>
+                <select aria-label="Severity" @bind="_levelFilter">
+                    <option value="">All severities</option>
+                    @foreach (NotificationLevel level in Enum.GetValues<NotificationLevel>())
+                    {
+                        <option value="@level">@level</option>
+                    }
+                </select>
+                @if (State.UnreadCount > 0)
+                {
+                    <button class="btn btn-ghost btn-small" disabled="@_busy" @onclick="MarkAllRead">Mark read</button>
+                }
+                <button class="btn btn-small" disabled="@_busy" @onclick="ReloadInbox">Refresh</button>
+                <button class="btn btn-off btn-small" disabled="@(_busy || State.CachedNotifications.Count == 0)" @onclick="Clear">Clear inbox</button>
+            </div>
+        </header>
+
+        @if (VisibleInbox.Count == 0)
+        {
+            <p class="section-hint">@(State.CachedNotifications.Count == 0 ? "No notifications in inbox" : "No notifications match these filters")</p>
+        }
+        else
+        {
+            <ol class="log-list">
+                @foreach (NotificationEntry entry in VisibleInbox)
+                {
+                    string key = NotificationPresentation.EntryKey(entry);
+                    <li class="log-row @NotificationPresentation.LogClass(entry) @(entry.IsUnread ? "is-unread" : "") @(entry.State == NotificationState.Resolved ? "is-resolved" : "")" @key="key">
+                        <time>@entry.Timestamp.ToLocalTime().ToString("dd MMM HH:mm:ss")</time>
+                        <span class="log-source">
+                            @NotificationSettings.Label(entry.Source)
+                            @if (entry.State == NotificationState.Resolved)
+                            {
+                                <span class="kiosk-resolved-pill">Resolved</span>
+                            }
+                        </span>
+                        <span class="log-message">
+                            @entry.Message
+                            @if (!string.IsNullOrEmpty(entry.Reason))
+                            {
+                                <button class="log-why" @onclick="() => Toggle(key)">@(_expanded.Contains(key) ? "why ▾" : "why ▸")</button>
+                                @if (_expanded.Contains(key))
+                                {
+                                    <span class="log-reason">@entry.Reason</span>
+                                }
+                            }
+                        </span>
+                        <div class="log-actions">
+                            @if (NotificationPresentation.CanDismiss(entry))
+                            {
+                                @if (State.FeatureOn("ai"))
+                                {
+                                    <button class="btn btn-ghost btn-small" disabled="@_busy" title="Explain in AI chat" @onclick="() => Explain(entry)">Ask</button>
+                                }
+                                <button class="btn btn-ghost btn-small" disabled="@_busy" title="Dismiss" @onclick="() => Dismiss(entry)">×</button>
+                            }
+                        </div>
+                    </li>
+                }
+            </ol>
+        }
+    </section>
+}
+else if (_tab == "activity")
+{
+    <section class="section">
+        <header class="section-head">
+            <h2>Activity</h2>
+            <div class="log-controls">
+                <button class="btn btn-small" disabled="@_activityBusy" @onclick="LoadActivity">Refresh</button>
+            </div>
+        </header>
+
+        @if (_activity.Count == 0)
+        {
+            <p class="section-hint">@(_activityBusy ? "Loading activity…" : "No recent routine activity recorded")</p>
+        }
+        else
+        {
+            <ol class="log-list">
+                @foreach (NotificationEntry entry in _activity)
+                {
+                    string key = NotificationPresentation.EntryKey(entry);
+                    <li class="log-row log-info" @key="key">
+                        <time>@entry.Timestamp.ToLocalTime().ToString("dd MMM HH:mm:ss")</time>
+                        <span class="log-source">@NotificationSettings.Label(entry.Source)</span>
+                        <span class="log-message">
+                            @entry.Message
+                            @if (!string.IsNullOrEmpty(entry.Reason))
                             {
                                 <span class="log-reason">@entry.Reason</span>
                             }
-                        }
-                    </span>
-                </li>
-            }
-        </ol>
-    }
-</section>
+                        </span>
+                    </li>
+                }
+            </ol>
+        }
+    </section>
+}
+else
+{
+    <section class="section">
+        <header class="section-head">
+            <h2>Service journal</h2>
+        </header>
 
-<section class="section">
-    <header class="section-head">
-        <h2>Service journal</h2>
-    </header>
+        <div class="field-row">
+            <select aria-label="Service" @bind="_journalService" disabled="@_journalBusy">
+                <option value="">All services</option>
+                @foreach (ServiceId service in Enum.GetValues<ServiceId>())
+                {
+                    <option value="@service">@service</option>
+                }
+            </select>
+            <select aria-label="Severity" @bind="_journalSeverity" disabled="@_journalBusy">
+                <option value="">All severities</option>
+                @foreach (JournalSeverity severity in Enum.GetValues<JournalSeverity>())
+                {
+                    <option value="@severity">@severity</option>
+                }
+            </select>
+            <select aria-label="Lines" @bind="_journalLines" disabled="@_journalBusy">
+                <option value="50">50 lines</option>
+                <option value="100">100 lines</option>
+                <option value="200">200 lines</option>
+            </select>
+            <button class="btn" disabled="@_journalBusy" @onclick="LoadJournal">Load</button>
+        </div>
 
-    <div class="field-row">
-        <select aria-label="Service" @bind="_journalService" disabled="@_journalBusy">
-            @foreach (ServiceId service in Enum.GetValues<ServiceId>())
+        @if (_journalEntries.Count > 0)
+        {
+            <ol class="log-list" style="margin-top: 0.75rem;">
+                @foreach (JournalEntry line in VisibleJournal)
+                {
+                    <li class="log-row @NotificationPresentation.JournalLogClass(line.Severity)">
+                        <time>@(line.Timestamp is { } at ? at.ToLocalTime().ToString("dd MMM HH:mm:ss") : "—")</time>
+                        <span class="log-source">@line.Service</span>
+                        <span class="log-message">@line.Message</span>
+                    </li>
+                }
+            </ol>
+        }
+        else if (_journalLoaded)
+        {
+            <p class="section-hint" style="margin-top: 0.75rem;">No journal entries</p>
+        }
+    </section>
+}
+
+</TabStrip>
+
+<Modal Open="@(_openedChat is not null)" Title="Cortana explanation" OnClose="() => _openedChat = null">
+    <ChildContent>
+        @if (_openedChat is { } chat)
+        {
+            @foreach (ChatTurn turn in chat.Turns)
             {
-                <option value="@service">@service</option>
+                <p>@turn.Text</p>
             }
-        </select>
-        <select aria-label="Lines" @bind="_journalLines" disabled="@_journalBusy">
-            <option value="50">50 lines</option>
-            <option value="100">100 lines</option>
-            <option value="200">200 lines</option>
-            <option value="500">500 lines</option>
-        </select>
-        <button class="btn" disabled="@_journalBusy" @onclick="LoadJournal">Load</button>
-    </div>
-
-    @if (!string.IsNullOrEmpty(_journal))
-    {
-        <pre class="console journal">@_journal</pre>
-    }
-</section>
+            <p class="section-hint">Saved as conversation <code>@chat.Conversation</code> — continue it from the Dashboard Chat.</p>
+        }
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn" @onclick="() => _openedChat = null">Done</button>
+    </Footer>
+</Modal>
 
 @code {
-    private readonly HashSet<NotificationEntry> _expanded = [];
+    private static readonly (string Key, string Label)[] Tabs =
+        [("inbox", "Inbox"), ("activity", "Activity"), ("service", "Service logs")];
 
-    private void Toggle(NotificationEntry entry)
-    {
-        if (!_expanded.Add(entry)) _expanded.Remove(entry);
-    }
+    private static readonly NotificationCategory[] InboxCategories =
+        [NotificationCategory.Alert, NotificationCategory.System, NotificationCategory.Message, NotificationCategory.Job];
 
-    private int _inboxRequest;
-    private IDisposable? _subscription;
-    private IReadOnlyList<NotificationEntry> _entries = [];
-    private string _filter = "";
+    private readonly HashSet<string> _expanded = [];
+    private string _tab = "inbox";
+    private string _categoryFilter = "";
+    private string _levelFilter = "";
     private string? _message;
     private bool _busy;
+    private IDisposable? _subscription;
+    private ConversationResponse? _openedChat;
 
-    private ServiceId _journalService = ServiceId.Kernel;
+    private IReadOnlyList<NotificationEntry> _activity = [];
+    private bool _activityBusy;
+
+    private string _journalService = "";
+    private string _journalSeverity = "";
     private int _journalLines = 100;
-    private string? _journal;
+    private IReadOnlyList<JournalEntry> _journalEntries = [];
     private bool _journalBusy;
+    private bool _journalLoaded;
 
-    private IReadOnlyList<NotificationEntry> Visible =>
-        string.IsNullOrEmpty(_filter) ? _entries : [.. _entries.Where(entry => entry.Source.ToString() == _filter)];
+    private IReadOnlyList<NotificationEntry> VisibleInbox =>
+    [
+        .. State.CachedNotifications.Where(entry =>
+            (string.IsNullOrEmpty(_categoryFilter) || entry.EffectiveCategory.ToString() == _categoryFilter)
+            && (string.IsNullOrEmpty(_levelFilter) || entry.Level.ToString() == _levelFilter))
+    ];
+
+    private IReadOnlyList<JournalEntry> VisibleJournal =>
+    [
+        .. _journalEntries.Where(entry =>
+            string.IsNullOrEmpty(_journalSeverity) || entry.Severity.ToString() == _journalSeverity)
+    ];
 
     protected override async Task OnInitializedAsync()
     {
-        _subscription = State.Subscribe(() => InvokeAsync(OnStateChanged));
-        await Reload();
+        _subscription = State.Subscribe(() => InvokeAsync(StateHasChanged));
+        await State.RefreshInboxCacheAsync();
     }
 
     public void Dispose() => _subscription?.Dispose();
 
-    private async Task OnStateChanged()
+    private void Toggle(string key)
     {
-        await Reload();
-        StateHasChanged();
+        if (!_expanded.Add(key)) _expanded.Remove(key);
     }
 
-    private async Task Reload()
+    private async Task OnTabChanged(string tab)
     {
-        int request = ++_inboxRequest;
-        var entries = await State.Notifications();
-        if (request != _inboxRequest) return;
-        _entries = entries;
-        _expanded.IntersectWith(entries);
+        _tab = tab;
+        if (tab == "activity" && _activity.Count == 0) await LoadActivity();
+        else if (tab == "service" && !_journalLoaded) await LoadJournal();
+    }
+
+    private async Task ReloadInbox()
+    {
+        _busy = true;
+        try { await State.RefreshInboxCacheAsync(force: true); }
+        finally { _busy = false; }
+    }
+
+    private async Task MarkAllRead()
+    {
+        _busy = true;
+        try { _message = await State.MarkAllNotificationsRead(); }
+        finally { _busy = false; }
+    }
+
+    private async Task Dismiss(NotificationEntry entry)
+    {
+        if (!NotificationPresentation.CanDismiss(entry)) return;
+        _busy = true;
+        try { _message = await State.DismissNotification(entry.Id!, entry.Version!); }
+        finally { _busy = false; }
+    }
+
+    private async Task Explain(NotificationEntry entry)
+    {
+        if (!NotificationPresentation.CanDismiss(entry)) return;
+        _busy = true;
+        try
+        {
+            Result<ConversationResponse> opened = await State.OpenNotificationChat(entry.Id!, entry.Version!);
+            if (opened.IsOk)
+            {
+                _openedChat = opened.Value;
+                await State.RefreshInboxCacheAsync(force: true);
+            }
+            else _message = opened.Error;
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task LoadActivity()
+    {
+        _activityBusy = true;
+        try { _activity = await State.ActivityFeed(100); }
+        finally { _activityBusy = false; }
     }
 
     private async Task LoadJournal()
@@ -132,7 +300,9 @@
         _journalBusy = true;
         try
         {
-            _journal = await State.Journal(_journalService, _journalLines);
+            ServiceId? service = Enum.TryParse(_journalService, true, out ServiceId parsed) ? parsed : null;
+            _journalEntries = await State.StructuredJournal(service, _journalLines);
+            _journalLoaded = true;
         }
         finally
         {
@@ -143,14 +313,7 @@
     private async Task Clear()
     {
         _busy = true;
-        try
-        {
-            _message = await State.ClearNotifications();
-            await Reload();
-        }
-        finally
-        {
-            _busy = false;
-        }
+        try { _message = await State.ClearNotifications(); }
+        finally { _busy = false; }
     }
 }

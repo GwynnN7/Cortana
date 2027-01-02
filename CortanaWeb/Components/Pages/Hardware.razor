@@ -729,7 +729,7 @@ else
                     <option value="@level">@level</option>
                 }
             </select>
-            <span class="section-hint">Messages opens a separate Android notification.</span>
+            <span class="section-hint">Critical alerts wake dimmed Kiosk (outside Sleep) and promote on Android.</span>
         </label>
         <label>Icon
             <EntityIconPicker @bind-Value="_iconHigh" Placeholder="Emoji or icon:bell" Disabled="@_busy"/>
@@ -872,7 +872,7 @@ else
     private bool _reportsAvailability;
     private bool _holds = true;
     private BindMode _bindMode = BindMode.All;
-    private NotificationLevel _level = NotificationLevel.Messages;
+    private NotificationLevel _level = NotificationLevel.Critical;
     private ReadingKind _kind = ReadingKind.Number;
     private string? _editing;
     private string? _confirming;
@@ -919,7 +919,7 @@ else
         _warnOnFire.Clear();
         _warnOnClear.Clear();
         _bindMode = BindMode.All;
-        _level = NotificationLevel.Messages;
+        _level = NotificationLevel.Critical;
         _kind = ReadingKind.Number;
         _picked.Clear();
         _deviceDraft = null;

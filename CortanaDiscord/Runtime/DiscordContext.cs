@@ -125,5 +125,20 @@ public static class DiscordContext
 		}
 	}
 
+	public static async Task PostEmbed(Embed embed, CortanaChannel channel)
+	{
+		ulong id = channel == CortanaChannel.Cortana ? Ids.CortanaChannelId : Ids.LogChannelId;
+
+		try
+		{
+			SocketTextChannel? target = Client.GetGuild(Ids.HomeId)?.GetTextChannel(id);
+			if (target != null) await target.SendMessageAsync(embed: embed);
+		}
+		catch (Exception ex)
+		{
+			Log.Error("Discord", $"Could not post embed to {channel}: {ex.Message}");
+		}
+	}
+
 	public static async Task<string> Text(Task<Result<string>> call) => (await call).Match(value => value, error => error);
 }

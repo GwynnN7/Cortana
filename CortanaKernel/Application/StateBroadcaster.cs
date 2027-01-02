@@ -14,10 +14,10 @@ public sealed class StateBroadcaster
 
 	public StateBroadcaster(IEventBus bus) => bus.SubscribeAll(_ => Touch());
 
-	public void Push(NotificationChannel channel, NotificationEntry entry)
+	public void Push(NotificationChannel channel, NotificationEntry entry, bool silent = false)
 	{
 		foreach ((NotificationChannel target, Channel<NotificationEnvelope> sink, Action? signal) in _notifications.Values)
-			if (target == channel && sink.Writer.TryWrite(new NotificationEnvelope(channel, entry)))
+			if (target == channel && sink.Writer.TryWrite(new NotificationEnvelope(channel, entry, silent)))
 				signal?.Invoke();
 	}
 

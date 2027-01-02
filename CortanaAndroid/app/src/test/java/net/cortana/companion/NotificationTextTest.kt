@@ -32,7 +32,7 @@ class NotificationTextTest {
     fun quietUpdateIsOnlyShownOncePerInboxVersion() {
         val warning = Alert("Air quality warning", "2026-12-03T19:00:00Z", "Warnings",
             id = "air", version = "first", level = "Warning")
-        val promoted = warning.copy(id = "other", level = "Messages")
+        val promoted = warning.copy(id = "other", level = "Critical")
         val seen = mapOf("air" to "first")
         assertEquals(null, newestQuietUpdate(listOf(promoted, warning), seen))
         val replacement = warning.copy(version = "second")
@@ -40,9 +40,11 @@ class NotificationTextTest {
     }
 
     @Test
-    fun promotedWarningsExpireWhileOtherAlertsKeepTheirOwnNotification() {
-        val warning = Alert("Air quality warning", "2026-12-03T19:00:00Z", "Warnings", level = "Messages")
-        assertEquals(10_000L, promotedTimeout(warning))
-        assertEquals(0L, promotedTimeout(warning.copy(source = "Jobs")))
+    fun promotedTimeoutUsesKernelExpiresAtWhenPresent() {
+        val alert = Alert("Air quality warning", "2026-12-03T19:00:00Z", "Warnings", level = "Critical")
+        assertEquals(0L, promotedTimeout(alert))
+        val withExpiry = alert.copy(expiresAt = "2026-12-03T19:01:00Z")
+        val now = java.time.OffsetDateTime.parse("2026-12-03T19:00:30Z").toInstant().toEpochMilli()
+        assertEquals(30_000L, promotedTimeout(withExpiry, now))
     }
 }

@@ -166,7 +166,7 @@ public sealed record Warning(
 	string Name,
 	string Message,
 	IReadOnlyList<Trigger> Triggers,
-	NotificationLevel Level = NotificationLevel.Messages,
+	NotificationLevel Level = NotificationLevel.Critical,
 	int CooldownMinutes = 45,
 	bool Enabled = true,
 	string Icon = "\u26A0\uFE0F",

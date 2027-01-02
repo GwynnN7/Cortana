@@ -17,7 +17,9 @@ public sealed class SnapshotService(
 	ActivityRegistry activity,
 	DesktopComputerEndpoint desktop,
 	IntegrationHealth integrationHealth,
-	NotificationLog? notifications = null)
+	NotificationLog? notifications = null,
+	StatusLineService? statusLine = null,
+	NotificationRoutingStore? routing = null)
 {
 	public async Task<CortanaSnapshot> Build(CancellationToken token = default)
 	{
@@ -40,7 +42,10 @@ public sealed class SnapshotService(
 			modules.Views(),
 			hardware ? activity.Current : null,
 			integrationHealth.Status(running),
-			notifications?.Version);
+			notifications?.Version,
+			notifications?.UnreadCount ?? 0,
+			statusLine?.ActiveWarningText(),
+			routing?.All());
 	}
 
 	public string Doing()

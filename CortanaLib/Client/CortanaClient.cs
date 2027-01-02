@@ -68,7 +68,14 @@ public sealed class CortanaClient
 		Stream<CortanaSnapshot>("events", token);
 
 	public IAsyncEnumerable<NotificationEnvelope> NotificationStream(NotificationChannel channel, CancellationToken token = default) =>
-		Stream<NotificationEnvelope>($"events/notifications?channel={channel}", token);
+		NotificationStream(channel, null, token);
+
+	public IAsyncEnumerable<NotificationEnvelope> NotificationStream(NotificationChannel channel, DateTimeOffset? since, CancellationToken token = default) =>
+		Stream<NotificationEnvelope>(
+			since is { } from
+				? $"events/notifications?channel={channel}&since={Uri.EscapeDataString(from.ToString("O"))}"
+				: $"events/notifications?channel={channel}",
+			token);
 
 	// ---------- sensors and settings ----------
 
@@ -107,6 +114,11 @@ public sealed class CortanaClient
 
 	public Task<Result<string>> Journal(ServiceId service, int lines = 100) =>
 		GetText($"services/{service}/journal?lines={lines}");
+
+	public Task<Result<JournalListResponse>> StructuredJournal(ServiceId? service = null, int lines = 50) =>
+		GetJson<JournalListResponse>(service is { } target
+			? $"services/{target}/journal?lines={lines}"
+			: $"services/journal?lines={lines}");
 
 	// ---------- schedules ----------
 
@@ -273,8 +285,27 @@ public sealed class CortanaClient
 
 	// ---------- notifications and push ----------
 
-	public Task<Result<NotificationListResponse>> Notifications(int limit = 200) =>
-		GetJson<NotificationListResponse>($"notifications?limit={limit}");
+	public Task<Result<NotificationListResponse>> Notifications(int limit = 200, NotificationChannel? channel = null) =>
+		GetJson<NotificationListResponse>(channel is { } target
+			? $"notifications/inbox?channel={target}&limit={limit}"
+			: $"notifications?limit={limit}");
+
+	public Task<Result<NotificationListResponse>> ActivityFeed(int limit = 100) =>
+		GetJson<NotificationListResponse>($"notifications/activity?limit={limit}");
+
+	public Task<Result<string>> MarkNotificationRead(string id, string version) =>
+		PostText($"notifications/inbox/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(version)}/read");
+
+	public Task<Result<string>> MarkAllNotificationsRead() => PostText("notifications/inbox/read-all");
+
+	public Task<Result<ConversationResponse>> OpenNotificationChat(string id, string version) =>
+		PostJson<ConversationResponse>($"notifications/inbox/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(version)}/chat", new { });
+
+	public Task<Result<NotificationRoutingResponse>> NotificationRouting() =>
+		GetJson<NotificationRoutingResponse>("notifications/routing");
+
+	public Task<Result<string>> SaveNotificationRoute(ChannelRouteRule rule) =>
+		SendText(HttpMethod.Put, $"notifications/routing/{rule.Channel}", rule, default);
 
 	public Task<Result<string>> DismissNotification(string id, string version) =>
 		DeleteText($"notifications/inbox/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(version)}");

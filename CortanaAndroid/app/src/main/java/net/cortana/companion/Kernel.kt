@@ -34,34 +34,95 @@ internal data class CompanionStatus(
 )
 
 internal data class CompanionDevice(val id: String, val name: String, val state: String, val shortcut: Boolean)
-internal data class StatusNotification(val line: String, val timestamp: String, val enabled: Boolean, val inboxVersion: String? = null) {
+internal data class StatusNotification(
+    val line: String,
+    val timestamp: String,
+    val enabled: Boolean,
+    val inboxVersion: String? = null,
+    val quiet: Boolean = false,
+) {
     companion object {
         fun read(json: JSONObject) = StatusNotification(
-            json.getString("statusLine"), json.getString("timestamp"), json.getBoolean("enabled"), json.text("inboxVersion"),
+            json.getString("statusLine"),
+            json.getString("timestamp"),
+            json.getBoolean("enabled"),
+            json.text("inboxVersion"),
+            json.optBoolean("quiet", false),
         )
     }
 }
 internal enum class InboxLevel(val label: String) {
-    Messages("Messages"), Warning("Warnings"), Info("Info");
+    Critical("Critical"), Warning("Warnings"), Info("Info");
 
     companion object {
-        // "Alert" is the former name of Messages, still sent by older Kernels
-        fun read(value: String) = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
-            ?: if (value.equals("Alert", ignoreCase = true)) Messages else Info
+        fun read(value: String) = entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: Info
+    }
+}
+
+internal data class ChannelRoute(
+    val channel: String,
+    val enabled: Boolean,
+    val minLevel: String,
+    val categories: List<String>,
+    val respectSleep: Boolean = true,
+    val respectDesktopDnd: Boolean = false,
+    val quietWhenAtDesk: Boolean = false,
+) {
+    val label: String get() = if (channel.equals("WebPush", ignoreCase = true)) "Web Push" else channel
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("channel", channel)
+        .put("enabled", enabled)
+        .put("minLevel", minLevel)
+        .put("categories", org.json.JSONArray(categories))
+        .put("respectSleep", respectSleep)
+        .put("respectDesktopDnd", respectDesktopDnd)
+        .put("quietWhenAtDesk", quietWhenAtDesk)
+
+    companion object {
+        fun read(json: JSONObject): ChannelRoute {
+            val cats = json.optJSONArray("categories")
+            val list = if (cats == null) emptyList() else (0 until cats.length()).map(cats::getString)
+            return ChannelRoute(
+                channel = json.getString("channel"),
+                enabled = json.getBoolean("enabled"),
+                minLevel = json.optString("minLevel", "Warning"),
+                categories = list,
+                respectSleep = json.optBoolean("respectSleep", true),
+                respectDesktopDnd = json.optBoolean("respectDesktopDnd", false),
+                quietWhenAtDesk = json.optBoolean("quietWhenAtDesk", false),
+            )
+        }
     }
 }
 
 internal data class Alert(
     val message: String, val timestamp: String, val source: String,
     val id: String? = null, val version: String? = null, val type: String? = null, val level: String = "Info",
+    val category: String? = null, val reason: String? = null, val state: String = "Active",
+    val readAt: String? = null, val expiresAt: String? = null,
 ) {
     val priority get() = InboxLevel.read(level)
-    val important get() = priority == InboxLevel.Messages
+    val resolved get() = state.equals("Resolved", ignoreCase = true)
+    val unread get() = readAt.isNullOrBlank() && !resolved
+    val effectiveCategory: String get() = category ?: when {
+        source.equals("Warnings", ignoreCase = true) -> "Alert"
+        source.equals("Jobs", ignoreCase = true) -> "Job"
+        source.equals("Cortana", ignoreCase = true) || source.equals("Ai", ignoreCase = true) || source.equals("Kernel", ignoreCase = true) -> "Message"
+        source.equals("Sensors", ignoreCase = true) || source.equals("Devices", ignoreCase = true) || source.equals("Service", ignoreCase = true) -> "System"
+        else -> "Activity"
+    }
+    val important get() = !resolved && (
+        priority == InboxLevel.Critical ||
+            (priority == InboxLevel.Warning && effectiveCategory in listOf("Message", "Job"))
+    )
 
     companion object {
         fun read(json: JSONObject) = Alert(
             json.getString("message"), json.getString("timestamp"), json.getString("source"),
             json.text("id"), json.text("version"), json.text("type"), json.optString("level", "Info"),
+            json.text("category"), json.text("reason"), json.optString("state", "Active"),
+            json.text("readAt"), json.text("expiresAt"),
         )
     }
 }
@@ -117,6 +178,11 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
             activity?.optBoolean("locked") == true -> "Locked"
             else -> activity?.text("category") ?: "Idle"
         }
+        val routes = json.optJSONArray("notificationRoutes")
+        val androidRouteEnabled = if (routes == null) true else (0 until routes.length())
+            .mapNotNull { routes.optJSONObject(it) }
+            .firstOrNull { it.optString("channel").equals("Android", ignoreCase = true) }
+            ?.optBoolean("enabled") ?: false
         val automation = json.getJSONObject("automation")
         val automationAvailable = moduleEnabled("automation")
         return CompanionStatus(
@@ -137,7 +203,7 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
                     device.optBoolean("shortcutEligible"),
                 )
             },
-            enabled("NotifyAndroid") && moduleEnabled("notifications", enabled("NotificationsEnabled", true)),
+            androidRouteEnabled && moduleEnabled("notifications"),
             automationAvailable,
             automation.optBoolean("enabled"),
         )
@@ -151,6 +217,14 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
 
     fun dismiss(id: String, version: String) {
         request("notifications/inbox/${id.segment()}/${version.segment()}", method = "DELETE")
+    }
+
+    fun markAllRead() {
+        request("notifications/inbox/read-all", "{}")
+    }
+
+    fun clearInbox() {
+        request("notifications", method = "DELETE")
     }
 
     fun openNotice(id: String, version: String): NativeChat =
@@ -222,21 +296,25 @@ internal class Kernel(private val config: Pairing, private val commandTimeout: B
         }
     }
 
-    /** Posts a Messages-level update through the Kernel, which decides where it is delivered. */
-    fun publish(type: String, message: String) {
-        val body = JSONObject().put("type", type).put("message", message).put("level", "Messages")
+    /** Posts an external/device update through the Kernel, which decides where it is delivered. */
+    fun publish(
+        type: String,
+        message: String,
+        level: String = "Critical",
+        category: String? = null,
+        source: String? = null,
+    ) {
+        val body = JSONObject().put("type", type).put("message", message).put("level", level)
+        if (category != null) body.put("category", category)
+        if (source != null) body.put("source", source)
         request("notifications/incoming", body.toString())
     }
 
-    fun routes(): Map<String, Boolean> {
-        val settings = org.json.JSONArray(request("settings"))
-        return (0 until settings.length()).map(settings::getJSONObject)
-            .filter { it.getString("setting").startsWith("Notify") }
-            .associate { it.getString("setting") to (it.getString("value") == "On") }
-    }
+    fun notificationRoutes(): List<ChannelRoute> =
+        JSONObject(request("notifications/routing")).objects("channels").map(ChannelRoute::read)
 
-    fun route(key: String, enabled: Boolean) {
-        request("settings/${key.segment()}", JSONObject().put("value", if (enabled) "On" else "Off").toString())
+    fun saveRoute(route: ChannelRoute) {
+        request("notifications/routing/${route.channel.segment()}", route.toJson().toString(), method = "PUT")
     }
 
     private fun String.segment() = URLEncoder.encode(this, Charsets.UTF_8.name()).replace("+", "%20")

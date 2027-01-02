@@ -82,11 +82,30 @@ public sealed class SensorService(
 	private void ReportSourceAvailability(string source, bool online)
 	{
 		string name = SourceLabels.Name(source, fabric.Fact(source, "name"));
-		SettingKey level = online ? SettingKey.HardwareOnlineLevel : SettingKey.HardwareOfflineLevel;
-		notifications.Raise(NotificationSource.Sensors, online ? $"{name} online" : $"{name} offline",
-			Enum.Parse<NotificationLevel>(flags.Read(level)),
-			online ? $"{name} connected to Cortana" : $"{name} lost its connection to Cortana",
-			type: NotificationSettings.AvailabilityTypePrefix + source);
+		string type = NotificationSettings.AvailabilityTypePrefix + source;
+		string contextRef = $"source:{source}";
+		if (online)
+		{
+			NotificationLevel onlineLevel = Enum.TryParse(flags.Read(SettingKey.HardwareOnlineLevel), true, out NotificationLevel parsed)
+				? parsed : NotificationLevel.Info;
+			if (onlineLevel >= NotificationLevel.Warning)
+			{
+				notifications.Resolve(NotificationSource.Sensors, type);
+				notifications.Raise(NotificationSource.Sensors, $"{name} online", onlineLevel,
+					$"{name} connected to Cortana", type: type, category: NotificationCategory.System, contextRef: contextRef);
+			}
+			else
+			{
+				notifications.Resolve(NotificationSource.Sensors, type, $"{name} online",
+					$"{name} connected to Cortana", contextRef: contextRef);
+			}
+			return;
+		}
+
+		NotificationLevel offlineLevel = Enum.TryParse(flags.Read(SettingKey.HardwareOfflineLevel), true, out NotificationLevel parsedOffline)
+			? parsedOffline : NotificationLevel.Warning;
+		notifications.Raise(NotificationSource.Sensors, $"{name} offline", offlineLevel,
+			$"{name} lost its connection to Cortana", type: type, category: NotificationCategory.System, contextRef: contextRef);
 	}
 
 	public void EvaluateWarnings(DateTimeOffset now)
@@ -98,10 +117,12 @@ public sealed class SensorService(
 			if (!warning.Enabled) continue;
 
 			bool active = state.IsActive(warning.Id);
+			string contextRef = WarningContextRef(warning);
 
 			if (active && state.Since(warning.Id) is { } since && now - since >= TimeSpan.FromMinutes(warning.CooldownMinutes))
 			{
 				state.Clear(warning.Id);
+				notifications.Resolve(NotificationSource.Warnings, warning.Id);
 				bus.Publish(new WarningStateChanged(warning.Id, false, now));
 				continue;
 			}
@@ -111,7 +132,9 @@ public sealed class SensorService(
 				state.Raise(warning.Id, now);
 				string explanation = WarningRules.Explain(warning, fabric.Read, fabric.Sensor);
 				notifications.Raise(NotificationSource.Warnings, warning.Message, warning.Level,
-					explanation, type: warning.Id);
+					explanation, type: warning.Id, category: NotificationCategory.Alert,
+					contextRef: contextRef,
+					expiresAt: warning.CooldownMinutes > 0 ? now.AddMinutes(warning.CooldownMinutes) : null);
 				bus.Publish(new WarningStateChanged(warning.Id, true, now));
 				if (warning.OnFire is { } onFire) RunWarningAction(warning, onFire, explanation);
 				continue;
@@ -121,13 +144,20 @@ public sealed class SensorService(
 			{
 				state.Clear(warning.Id);
 				string explanation = WarningRules.Explain(warning, fabric.Read, fabric.Sensor);
-				notifications.Raise(NotificationSource.Warnings, $"{warning.Name} back to normal",
-					reason: explanation, type: warning.Id);
+				notifications.Resolve(NotificationSource.Warnings, warning.Id,
+					$"{warning.Name} back to normal", reason: explanation, contextRef: contextRef);
 				bus.Publish(new WarningStateChanged(warning.Id, false, now));
 				if (warning.OnClear is { } onClear) RunWarningAction(warning, onClear, explanation);
 			}
 		}
 	}
+
+	private static string WarningContextRef(Warning warning) =>
+		warning.Triggers.FirstOrDefault(trigger => !trigger.Sustains) is { } primary
+			? $"sensor:{primary.Sensor}"
+			: warning.Triggers.FirstOrDefault() is { } first
+				? $"sensor:{first.Sensor}"
+				: $"warning:{warning.Id}";
 
 	private void RunWarningAction(Warning warning, ScheduleAction action, string reason)
 	{
@@ -143,7 +173,8 @@ public sealed class SensorService(
 				if (!result.IsOk)
 					notifications.Raise(NotificationSource.Warnings,
 						$"{warning.Name}: {BindRules.DescribeAction(action)} failed",
-						NotificationLevel.Warning, result.Error, type: $"warning-action:{warning.Id}");
+						NotificationLevel.Warning, result.Error, type: $"warning-action:{warning.Id}",
+						category: NotificationCategory.System, contextRef: WarningContextRef(warning));
 			}
 			catch (Exception ex)
 			{

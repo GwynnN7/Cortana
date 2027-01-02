@@ -112,7 +112,13 @@ internal class PhoneChargerMonitor(
                             val outcome = kernel.apply(ShortcutAction(device, desired))
                             // The switch already happened, so a failed announcement must not retry it
                             if (!outcome.startsWith("Already")) runCatching {
-                                kernel.publish("phone-charger", message(currentConfig, desired))
+                                kernel.publish(
+                                    type = "phone-charger",
+                                    message = message(currentConfig, desired),
+                                    level = "Info",
+                                    category = "Activity",
+                                    source = "Devices",
+                                )
                             }
                             true
                         }

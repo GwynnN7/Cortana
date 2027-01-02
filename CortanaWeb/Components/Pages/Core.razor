@@ -166,21 +166,32 @@
     </header>
 
     <div class="quick-grid" role="radiogroup" aria-label="Send to">
+        <button type="button" class="quick @(_channel is null ? "quick-active" : "")" role="radio"
+                aria-checked="@(_channel is null ? "true" : "false")" disabled="@_busy" @onclick="() => _channel = null">
+            <span class="quick-emoji" aria-hidden="true">📣</span> All enabled
+        </button>
         @foreach (NotificationChannel channel in Enum.GetValues<NotificationChannel>())
         {
             <button type="button" class="quick @(channel == _channel ? "quick-active" : "")" role="radio"
                     aria-checked="@(channel == _channel ? "true" : "false")" disabled="@_busy" @onclick="() => _channel = channel">
-                <span class="quick-emoji" aria-hidden="true">@ChannelIcons[channel]</span> @channel
+                <span class="quick-emoji" aria-hidden="true">@ChannelIcons[channel]</span> @NotificationSettings.ChannelLabel(channel)
             </button>
         }
     </div>
 
     <div class="composer">
-        <textarea rows="3" placeholder="Write a message to @_channel" maxlength="@MessageLimit" aria-label="Message"
+        <textarea rows="3" placeholder="@(_channel is { } dest ? $"Write a message to {NotificationSettings.ChannelLabel(dest)}" : "Write a message to all enabled channels")"
+                  maxlength="@MessageLimit" aria-label="Message"
                   @bind="_broadcast" @bind:event="oninput" disabled="@_busy"></textarea>
         <div class="btn-row composer-actions">
+            <select aria-label="Severity" @bind="_broadcastLevel" disabled="@_busy">
+                @foreach (NotificationLevel level in Enum.GetValues<NotificationLevel>())
+                {
+                    <option value="@level">@level</option>
+                }
+            </select>
             <button class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_broadcast))" @onclick="SendBroadcast">
-                Send to @_channel
+                @(_channel is { } target ? $"Send to {NotificationSettings.ChannelLabel(target)}" : "Send to all enabled")
             </button>
         </div>
     </div>
@@ -197,10 +208,12 @@
 
     private static readonly Dictionary<NotificationChannel, string> ChannelIcons = new()
     {
-        { NotificationChannel.Web, "🌐" },
+        { NotificationChannel.Kiosk, "🖥️" },
+        { NotificationChannel.Desktop, "💻" },
+        { NotificationChannel.Android, "📱" },
+        { NotificationChannel.WebPush, "🌐" },
         { NotificationChannel.Telegram, "✈️" },
-        { NotificationChannel.Discord, "💬" },
-        { NotificationChannel.Android, "📱" }
+        { NotificationChannel.Discord, "💬" }
     };
 
     private const int MessageLimit = 2000;
@@ -208,7 +221,8 @@
     private IDisposable? _subscription;
     private string? _message;
     private string _broadcast = "";
-    private NotificationChannel _channel = NotificationChannel.Android;
+    private NotificationChannel? _channel;
+    private NotificationLevel _broadcastLevel = NotificationLevel.Warning;
     private bool _busy;
     private IReadOnlyList<ModuleStatus> _modules = [];
     private bool _loadingModules;
@@ -306,7 +320,7 @@
         _busy = true;
         try
         {
-            _message = await State.Notify(_channel, _broadcast);
+            _message = await State.Notify(_channel, _broadcast, _broadcastLevel, NotificationCategory.Message);
             _broadcast = "";
         }
         finally

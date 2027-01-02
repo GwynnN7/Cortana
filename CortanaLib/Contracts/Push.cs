@@ -7,7 +7,6 @@ public sealed record PushDeviceRequest(
 	string Auth,
 	bool AlertsOnly = true,
 	IReadOnlyList<string>? Sources = null,
-	bool StatusNotification = false,
 	bool Vibrate = true);
 
 public sealed record PushKeyResponse(string PublicKey);

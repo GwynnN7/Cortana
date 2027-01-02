@@ -51,6 +51,20 @@ Singleton {
     property var automation: ({})
     property var raspberry: []
     property var services: []
+    property var notifications: []
+    property int unreadNotifications: 0
+    property string activeWarning: ""
+
+    readonly property var activeNotifications: (notifications ?? []).filter(n => (n.state ?? "Active").toLowerCase() !== "resolved")
+    readonly property var topNotification: {
+        const list = activeNotifications;
+        if (list.length === 0)
+            return null;
+        return list.find(n => (n.level ?? "").toLowerCase() === "critical")
+            ?? list.find(n => (n.level ?? "").toLowerCase() === "warning")
+            ?? list[0];
+    }
+    readonly property bool hasCriticalUnread: activeNotifications.some(n => !n.readAt && (n.level ?? "").toLowerCase() === "critical")
 
     // Stable metadata lists (only replaced when ids or names change, so ListEditor drag-reordering
     // is never interrupted by live sensor/device value ticks)
@@ -109,7 +123,7 @@ Singleton {
     }
 
     readonly property bool shown: root.installed && CortanaSettings.values.showBarIcon
-    readonly property bool urgent: root.installed && root.warningActive
+    readonly property bool urgent: root.installed && (root.warningActive || root.hasCriticalUnread)
 
     function sortByOrder(items: var, idKey: string, order: var): var {
         if (!items || items.length === 0)
@@ -185,6 +199,22 @@ Singleton {
     function releaseHolds(): void {
         send({
             cmd: "release_holds"
+        });
+    }
+
+    function dismissNotification(id: string, version: string): void {
+        if (!id || !version)
+            return;
+        send({
+            cmd: "dismiss_notification",
+            id: id,
+            version: version
+        });
+    }
+
+    function markAllNotificationsRead(): void {
+        send({
+            cmd: "read_all_notifications"
         });
     }
 
@@ -405,7 +435,12 @@ Singleton {
             root.automation = msg.data.automation ?? {};
             root.raspberry = msg.data.raspberry ?? [];
             root.services = msg.data.services ?? [];
+            root.unreadNotifications = Number(msg.data.unreadNotifications ?? 0);
+            root.activeWarning = String(msg.data.activeWarning ?? "");
             root._syncMeta(nextSensors, nextDevices);
+        } else if (msg.event === "notifications") {
+            root.notifications = Array.isArray(msg.entries) ? msg.entries : [];
+            root.unreadNotifications = root.activeNotifications.filter(n => !n.readAt).length;
         } else if (msg.event === "askChunk") {
             if (msg.id !== undefined && msg.id !== null && msg.id !== root.askRequestId)
                 return;
@@ -459,6 +494,9 @@ Singleton {
             automation = {};
             sensorMeta = [];
             deviceMeta = [];
+            notifications = [];
+            unreadNotifications = 0;
+            activeWarning = "";
             clearAsk();
             askLauncherOpen = false;
         }
